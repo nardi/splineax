@@ -207,6 +207,7 @@ def test_vmap_over_operators_agrees_both_ways() -> None:
     assert jnp.allclose(inner, reference, atol=1e-8)
 
 
+@pytest.mark.cpu_only
 def test_vmap_over_operators_while_profiling() -> None:
     """A `vmap` of a transform with a batched operator runs while a profile is active.
 
