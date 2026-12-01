@@ -307,6 +307,27 @@ def _record_operation(carrier: _CarrierT, *args: Any, **kwargs: Any) -> _Carrier
     return eqx.combine(ordered, structure)
 
 
+@jax.custom_batching.custom_vmap
+def _ordering_witness(value: Array) -> Array:
+    """Return a scalar that depends on every element of `value`.
+
+    The scalar is a witness for `entangle`. Under `jax.vmap`, it stays unbatched and
+    depends on every element of the batch. `entangle` batches its payload when its
+    witness is batched. A token with a batched `id` is a batch of factorizations, and the
+    cuDSS phases fail when the analysis was made for one matrix. This function lets a
+    state that a batched solution orders keep its unbatched token.
+    """
+    return jnp.sum(value)
+
+
+@_ordering_witness.def_vmap
+def _ordering_witness_batching_rule(
+    axis_size: int, in_batched: list[bool], value: Array
+) -> tuple[Array, bool]:
+    del axis_size, in_batched
+    return jnp.sum(value), False
+
+
 def _refactorize_or_factorize(
     cudss: Any, token: "FactorToken", values: Inexact[Array, " nse"]
 ) -> "FactorToken":
@@ -468,8 +489,9 @@ class _CuDSSState(eqx.Module):
         value = solution.value if isinstance(solution, Solution) else solution
         value = _record_operation(value, "track")
         # The witness only establishes an execution-order dependency, so stop its
-        # gradient: a tracked state must stay usable inside `grad` of the solve.
-        witness = jax.lax.stop_gradient(value)
+        # gradient: a tracked state must stay usable inside `grad` of the solve. It is
+        # also a scalar that `jax.vmap` does not batch, see `_ordering_witness`.
+        witness = jtu.tree_map(_ordering_witness, jax.lax.stop_gradient(value))
         # The structure arrays keep their buffers, see `_ordering_filter`.
         ordered, structure = eqx.partition(self.token, _ordering_filter(self.token))
         return _CuDSSState(
