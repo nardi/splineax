@@ -4,11 +4,7 @@ site_description = "Sparse linear operators and solvers for Lineax"
 repo_url = "https://github.com/nardi/splineax"
 repo_name = "nardi/splineax"
 
-# The dropdown of the page title that switches to the other documentation sites,
-# which the theme lists by default.
-[project.extra.site_switcher]
-current = "splineax"
-
+# The navigation is a key of `[project]`, so it comes before the first table.
 nav = [
   { "Home" = "index.md" },
   { "User guide" = [
@@ -25,6 +21,11 @@ nav = [
     { "Solve profiling" = "api/profiling.md" },
   ] },
 ]
+
+# The dropdown of the page title that switches to the other documentation sites,
+# which the theme lists by default.
+[project.extra.site_switcher]
+current = "splineax"
 
 [project.theme]
 language = "en"
