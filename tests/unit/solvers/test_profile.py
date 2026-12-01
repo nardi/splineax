@@ -316,22 +316,26 @@ def test_cudss_update_reuses_or_rebuilds_the_analysis() -> None:
 @pytest.mark.cudss_gpu
 def test_cudss_records_under_jit() -> None:
     """Profiling a jitted `CuDSS` solve records every operation in program order, and the
-    `release` traced inside `jit` is recorded as skipped."""
+    `release` traced inside `jit` is recorded as skipped.
+
+    The `release` records are events without an order relative to the other records. The
+    `track` record is in the profile because the function returns the state.
+    """
     sparsity = BCOO.fromdense(SQUARE_MATRIX)
     indices, shape = sparsity.indices, sparsity.shape
 
     @eqx.filter_jit
-    def run(data: Array) -> Array:
+    def run(data: Array) -> tuple[Array, Array]:
         operator = splx.BCOOLinearOperator(
             BCOO((data, indices), shape=shape, indices_sorted=True)
         )
         solution, state = splx.linear_solve(operator, RIGHT_HAND_SIDE, splx.CuDSS())
         state.release()
-        return solution.value
+        return solution.value, state.token.id
 
     profile = splx.create_solve_profile()
     with profile:
-        solution = run(sparsity.data)
+        solution, _ = run(sparsity.data)
     expected = jnp.linalg.solve(np.asarray(SQUARE_MATRIX), np.asarray(RIGHT_HAND_SIDE))
     assert jnp.allclose(solution, expected, atol=1e-4)
     ops = _ops(profile)
@@ -341,7 +345,6 @@ def test_cudss_records_under_jit() -> None:
         < ops.index("factorize")
         < ops.index("solve")
         < ops.index("track")
-        < ops.index("release")
     )
     releases = _by_op(profile, "release", "CuDSS")
     assert [release.outputs.get("note") for release in releases] == [
@@ -866,6 +869,22 @@ def _operations_in_order(
     ]
 
 
+def _without_unordered_records(
+    operations: list[tuple[str | None, str]],
+) -> list[tuple[str | None, str]]:
+    """Return `operations` without the records of `CuDSS` that have no fixed position.
+
+    Under `jit`, `CuDSS` records `release` as an event, and an event has no order relative
+    to the other records. Nothing reads the state that the last `track` returns, so
+    dead code elimination removes that `track` from a Python loop and keeps it in a
+    `scan` or a `while`.
+    """
+    kept = [key for key in operations if key[1] != "release"]
+    if kept and kept[-1] == (None, "track"):
+        kept.pop()
+    return kept
+
+
 @pytest.mark.parametrize("loop", ["scan", "while"])
 @pytest.mark.parametrize("batched", [False, True])
 def test_stateful_transform_sorts_loop_records_by_iteration(
@@ -889,7 +908,11 @@ def test_stateful_transform_sorts_loop_records_by_iteration(
         runs = {name: jax.vmap(run, in_axes=(None, 0)) for name, run in runs.items()}
         vector = jnp.stack([vector, 2.0 * vector])
     operations = _operations_in_order(runs[loop], vector)
-    assert operations == _operations_in_order(runs["unrolled"], vector)
+    reference = _operations_in_order(runs["unrolled"], vector)
+    if sparse_solver.solver_name == "CuDSS":
+        operations = _without_unordered_records(operations)
+        reference = _without_unordered_records(reference)
+    assert operations == reference
     # The reference has the operations of four solves, so a loop that is not sorted by
     # iteration would differ from it.
     assert [operation for _, operation in operations].count("compute") == 4
@@ -924,13 +947,20 @@ def test_stateful_transform_sorts_an_unrolled_iteration_first(
     generic_operations = [
         record.operation for record in profile.records if record.solver is None
     ]
-    assert generic_operations == [
+    expected_operations = [
         "init",
         "compute",
         "track",
         *["update", "compute", "track"] * 2,
-        "release",
     ]
+    if sparse_solver.solver_name == "CuDSS":
+        # `CuDSS` records `release` under `jit` as an event, which has no fixed position.
+        generic_operations = [
+            operation for operation in generic_operations if operation != "release"
+        ]
+    else:
+        expected_operations.append("release")
+    assert generic_operations == expected_operations
 
 
 @pytest.mark.cpu_only
