@@ -1,3 +1,4 @@
+import dataclasses
 from collections.abc import Callable
 from typing import Any
 
@@ -123,16 +124,7 @@ class KLUState(eqx.Module):
         numeric = None
         if self.numeric is not None:
             numeric = add_solution_dependency(self.numeric, witness)
-        return KLUState(
-            self.operator,
-            self.coo,
-            symbol,
-            numeric,
-            self.packed_structures,
-            self.shape,
-            self.transposed,
-            self.sparsity_tag,
-        )
+        return dataclasses.replace(self, symbol=symbol, numeric=numeric)
 
     def release(self) -> None:
         """Free the cache slots this state owns, ordered after any tracked solves."""

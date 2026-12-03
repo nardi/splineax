@@ -1,5 +1,6 @@
 """The state of the `CuDSS` solver and the diagnostics that a factorization reports."""
 
+import dataclasses
 from typing import TYPE_CHECKING, Any
 
 import equinox as eqx
@@ -102,14 +103,8 @@ class CuDSSState(eqx.Module):
         ordered, structure = eqx.partition(
             self.token, select_ordered_leaves(self.token)
         )
-        return CuDSSState(
-            self.operator,
-            eqx.combine(entangle(ordered, witness), structure),
-            self.packed_structures,
-            self.shape,
-            self.conjugate_solve,
-            self.sparsity_tag,
-            self.diagnostics,
+        return dataclasses.replace(
+            self, token=eqx.combine(entangle(ordered, witness), structure)
         )
 
     def release(self) -> None:

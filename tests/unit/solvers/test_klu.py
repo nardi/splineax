@@ -12,6 +12,7 @@ the basic solve suite in [test_solvers.py](test_solvers.py).
 
 from __future__ import annotations
 
+import dataclasses
 from contextlib import contextmanager
 from typing import Generator
 
@@ -24,6 +25,7 @@ from jax.experimental.sparse import BCOO, BCSR
 
 import splineax as splx
 from splineax import KLU, BCOOLinearOperator
+from splineax.solvers._diagnostics import SolverDiagnostics
 from splineax.solvers.direct._klu import KLUState
 
 from .conftest import COMPLEX_MATRIX, RIGHT_HAND_SIDE, SQUARE_MATRIX, OperatorFactory
@@ -203,6 +205,19 @@ def test_release_frees_both_handles() -> None:
         state.release()
     assert len(symbolic_frees) == 1
     assert len(numeric_frees) == 1
+
+
+@pytest.mark.cpu_only
+def test_track_keeps_every_field() -> None:
+    """`track` changes only the tokens and keeps the other fields of the state."""
+    operator = BCOOLinearOperator(BCOO.fromdense(SQUARE_MATRIX))
+    state = KLU().init(operator, {})
+    diagnostics = SolverDiagnostics(positive_definite=jnp.array(True))
+    state = dataclasses.replace(state, diagnostics=diagnostics)
+    tracked = state.track(RIGHT_HAND_SIDE)
+    assert tracked.diagnostics is diagnostics
+    assert tracked.coo is state.coo
+    state.release()
 
 
 @pytest.mark.cpu_only

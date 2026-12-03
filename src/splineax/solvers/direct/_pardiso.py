@@ -1,3 +1,4 @@
+import dataclasses
 import importlib.util
 from collections.abc import Callable
 from typing import Any
@@ -269,17 +270,7 @@ class PardisoState(eqx.Module):
         if self.token is None:
             return self
         token = add_solution_dependency(self.token, create_solution_witness(solution))
-        return PardisoState(
-            self.operator,
-            self.csr,
-            token,
-            self.packed_structures,
-            self.shape,
-            self.transposed,
-            self.sparsity_tag,
-            self.symmetric,
-            self.diagnostics,
-        )
+        return dataclasses.replace(self, token=token)
 
     def release(self) -> None:
         """Free the native factorization, ordered after any tracked solves."""
