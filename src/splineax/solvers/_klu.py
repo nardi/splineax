@@ -1,5 +1,5 @@
 from collections.abc import Callable
-from typing import Any, TypeVar
+from typing import Any
 
 import equinox as eqx
 import equinox.internal as eqxi
@@ -20,6 +20,7 @@ from lineax._solver.misc import (
     unravel_solution,
 )
 
+from splineax._devices import ensure_device_platform
 from splineax._profile import compute_scope, record_operation
 from splineax.operators._coercion import convert_to_sparse_operator
 from splineax.operators._sparse_formats import extract_coo_arrays
@@ -147,27 +148,6 @@ class _KLUState(eqx.Module):
             klujax.free_numeric(numeric)
         symbol = record_operation(symbol, "free_symbolic", "KLU")
         klujax.free_symbolic(symbol)
-
-
-T = TypeVar("T")
-
-
-def _ensure_cpu(args: T) -> T:
-    """Return `args` unchanged, raising if the current platform is not CPU.
-
-    Uses `jax.lax.platform_dependent` to produce a traced boolean and `equinox.error_if`
-    to raise.
-    """
-    on_cpu = jax.lax.platform_dependent(
-        args,
-        default=lambda _: jnp.bool_(False),
-        cpu=lambda _: jnp.bool_(True),
-    )
-    return eqx.error_if(
-        args,
-        ~on_cpu,
-        "`KLU` can only solve on CPU; klujax wraps the CPU-only SuiteSparse KLU library.",
-    )
 
 
 _REFACTOR_RCOND_FLOOR = 1e-8
@@ -483,7 +463,12 @@ class KLU(AbstractLinearSolver[_KLUState]):
         with compute_scope(vector, after=state) as vector:
             row, col, values = state.coo
             b = ravel_vector(vector, state.packed_structures)
-            row, col, values, b = _ensure_cpu((row, col, values, b))
+            row, col, values, b = ensure_device_platform(
+                (row, col, values, b),
+                "cpu",
+                "`KLU` can only solve on CPU; klujax wraps the CPU-only SuiteSparse KLU "
+                "library.",
+            )
             klujax = _klujax()
             b = _upcast(b)
             # A symbolic-only tier is possible if `update` reused an analysis but the numeric

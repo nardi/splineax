@@ -24,6 +24,7 @@ from lineax._solver.misc import (
     unravel_solution,
 )
 
+from splineax._devices import ensure_device_platform
 from splineax._profile import (
     EventRecord,
     compute_scope,
@@ -90,27 +91,6 @@ def _spineax_cudss():
     from spineax import cudss
 
     return cudss
-
-
-def _ensure_gpu(args: PyTree[Array]) -> PyTree[Array]:
-    """Return `args` unchanged, raising if the current platform is not a CUDA GPU.
-
-    The same `jax.lax.platform_dependent` trick `_klu.py`/`_pardiso.py` use for their
-    CPU-only guard, checking the "cuda" backend specifically. `jax.default_backend()`
-    reports "gpu" for both CUDA and ROCm, but cuDSS is CUDA-only, so the generic "gpu"
-    key would wrongly let ROCm through here.
-    """
-    on_cuda = jax.lax.platform_dependent(
-        args,
-        default=lambda _: jnp.bool_(False),
-        cuda=lambda _: jnp.bool_(True),
-    )
-    return eqx.error_if(
-        args,
-        ~on_cuda,
-        "`CuDSS` can only solve on a CUDA GPU; it wraps NVIDIA's CUDA-only cuDSS "
-        "library.",
-    )
 
 
 def _mtype_id(
@@ -786,7 +766,12 @@ class CuDSS(AbstractLinearSolver[_CuDSSState]):
         with compute_scope(vector, after=state) as vector:
             cudss = _spineax_cudss()
             b = ravel_vector(vector, state.packed_structures)
-            b = _ensure_gpu(b)
+            b = ensure_device_platform(
+                b,
+                "cuda",
+                "`CuDSS` can only solve on a CUDA GPU; it wraps NVIDIA's CUDA-only cuDSS "
+                "library.",
+            )
             b = b.astype(state.token.dtype)
             x = _cudss_solve(
                 cudss, state.token, b, options.get("ir_nsteps"), state.conjugate_solve
