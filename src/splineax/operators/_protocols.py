@@ -30,3 +30,10 @@ class SparseLinearOperator(Protocol[SparseMatrixT]):
     def in_size(self) -> int: ...
     def out_size(self) -> int: ...
     def _conj(self) -> AbstractLinearOperator: ...
+
+
+@runtime_checkable
+class OperatorWithTags(Protocol):
+    """An operator that carries a set of tags."""
+
+    tags: frozenset[object]

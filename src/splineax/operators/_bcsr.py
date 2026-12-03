@@ -14,7 +14,11 @@ from ._operations import (
     sparse_mv,
     sparse_out_structure,
 )
-from ._tags import _ContentPatternTag, find_pattern_tag, sparse_indices_sorted
+from ._sparsity_pattern_tags import (
+    ContentSparsityPatternTag,
+    select_sparsity_pattern_tag,
+    sparse_indices_sorted,
+)
 
 
 class BCSRLinearOperator(AbstractLinearOperator):
@@ -103,10 +107,10 @@ def _row_major_pattern_tags(tags: frozenset[object]) -> frozenset[object]:
     transposed `BCSR`. An identity tag carries no indices, so it needs no change.
     """
     transposed_tags = transpose_tags(tags)
-    pattern_tag = find_pattern_tag(transposed_tags)
-    if not isinstance(pattern_tag, _ContentPatternTag):
+    pattern_tag = select_sparsity_pattern_tag(transposed_tags)
+    if not isinstance(pattern_tag, ContentSparsityPatternTag):
         return transposed_tags
-    return (transposed_tags - {pattern_tag}) | {pattern_tag.row_major_sorted()}
+    return (transposed_tags - {pattern_tag}) | {pattern_tag.sort_row_major()}
 
 
 register_sparse_operator(BCSRLinearOperator)
