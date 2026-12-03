@@ -6,8 +6,8 @@ import pytest
 
 import splineax as splx
 from splineax._devices import is_cuda_backend_available
-from splineax.solvers._cudss import _cudss_available
-from splineax.solvers._pardiso import _pardiso_available
+from splineax.solvers.direct._cudss import is_cudss_available
+from splineax.solvers.direct._pardiso import is_pardiso_available
 
 from .fake_cudss import fake_cudss as fake_cudss
 
@@ -36,7 +36,7 @@ def pytest_runtest_setup(item: pytest.Item) -> None:
     if item.get_closest_marker("cpu_only") and jax.default_backend() != "cpu":
         pytest.skip("`KLU`/`Pardiso` are CPU-only and JAX's default backend is not CPU")
     if item.get_closest_marker("cudss_gpu") and not (
-        _cudss_available() and is_cuda_backend_available()
+        is_cudss_available() and is_cuda_backend_available()
     ):
         pytest.skip(
             "the optional cuDSS dependency is not installed, or no CUDA GPU is visible"
@@ -99,7 +99,7 @@ class SparseSolverCase:
             "Pardiso",
             marks=[
                 pytest.mark.skipif(
-                    not _pardiso_available(),
+                    not is_pardiso_available(),
                     reason="pardiso-mkl-jax is not installed",
                 ),
                 pytest.mark.cpu_only,

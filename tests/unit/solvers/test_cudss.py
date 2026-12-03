@@ -36,20 +36,20 @@ import pytest
 from jax.experimental.sparse import BCOO, BCSR
 
 import splineax as splx
-import splineax.solvers._cudss as _cudss_module
+import splineax.solvers.direct._cudss as _cudss_module
 from splineax import (
     BCOOLinearOperator,
     BCSRLinearOperator,
     CuDSS,
 )
 from splineax.solvers import CuDSSReordering
-from splineax.solvers._cudss import _cudss_available, _CuDSSState, _mtype_id
+from splineax.solvers.direct._cudss import CuDSSState, _mtype_id, is_cudss_available
 
 from ...fake_cudss import FakeCuDSS
 from .conftest import COMPLEX_MATRIX, RIGHT_HAND_SIDE, SQUARE_MATRIX, OperatorFactory
 
 
-def _dense_from_token(state: _CuDSSState) -> jax.Array:
+def _dense_from_token(state: CuDSSState) -> jax.Array:
     """Reconstruct the dense matrix from a state's factorized token's CSR arrays."""
     token = state.token
     return BCSR(
@@ -70,7 +70,7 @@ def test_cudss_unavailable_raises(monkeypatch: pytest.MonkeyPatch) -> None:
     """`CuDSS()` must raise `ImportError` with the `splineax[cudss]` install hint when the
     optional dependency isn't importable, regardless of whether it happens to be installed
     in this environment (the exact inverse trick `test_pardiso.py` uses)."""
-    monkeypatch.setattr(_cudss_module, "_cudss_available", lambda: False)
+    monkeypatch.setattr(_cudss_module, "is_cudss_available", lambda: False)
     with pytest.raises(ImportError, match="splineax\\[cudss\\]"):
         CuDSS()
 
@@ -78,7 +78,7 @@ def test_cudss_unavailable_raises(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_cudss_available_survives_missing_parent_package(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """`_cudss_available` must return `False`, not raise, when `spineax` isn't installed
+    """`is_cudss_available` must return `False`, not raise, when `spineax` isn't installed
     at all, not just its `cudss` submodule. `importlib.util.find_spec` raises
     `ModuleNotFoundError` for a dotted name whose parent package is missing, which is the
     common case since the binding is an optional dependency.
@@ -93,7 +93,7 @@ def test_cudss_available_survives_missing_parent_package(
     monkeypatch.setattr(
         _cudss_module.importlib.util, "find_spec", raise_module_not_found
     )
-    assert _cudss_available() is False
+    assert is_cudss_available() is False
 
 
 # ---------------------------------------------------------------------------
@@ -133,7 +133,7 @@ def test_init_converts_operator_to_csr(
     matching the dense reference, for both `BCOO`- and `BCSR`-backed operators."""
     operator = make_operator(SQUARE_MATRIX)
     state = CuDSS().init(operator, {})
-    assert isinstance(state, _CuDSSState)
+    assert isinstance(state, CuDSSState)
     assert jnp.allclose(_dense_from_token(state), SQUARE_MATRIX)
 
 
@@ -422,7 +422,7 @@ def test_linear_solve_threads_a_tracked_state(fake_cudss: FakeCuDSS) -> None:
     solver = CuDSS()
 
     solution, state = splx.linear_solve(first, RIGHT_HAND_SIDE, solver)
-    assert isinstance(state, _CuDSSState)
+    assert isinstance(state, CuDSSState)
     solution_second, state = splx.linear_solve(
         second, RIGHT_HAND_SIDE, solver, state=state
     )

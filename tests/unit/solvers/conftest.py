@@ -25,7 +25,7 @@ from splineax import (
     Pardiso,
     Spsolve,
 )
-from splineax.solvers._pardiso import _pardiso_available
+from splineax.solvers.direct._pardiso import is_pardiso_available
 
 
 class OperatorFactory(Protocol):
@@ -132,7 +132,7 @@ def make_operator(request: pytest.FixtureRequest) -> OperatorFactory:
             Pardiso,
             marks=[
                 pytest.mark.skipif(
-                    not _pardiso_available(),
+                    not is_pardiso_available(),
                     reason="pardiso-mkl-jax is not installed",
                 ),
                 pytest.mark.cpu_only,
@@ -164,7 +164,7 @@ def solver(request: pytest.FixtureRequest, enable_x64: None) -> lx.AbstractLinea
             Pardiso,
             marks=[
                 pytest.mark.skipif(
-                    not _pardiso_available(),
+                    not is_pardiso_available(),
                     reason="pardiso-mkl-jax is not installed",
                 ),
                 pytest.mark.cpu_only,

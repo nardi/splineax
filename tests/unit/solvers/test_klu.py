@@ -24,7 +24,7 @@ from jax.experimental.sparse import BCOO, BCSR
 
 import splineax as splx
 from splineax import KLU, BCOOLinearOperator
-from splineax.solvers._klu import _KLUState
+from splineax.solvers.direct._klu import KLUState
 
 from .conftest import COMPLEX_MATRIX, RIGHT_HAND_SIDE, SQUARE_MATRIX, OperatorFactory
 
@@ -37,7 +37,7 @@ pytestmark = pytest.mark.usefixtures("enable_x64")
 def _spy(function_name: str) -> Generator[list[bool], None, None]:
     """Record every call to a named function on the `klujax` module.
 
-    `KLU` reaches its klujax functions through `_klujax()` (the module) at call time, so
+    `KLU` reaches its klujax functions through `import_klujax()` (the module) at call time, so
     replacing a module attribute intercepts both eager and profiled paths. A `list[bool]`
     keeps the log truthful under jit, where each trace-time call appends one entry.
     """
@@ -186,7 +186,7 @@ def test_conj_complex_reuses_symbol_creates_new_numeric() -> None:
     solver = KLU()
     state = solver.init(operator, {})
     conjugated, _ = solver.conj(state, {})
-    assert isinstance(conjugated, _KLUState)
+    assert isinstance(conjugated, KLUState)
     assert conjugated.symbol is state.symbol, "conj did not reuse the symbolic token"
     assert conjugated.numeric is not state.numeric, "conj reused the old numeric token"
     assert conjugated.coo is not None and state.coo is not None
