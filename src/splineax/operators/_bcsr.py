@@ -1,7 +1,7 @@
 import equinox as eqx
 import jax
 import jax.numpy as jnp
-from jax.experimental.sparse import BCOO, BCSR
+from jax.experimental.sparse import BCSR
 from jaxtyping import Array, Inexact
 from lineax import AbstractLinearOperator, is_symmetric
 from lineax._operator import _frozenset
@@ -14,6 +14,7 @@ from ._operations import (
     sparse_mv,
     sparse_out_structure,
 )
+from ._sparse_formats import transpose_bcsr
 from ._sparsity_pattern_tags import (
     ContentSparsityPatternTag,
     select_sparsity_pattern_tag,
@@ -72,17 +73,7 @@ class BCSRLinearOperator(AbstractLinearOperator):
     def transpose(self) -> "BCSRLinearOperator":
         if is_symmetric(self):
             return self
-        # `BCSR.transpose` is not implemented in JAX; round-trip through `BCOO`.
-        matrix_T_bcoo: BCOO = self.matrix.to_bcoo().T
-        matrix_T = BCSR.from_bcoo(matrix_T_bcoo)
-        # `BCSR.from_bcoo` always sorts, but (unlike `BCOO.from_bcoo`) never sets
-        # `indices_sorted` on the result, so it comes back looking unsorted. Correcting
-        # it here is what lets a solver skip re-sorting an already-transposed operator.
-        matrix_T = BCSR(
-            (matrix_T.data, matrix_T.indices, matrix_T.indptr),
-            shape=matrix_T.shape,
-            indices_sorted=True,
-        )
+        matrix_T = transpose_bcsr(self.matrix)
         return BCSRLinearOperator(matrix_T, _row_major_pattern_tags(self.tags))
 
     def in_structure(self) -> jax.ShapeDtypeStruct:

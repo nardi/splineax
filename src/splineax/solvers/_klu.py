@@ -7,7 +7,6 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 from entangle_jax import entangle
-from jax.experimental.sparse import BCOO, BCSR
 from jaxtyping import Array, Inexact, Integer, PyTree
 from klujax import NumericToken, SymbolToken
 from lineax import AbstractLinearOperator
@@ -22,8 +21,7 @@ from lineax._solver.misc import (
 )
 
 from splineax._profile import compute_scope, record_operation
-from splineax.operators._bcoo import BCOOLinearOperator
-from splineax.operators._bcsr import BCSRLinearOperator
+from splineax.operators._sparse_formats import extract_coo_arrays
 from splineax.solvers._diagnostics import SolverDiagnostics
 from splineax.solvers._sparse import (
     _Sparsity,
@@ -71,18 +69,10 @@ def _extract_coo(
     A tagged `lineax.JacobianLinearOperator` or `lineax.FunctionLinearOperator` is
     materialised as a `BCOO` first.
     """
-    match sparse_operator(operator, "KLU"):
-        case BCSRLinearOperator(matrix=BCSR() as matrix):
-            bcoo = matrix.to_bcoo()
-        case BCOOLinearOperator(matrix=BCOO() as matrix):
-            bcoo = matrix
-    row = bcoo.indices[:, 0].astype(jnp.int32)
-    col = bcoo.indices[:, 1].astype(jnp.int32)
-    # Stop gradients on the values before they reach `analyze`/`factor`, which have no
-    # differentiation rule. The gradient with respect to the matrix flows through the
-    # operator lineax carries, not through the factorization, which is a constant.
-    values = _upcast(jax.lax.stop_gradient(bcoo.data))
-    return row, col, values, bcoo.shape
+    (rows, columns, values), shape = extract_coo_arrays(
+        sparse_operator(operator, "KLU")
+    )
+    return rows, columns, _upcast(values), shape
 
 
 def _extract_pattern(sparsity: _Sparsity) -> tuple[Array, Array, tuple[int, ...]]:
