@@ -40,11 +40,11 @@ class PerformanceWarning(UserWarning):
     """Emitted when a sparse solver does work that it can skip for an input in another
     form.
 
-    `Spsolve` and `Pardiso` emit it when they sort an unsorted `BCOO` or `BCSR` matrix.
-    Both need row-major sorted indices, and sort the matrix if it is not sorted. If the
-    same operator is solved more than once, the sort is repeated for each solve. Pass an
-    already-sorted matrix (for a `BCOO`, call `.sort_indices()` once) to avoid the
-    warning and the repeated cost.
+    `Spsolve`, `Pardiso` and `CuDSS` emit it when they sort an unsorted `BCOO` or `BCSR`
+    matrix. All three need row-major sorted indices, and sort the matrix if it is not
+    sorted. If the same operator is solved more than once, the sort is repeated for
+    each solve. Pass an already-sorted matrix (for a `BCOO`, call `.sort_indices()`
+    once) to avoid the warning and the repeated cost.
     """
 
 
