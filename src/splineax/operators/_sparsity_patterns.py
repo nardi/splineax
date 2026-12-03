@@ -7,6 +7,9 @@ not in `_sparsity_pattern_tags.py`, because it reads the pattern with the functi
 this module, and these functions read the tag classes.
 """
 
+import functools
+from typing import NamedTuple
+
 import jax
 import jax.core
 import lineax as lx
@@ -119,3 +122,56 @@ def sparsity_pattern_tag(
     if indices is None or shape is None:
         return IdentitySparsityPatternTag()
     return ContentSparsityPatternTag(indices, shape)
+
+
+class UpperTriangleSelection(NamedTuple):
+    """The upper triangle of a sorted CSR matrix, as host-side constants."""
+
+    indptr: Integer[np.ndarray, " rows_plus_one"]
+    """The int32 row pointer of the upper triangle."""
+
+    indices: Integer[np.ndarray, " upper_nse"]
+    """The int32 column indices of the upper triangle."""
+
+    gather: Integer[np.ndarray, " upper_nse"]
+    """For each entry of the upper triangle, its position in the values of the full matrix.
+    The position `nse` is a structural zero that stands in for a missing diagonal entry."""
+
+
+@functools.lru_cache(maxsize=32)
+def select_upper_triangle(tag: ContentSparsityPatternTag) -> UpperTriangleSelection:
+    """Select the upper triangle, diagonal included, of the matrix a tag describes.
+
+    The symmetric Pardiso matrix types read only the upper triangle in CSR form, and they
+    need every diagonal entry stored, even a zero one. A matrix is first sorted into CSR
+    order, which is row-major with sorted columns, so the selection is made in that order. A
+    diagonal entry that the pattern does not hold is added and points at a zero value.
+
+    This reads the tag on the host, so it costs nothing per solve, and it is cached per tag.
+    """
+    size = int(tag.shape[0])
+    entries = tag.indices
+    nse = entries.shape[0]
+    order = np.lexsort((entries[:, 1], entries[:, 0]))
+    rows, columns = entries[order, 0], entries[order, 1]
+    positions = np.arange(nse)
+    upper = columns >= rows
+    has_diagonal = np.zeros(size, dtype=bool)
+    has_diagonal[rows[columns == rows]] = True
+    missing = np.flatnonzero(~has_diagonal)
+    selected_rows = np.concatenate([rows[upper], missing])
+    selected_columns = np.concatenate([columns[upper], missing])
+    selected_positions = np.concatenate(
+        [positions[upper], np.full(missing.shape, nse, dtype=positions.dtype)]
+    )
+    final_order = np.lexsort((selected_columns, selected_rows))
+    indptr = np.zeros(size + 1, dtype=np.int32)
+    np.cumsum(np.bincount(selected_rows, minlength=size), out=indptr[1:])
+    selection = UpperTriangleSelection(
+        indptr,
+        selected_columns[final_order].astype(np.int32),
+        selected_positions[final_order],
+    )
+    for array in selection:
+        array.flags.writeable = False
+    return selection
