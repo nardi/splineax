@@ -32,7 +32,13 @@ from splineax.operators._sparsity_patterns import (
 )
 from splineax.solvers._diagnostics import SolverDiagnostics
 from splineax.solvers._prepared_solve import update_then_compute
-from splineax.solvers.direct._operation_records import collect_profile_inputs
+from splineax.solvers.direct._operation_records import (
+    collect_profile_inputs,
+    record_init,
+    record_rebuilt_update,
+    record_reused_update,
+    record_unchanged_update,
+)
 from splineax.solvers.direct._symbolic_analysis import (
     check_symbolic_analysis_reuse,
     update_state_for_transposed_operator,
@@ -255,15 +261,7 @@ class KLU(AbstractLinearSolver[KLUState]):
         return self._analyze_and_factor(
             operator,
             options,
-            lambda coordinates: record_operation(
-                coordinates,
-                "init",
-                inputs=lambda: collect_profile_inputs(
-                    operator,
-                    operator_pattern_tag(operator),
-                    (operator.out_size(), operator.in_size()),
-                ),
-            ),
+            lambda coordinates: record_init(coordinates, operator),
         )
 
     def _analyze_and_factor(
@@ -363,14 +361,7 @@ class KLU(AbstractLinearSolver[KLUState]):
         """
         if operator is state.operator:
             # Nothing changed, so this is a no-op.
-            return record_operation(
-                state,
-                "update",
-                inputs=lambda: collect_profile_inputs(
-                    operator, operator_pattern_tag(operator), state.shape
-                ),
-                outputs={"outcome": "noop", "reason": "Same operator"},
-            )
+            return record_unchanged_update(state, operator, state.shape)
         tag = operator_pattern_tag(operator)
         reuse_block = check_symbolic_analysis_reuse(state.sparsity_tag, tag)
         if reuse_block is not None:
@@ -381,23 +372,15 @@ class KLU(AbstractLinearSolver[KLUState]):
                 return transposed_state
         if reuse_block is None:
             # Same pattern, new values. Reuse the symbolic analysis.
-            state = record_operation(
-                state,
-                "update",
-                inputs=lambda: collect_profile_inputs(operator, tag, state.shape),
-                outputs={"outcome": "reused", "reason": "Identical sparsity tag"},
-            )
+            state = record_reused_update(state, operator, tag, state.shape)
             return self._refactor(state, operator, tag, options)
         # Cannot reuse the analysis, so analyze from scratch. Recorded as a rebuild, with the
         # reason, so the analyze below is attributed to it rather than read as a first init.
         return self._analyze_and_factor(
             operator,
             options,
-            lambda coordinates: record_operation(
-                coordinates,
-                "update",
-                inputs=lambda: collect_profile_inputs(operator, tag, state.shape),
-                outputs={"outcome": "rebuilt", "reason": reuse_block},
+            lambda coordinates: record_rebuilt_update(
+                coordinates, operator, tag, state.shape, reuse_block
             ),
         )
 

@@ -25,7 +25,11 @@ from splineax.operators._sparsity_pattern_tags import operator_pattern_tag
 from splineax.operators._sparsity_patterns import SparsityPatternLike
 from splineax.solvers._diagnostics import SolverDiagnostics
 from splineax.solvers._prepared_solve import update_then_compute
-from splineax.solvers.direct._operation_records import collect_profile_inputs
+from splineax.solvers.direct._operation_records import (
+    record_init,
+    record_rebuilt_update,
+    record_unchanged_update,
+)
 from splineax.solvers.direct._validation import check_square_operator
 
 
@@ -118,15 +122,7 @@ class Spsolve(AbstractLinearSolver[SpsolveState]):
         return self._build(
             operator,
             options,
-            lambda matrix: record_operation(
-                matrix,
-                "init",
-                inputs=lambda: collect_profile_inputs(
-                    operator,
-                    operator_pattern_tag(operator),
-                    (operator.out_size(), operator.in_size()),
-                ),
-            ),
+            lambda matrix: record_init(matrix, operator),
         )
 
     def _build(
@@ -179,25 +175,17 @@ class Spsolve(AbstractLinearSolver[SpsolveState]):
         """
         shape = state.matrix.shape if state.matrix is not None else None
         if operator is state.operator:
-            return record_operation(
-                state,
-                "update",
-                inputs=lambda: collect_profile_inputs(
-                    operator, operator_pattern_tag(operator), shape
-                ),
-                outputs={"outcome": "noop", "reason": "Same operator"},
-            )
+            return record_unchanged_update(state, operator, shape)
         # `Spsolve` reuses nothing, so every changed operator is a full rebuild.
         return self._build(
             operator,
             options,
-            lambda matrix: record_operation(
+            lambda matrix: record_rebuilt_update(
                 matrix,
-                "update",
-                inputs=lambda: collect_profile_inputs(
-                    operator, operator_pattern_tag(operator), shape
-                ),
-                outputs={"outcome": "rebuilt", "reason": "No factorization to reuse"},
+                operator,
+                operator_pattern_tag(operator),
+                shape,
+                "No factorization to reuse",
             ),
         )
 
