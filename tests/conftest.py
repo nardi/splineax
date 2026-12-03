@@ -5,7 +5,7 @@ import jax
 import pytest
 
 import splineax as splx
-from splineax.solvers._auto import _cuda_backend_available
+from splineax._devices import is_cuda_backend_available
 from splineax.solvers._cudss import _cudss_available
 from splineax.solvers._pardiso import _pardiso_available
 
@@ -36,7 +36,7 @@ def pytest_runtest_setup(item: pytest.Item) -> None:
     if item.get_closest_marker("cpu_only") and jax.default_backend() != "cpu":
         pytest.skip("`KLU`/`Pardiso` are CPU-only and JAX's default backend is not CPU")
     if item.get_closest_marker("cudss_gpu") and not (
-        _cudss_available() and _cuda_backend_available()
+        _cudss_available() and is_cuda_backend_available()
     ):
         pytest.skip(
             "the optional cuDSS dependency is not installed, or no CUDA GPU is visible"

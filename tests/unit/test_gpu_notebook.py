@@ -17,6 +17,7 @@ from pathlib import Path
 import jax
 import pytest
 
+import splineax._devices as _devices_module
 import splineax.solvers._auto as _auto_module
 
 from ..fake_cudss import FakeCuDSS
@@ -53,7 +54,7 @@ def test_sanity_check_passes_on_a_fake_gpu(
     """The sanity check cell picks `CuDSS` through `AutoSparseLinearSolver` and solves."""
     monkeypatch.setattr(jax, "default_backend", lambda: "gpu")
     monkeypatch.setattr(_auto_module, "_cudss_available", lambda: True)
-    monkeypatch.setattr(_auto_module, "_cuda_backend_available", lambda: True)
+    monkeypatch.setattr(_devices_module, "is_cuda_backend_available", lambda: True)
     script = tmp_path / SANITY_CHECK_FILE
     script.write_text(_written_script(SANITY_CHECK_FILE))
 

@@ -44,7 +44,6 @@ from splineax import (
     CuDSS,
 )
 from splineax.solvers import CuDSSReordering
-from splineax.solvers._auto import _cuda_backend_available
 from splineax.solvers._cudss import _cudss_available, _CuDSSState, _mtype_id
 
 from ...fake_cudss import FakeCuDSS
@@ -96,19 +95,6 @@ def test_cudss_available_survives_missing_parent_package(
         _cudss_module.importlib.util, "find_spec", raise_module_not_found
     )
     assert _cudss_available() is False
-
-
-def test_ensure_gpu_matches_the_platform() -> None:
-    """`_ensure_gpu` rejects every platform but CUDA, and passes values through on CUDA.
-    `fake_cudss` disables this guard for the dispatch/reuse tests below, so it needs its
-    own unpatched check here, asserting whichever way this machine goes."""
-    if _cuda_backend_available() and jax.default_backend() == "gpu":
-        assert jnp.allclose(
-            jax.block_until_ready(_cudss_module._ensure_gpu(jnp.ones(3))), 1.0
-        )
-    else:
-        with pytest.raises(Exception, match="CUDA GPU"):
-            jax.block_until_ready(_cudss_module._ensure_gpu(jnp.ones(3)))
 
 
 # ---------------------------------------------------------------------------

@@ -20,6 +20,7 @@ from lineax._solver.misc import (
     unravel_solution,
 )
 
+from splineax._devices import ensure_device_platform
 from splineax._profile import EventRecord, compute_scope, record_event, record_operation
 from splineax.operators._coercion import convert_to_sparse_operator
 from splineax.operators._sparse_formats import (
@@ -67,28 +68,6 @@ def _pardiso_mkl_jax():
     import pardiso_mkl_jax
 
     return pardiso_mkl_jax
-
-
-T = Any
-
-
-def _ensure_cpu(args: T) -> T:
-    """Return `args` unchanged, raising if the current platform is not CPU.
-
-    A local copy of `_klu.py`'s helper of the same name, with a Pardiso-specific message:
-    the two solvers wrap different CPU-only native libraries.
-    """
-    on_cpu = jax.lax.platform_dependent(
-        args,
-        default=lambda _: jnp.bool_(False),
-        cpu=lambda _: jnp.bool_(True),
-    )
-    return eqx.error_if(
-        args,
-        ~on_cpu,
-        "`Pardiso` can only solve on CPU; it wraps the CPU-only Intel oneMKL Pardiso "
-        "solver.",
-    )
 
 
 def _reject_complex(dtype: jnp.dtype) -> None:
@@ -583,7 +562,12 @@ class Pardiso(AbstractLinearSolver[_PardisoState]):
             )
         with compute_scope(vector, after=state) as vector:
             b = ravel_vector(vector, state.packed_structures)
-            b = _ensure_cpu(b)
+            b = ensure_device_platform(
+                b,
+                "cpu",
+                "`Pardiso` can only solve on CPU; it wraps the CPU-only Intel oneMKL "
+                "Pardiso solver.",
+            )
             b = b.astype(jnp.float64)
             pmj = _pardiso_mkl_jax()
             primitive = pmj.primitive

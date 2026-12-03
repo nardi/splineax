@@ -23,6 +23,7 @@ import pytest
 from jax.experimental.sparse import BCOO
 
 import splineax as splx
+import splineax._devices as _devices_module
 import splineax.solvers._auto as _auto_module
 import splineax.solvers._cudss as _cudss_module
 import splineax.solvers._pardiso as _pardiso_module
@@ -35,8 +36,9 @@ from splineax import (
     Pardiso,
     Spsolve,
 )
+from splineax._devices import is_cuda_backend_available
 from splineax.solvers import SparseLinearSolver
-from splineax.solvers._auto import _AutoDispatch, _cuda_backend_available
+from splineax.solvers._auto import _AutoDispatch
 from splineax.solvers._cudss import _cudss_available
 from splineax.solvers._iterative import HybridState
 from splineax.solvers._klu import _KLUState
@@ -106,7 +108,7 @@ def test_dispatch_platform_override(
     """
     operator = make_operator(SQUARE_MATRIX)
     gpu_expected = (
-        CuDSS if _cudss_available() and _cuda_backend_available() else Spsolve
+        CuDSS if _cudss_available() and is_cuda_backend_available() else Spsolve
     )
     with jax.enable_x64(True):
         assert isinstance(
@@ -136,7 +138,7 @@ def test_dispatch_prefers_cudss_on_gpu(
     succeed.
     """
     monkeypatch.setattr(_auto_module, "_cudss_available", lambda: True)
-    monkeypatch.setattr(_auto_module, "_cuda_backend_available", lambda: True)
+    monkeypatch.setattr(_devices_module, "is_cuda_backend_available", lambda: True)
     monkeypatch.setattr(_cudss_module, "_cudss_available", lambda: True)
     operator = make_operator(SQUARE_MATRIX)
     with jax.enable_x64(False):
@@ -149,7 +151,7 @@ def test_dispatch_falls_back_to_spsolve_when_cudss_unavailable(
     """On GPU with a CUDA device visible but the optional cuDSS dependency not installed,
     the dispatch falls back to `Spsolve`."""
     monkeypatch.setattr(_auto_module, "_cudss_available", lambda: False)
-    monkeypatch.setattr(_auto_module, "_cuda_backend_available", lambda: True)
+    monkeypatch.setattr(_devices_module, "is_cuda_backend_available", lambda: True)
     operator = make_operator(SQUARE_MATRIX)
     assert isinstance(_AutoDispatch(platform="gpu").select_solver(operator), Spsolve)
 
@@ -161,7 +163,7 @@ def test_dispatch_falls_back_to_spsolve_on_rocm(
     installed, the dispatch must not select `CuDSS`, since `spineax` only registers its
     FFI targets on the CUDA platform."""
     monkeypatch.setattr(_auto_module, "_cudss_available", lambda: True)
-    monkeypatch.setattr(_auto_module, "_cuda_backend_available", lambda: False)
+    monkeypatch.setattr(_devices_module, "is_cuda_backend_available", lambda: False)
     operator = make_operator(SQUARE_MATRIX)
     assert isinstance(_AutoDispatch(platform="gpu").select_solver(operator), Spsolve)
 
@@ -175,7 +177,7 @@ def test_dispatch_cpu_unaffected_by_cudss_availability(
     """`CuDSS` availability must not change CPU dispatch. `Pardiso`/`KLU` are still chosen
     on CPU with x64 enabled, regardless of what cuDSS reports."""
     monkeypatch.setattr(_auto_module, "_cudss_available", lambda: True)
-    monkeypatch.setattr(_auto_module, "_cuda_backend_available", lambda: True)
+    monkeypatch.setattr(_devices_module, "is_cuda_backend_available", lambda: True)
     operator = make_operator(SQUARE_MATRIX)
     with jax.enable_x64(True):
         assert isinstance(_AutoDispatch().select_solver(operator), Pardiso)
