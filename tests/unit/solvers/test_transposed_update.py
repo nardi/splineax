@@ -24,9 +24,9 @@ from splineax.operators._sparsity_pattern_tags import (
     ContentSparsityPatternTag,
     select_sparsity_pattern_tag,
 )
+from splineax.operators._sparsity_patterns import compare_transposed_patterns
 from splineax.solvers._sparse import (
     operator_pattern_tag,
-    transposed_entry_order,
     update_for_transposed_pattern,
 )
 
@@ -106,14 +106,14 @@ def tagged_operator(matrix: jax.Array) -> BCOOLinearOperator:
 
 def test_a_tag_and_its_transpose_have_aligned_entries() -> None:
     tag = content_tag_of(tagged_operator(MATRIX))
-    assert transposed_entry_order(tag, tag.transpose()) == (True, None)
+    assert compare_transposed_patterns(tag, tag.transpose()) == (True, None)
 
 
 def test_a_tag_is_not_its_own_transpose_pattern() -> None:
     tag = content_tag_of(tagged_operator(MATRIX))
-    assert transposed_entry_order(tag, tag) == (False, None)
-    assert transposed_entry_order(None, tag) == (False, None)
-    assert transposed_entry_order(tag, None) == (False, None)
+    assert compare_transposed_patterns(tag, tag) == (False, None)
+    assert compare_transposed_patterns(None, tag) == (False, None)
+    assert compare_transposed_patterns(tag, None) == (False, None)
 
 
 def test_entries_in_another_order_are_matched_by_position() -> None:
@@ -122,7 +122,7 @@ def test_entries_in_another_order_are_matched_by_position() -> None:
     state_tag = content_tag_of(tagged_operator(MATRIX))
     stored = BCSR.fromdense(MATRIX.T)
     operator_tag = splx.sparsity_pattern_tag(stored)
-    is_transpose, entry_order = transposed_entry_order(state_tag, operator_tag)
+    is_transpose, entry_order = compare_transposed_patterns(state_tag, operator_tag)
     assert is_transpose and entry_order is not None
     values = np.asarray(stored.data)[entry_order]
     rows, columns = np.asarray(state_tag.indices).T
@@ -132,7 +132,7 @@ def test_entries_in_another_order_are_matched_by_position() -> None:
 def test_unrelated_patterns_do_not_match() -> None:
     state_tag = content_tag_of(tagged_operator(MATRIX))
     unrelated_tag = content_tag_of(tagged_operator(TRIANGULAR_MATRIX))
-    assert transposed_entry_order(state_tag, unrelated_tag) == (False, None)
+    assert compare_transposed_patterns(state_tag, unrelated_tag) == (False, None)
 
 
 def test_a_solver_without_a_cheap_transpose_gets_no_shared_update() -> None:

@@ -33,19 +33,18 @@ from splineax._profile import (
 )
 from splineax.operators._bcoo import BCOOLinearOperator
 from splineax.operators._bcsr import BCSRLinearOperator
+from splineax.operators._coercion import convert_to_sparse_operator
 from splineax.operators._sparse_formats import (
-    convert_coo_to_csr,
+    convert_sparsity_pattern_to_csr,
     extract_csr_arrays,
     transpose_bcsr,
 )
+from splineax.operators._sparsity_patterns import SparsityPatternLike
 from splineax.solvers._diagnostics import SolverDiagnostics
 from splineax.solvers._klu import _REFACTOR_RCOND_FLOOR, COMPLEX_DTYPES
 from splineax.solvers._sparse import (
-    _Sparsity,
     operator_pattern_tag,
-    pattern_coordinates,
     profile_inputs,
-    sparse_operator,
     sparsity_pattern_tag,
     sparsity_reuse_block,
     update_then_compute,
@@ -145,13 +144,13 @@ def _mtype_id(
 
 
 def _mtype_id_for_sparsity(
-    sparsity: _Sparsity,
+    sparsity: SparsityPatternLike,
     diagnostics: bool = False,
     matrix_type: "CuDSSMatrixType | None" = None,
 ) -> int:
     """The cuDSS matrix-type id for a bare `init_symbolic` sparsity pattern.
 
-    Only the operator forms of `_Sparsity` carry lineax tags. A bare `BCOO`/`BCSR`, tag
+    Only the operator forms of `SparsityPatternLike` carry lineax tags. A bare `BCOO`/`BCSR`, tag
     or coloring carries none, so there is nothing to read and this falls back to `0`
     (general), the always-correct choice, unless the caller forces a `matrix_type`.
     """
@@ -172,7 +171,7 @@ def _operator_to_bcsr(
     else round-trips through `BCOO` so the CSR arrays come out row-major sorted, which
     cuDSS needs.
     """
-    match sparse_operator(operator, "CuDSS"):
+    match convert_to_sparse_operator(operator, "CuDSS"):
         case BCSRLinearOperator(matrix=BCSR() as matrix):
             if matrix.indices_sorted:
                 return matrix, matrix.shape
@@ -189,29 +188,6 @@ def _extract_csr(operator: AbstractLinearOperator) -> tuple[_CSR, tuple[int, ...
     """
     bcsr, shape = _operator_to_bcsr(operator)
     return extract_csr_arrays(bcsr), tuple(shape)
-
-
-def _pattern_to_csr(
-    sparsity: _Sparsity,
-) -> tuple[_CSR, tuple[int, ...]]:
-    """Read a sparsity pattern's sorted CSR triple and shape, filling in dummy values.
-
-    A tag, a tagged lineax operator and the coloring forms carry the pattern host-side,
-    so the indices are read there rather than materialising anything. Forms that carry
-    real values (a `BCOO`, `BCSR`, or their operators) pass those through, so
-    `init_symbolic` can analyze with representative numbers and pin the dtype. A pattern
-    without values gets `1.0` filled in and the dtype defaults to `float64`. Either way
-    every later solve refactors with the operator's real values.
-    """
-    coordinates = pattern_coordinates(sparsity, "CuDSS")
-    values = coordinates.values
-    # The symbolic analysis only needs representative values, so `1.0` fills in.
-    if values is None:
-        values = jnp.ones(coordinates.rows.shape[0], dtype=jnp.float64)
-    csr = convert_coo_to_csr(
-        coordinates.rows, coordinates.columns, values, coordinates.shape
-    )
-    return csr, coordinates.shape
 
 
 def _maybe_release(cudss: Any, token: "FactorToken") -> bool:
@@ -644,7 +620,7 @@ class CuDSS(AbstractLinearSolver[_CuDSSState]):
             raise ValueError(
                 "`CuDSS` may only be used for linear solves with square matrices"
             )
-        sparse = sparse_operator(operator, "CuDSS")
+        sparse = convert_to_sparse_operator(operator, "CuDSS")
         csr, shape = _extract_csr(sparse)
         csr = record_boundary(csr)
         # Analyze then factorize right away, so the state is ready to solve and reusable
@@ -665,7 +641,7 @@ class CuDSS(AbstractLinearSolver[_CuDSSState]):
         )
 
     def init_symbolic(
-        self, sparsity: _Sparsity, options: dict[str, Any] = {}
+        self, sparsity: SparsityPatternLike, options: dict[str, Any] = {}
     ) -> _CuDSSState:
         """Analyze a sparsity pattern into an analyzed-only state, no values folded in.
 
@@ -676,7 +652,7 @@ class CuDSS(AbstractLinearSolver[_CuDSSState]):
         must be concrete here, not a traced value.
         """
         del options
-        csr, shape = _pattern_to_csr(sparsity)
+        csr, shape = convert_sparsity_pattern_to_csr(sparsity, "CuDSS")
         if shape[0] != shape[1]:
             raise ValueError(
                 f"`CuDSS.init_symbolic` requires a square matrix; got shape {shape}."
@@ -763,7 +739,7 @@ class CuDSS(AbstractLinearSolver[_CuDSSState]):
         through `_refactorize_or_factorize`. Under every other reordering cuDSS runs the
         same phase for both, so a plain `factorize` costs no more.
         """
-        sparse = sparse_operator(operator, "CuDSS")
+        sparse = convert_to_sparse_operator(operator, "CuDSS")
         (_, _, values), shape = _extract_csr(sparse)
         values = values.astype(state.token.dtype)
         cudss = _spineax_cudss()

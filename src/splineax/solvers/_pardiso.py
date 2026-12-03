@@ -21,20 +21,23 @@ from lineax._solver.misc import (
 )
 
 from splineax._profile import EventRecord, compute_scope, record_event, record_operation
+from splineax.operators._coercion import convert_to_sparse_operator
 from splineax.operators._sparse_formats import (
     extract_csr_arrays,
     gather_upper_triangle,
     sort_to_bcsr,
 )
 from splineax.operators._sparsity_pattern_tags import ContentSparsityPatternTag
-from splineax.operators._sparsity_patterns import select_upper_triangle
+from splineax.operators._sparsity_patterns import (
+    SparsityPatternLike,
+    read_sparsity_pattern,
+    select_upper_triangle,
+)
 from splineax.solvers._diagnostics import SolverDiagnostics
-from splineax.solvers._klu import COMPLEX_DTYPES, _extract_pattern
+from splineax.solvers._klu import COMPLEX_DTYPES
 from splineax.solvers._sparse import (
-    _Sparsity,
     operator_pattern_tag,
     profile_inputs,
-    sparse_operator,
     sparsity_pattern_tag,
     sparsity_reuse_block,
     update_for_transposed_pattern,
@@ -106,7 +109,7 @@ def _extract_csr(
     materialised as a `BCOO` first. An operator tagged `sparse_indices_sorted` asserts
     its indices need no sort.
     """
-    operator = sparse_operator(operator, "Pardiso")
+    operator = convert_to_sparse_operator(operator, "Pardiso")
     _reject_complex(operator.matrix.dtype)
     matrix_bcsr = sort_to_bcsr(operator, "Pardiso")
     indptr, indices, values = extract_csr_arrays(matrix_bcsr)
@@ -153,7 +156,7 @@ def _factorization_inputs(
     symmetric. A symmetric matrix is reduced to its upper triangle. Pass `symmetric` to
     follow an existing state, and None to decide from the operator's tags.
     """
-    sparse = sparse_operator(operator, "Pardiso")
+    sparse = convert_to_sparse_operator(operator, "Pardiso")
     indptr, indices, values, shape = _extract_csr(sparse)
     csr = (indptr, indices, values)
     pattern_tag = tag if symmetric else None
@@ -404,7 +407,7 @@ class Pardiso(AbstractLinearSolver[_PardisoState]):
         )
 
     def init_symbolic(
-        self, sparsity: _Sparsity, options: dict[str, Any] = {}
+        self, sparsity: SparsityPatternLike, options: dict[str, Any] = {}
     ) -> _PardisoState:
         """Record the pattern for reuse, deferring analysis to the first `update`.
 
@@ -414,7 +417,7 @@ class Pardiso(AbstractLinearSolver[_PardisoState]):
         factor.
         """
         del options
-        _, _, shape = _extract_pattern(sparsity)
+        shape = read_sparsity_pattern(sparsity, "Pardiso").shape
         if shape[0] != shape[1]:
             raise ValueError(
                 f"`Pardiso.init_symbolic` requires a square matrix; got shape {shape}."

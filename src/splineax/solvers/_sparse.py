@@ -1,4 +1,3 @@
-import functools
 from typing import (
     Any,
     Protocol,
@@ -12,13 +11,9 @@ import jax
 import jax.core
 import jax.numpy as jnp
 import jax.tree_util as jtu
-import lineax as lx
-import numpy as np
-from asdex import ColoredPattern
 from equinox.internal import ω
 from jax._src.ad_util import SymbolicZero  # noqa: PLC2701
-from jax.experimental.sparse import BCOO, BCSR
-from jaxtyping import Array, Inexact, Integer, PyTree
+from jaxtyping import PyTree
 from lineax import (
     AbstractLinearOperator,
     AbstractLinearSolver,
@@ -29,15 +24,16 @@ from lineax import linear_solve as _lx_linear_solve
 from lineax._solution import RESULTS, Solution
 
 from splineax._profile import profiling_active, record_operation, sparsity_hash
-from splineax.operators._bcoo import BCOOLinearOperator
-from splineax.operators._bcsr import BCSRLinearOperator
-from splineax.operators._coloring import read_coloring_indices
+from splineax.operators._coercion import (
+    convert_to_sparse_operator,
+    create_operator_from_sparsity_pattern,
+    shares_values,
+)
 from splineax.operators._sparse_formats import (
     PerformanceWarning as PerformanceWarning,
 )
 from splineax.operators._sparsity_pattern_tags import (
     ContentSparsityPatternTag,
-    select_sparsity_pattern_tag,
 )
 from splineax.operators._sparsity_pattern_tags import (
     operator_pattern_tag as operator_pattern_tag,
@@ -45,143 +41,15 @@ from splineax.operators._sparsity_pattern_tags import (
 from splineax.operators._sparsity_pattern_tags import (
     sparse_indices_sorted as sparse_indices_sorted,
 )
-from splineax.operators._sparsity_patterns import TaggedOperator, pattern_indices
+from splineax.operators._sparsity_patterns import (
+    SparsityPatternLike,
+    compare_transposed_patterns,
+    read_concrete_sparsity_pattern,
+)
 from splineax.operators._sparsity_patterns import (
     sparsity_pattern_tag as sparsity_pattern_tag,
 )
-from splineax.operators._tagged import materialise_as_bcoo
 from splineax.solvers._stateful import StatefulSolver
-
-# Everything `init_symbolic` accepts as a sparsity pattern.
-_Sparsity = (
-    BCOO
-    | BCSR
-    | BCOOLinearOperator
-    | BCSRLinearOperator
-    | ColoredPattern
-    | ContentSparsityPatternTag
-    | TaggedOperator
-)
-
-
-class PatternCoordinates(eqx.Module):
-    """The coordinates of a sparsity pattern, with values when the source has them."""
-
-    rows: Integer[Array, " nse"]
-    """The int32 row index of each entry."""
-
-    columns: Integer[Array, " nse"]
-    """The int32 column index of each entry."""
-
-    shape: tuple[int, ...] = eqx.field(static=True)
-    """The shape of the matrix."""
-
-    values: Inexact[Array, " nse"] | None
-    """The values of a `BCOO` or `BCSR` source, or None for a source without values."""
-
-
-def sparse_operator(
-    operator: AbstractLinearOperator, solver_name: str
-) -> BCOOLinearOperator | BCSRLinearOperator:
-    """Return `operator` as one of the sparse operators the solvers read.
-
-    A `BCOOLinearOperator` or `BCSRLinearOperator` is returned as it is. A tagged
-    `lineax.JacobianLinearOperator` or `lineax.FunctionLinearOperator`, also inside a
-    `lineax.TaggedLinearOperator`, is materialised with `materialise_as_bcoo`.
-    """
-    match operator:
-        case BCOOLinearOperator() | BCSRLinearOperator():
-            return operator
-        case (
-            lx.JacobianLinearOperator()
-            | lx.FunctionLinearOperator()
-            | lx.TaggedLinearOperator()
-        ):
-            return materialise_as_bcoo(operator)
-        case _:
-            raise TypeError(
-                f"`{solver_name}` requires a sparse operator backed by a `BCOO` or "
-                "`BCSR` matrix (e.g. `splineax.BCOOLinearOperator` or "
-                "`splineax.BCSRLinearOperator`), or a `lineax.JacobianLinearOperator` or "
-                "`lineax.FunctionLinearOperator` carrying a sparsity-pattern tag; got "
-                f"{type(operator).__name__}."
-            )
-
-
-def state_operator(operator: AbstractLinearOperator) -> AbstractLinearOperator:
-    """Return the operator that a solver state stores, which holds only arrays.
-
-    A state can be carried through a `jax.lax.scan`, `jax.lax.while_loop` or `jax.lax.cond`,
-    which needs every leaf of it to be an array. A tagged `lineax.JacobianLinearOperator`
-    holds its function, which is a leaf that is not an array. It is stored as the sparse
-    matrix it materialises to instead, so matrix-vector products with the stored operator
-    are sparse products. An operator that already holds only arrays, or that carries no
-    sparsity-pattern tag to materialise with, is stored as it is.
-    """
-    if all(eqx.is_array(leaf) for leaf in jax.tree.leaves(operator)):
-        return operator
-    if isinstance(operator, TaggedOperator) and isinstance(
-        select_sparsity_pattern_tag(operator.tags), ContentSparsityPatternTag
-    ):
-        return materialise_as_bcoo(operator)
-    return operator
-
-
-def _coordinates_from_indices(
-    indices: Array | np.ndarray,
-    shape: tuple[int, ...],
-    values: Inexact[Array, " nse"] | None = None,
-) -> PatternCoordinates:
-    """Split an `(nse, 2)` index array into int32 rows and columns."""
-    indices = jnp.asarray(indices)
-    return PatternCoordinates(
-        indices[:, 0].astype(jnp.int32),
-        indices[:, 1].astype(jnp.int32),
-        tuple(shape),
-        values,
-    )
-
-
-def pattern_coordinates(sparsity: _Sparsity, solver_name: str) -> PatternCoordinates:
-    """Read the coordinates of a sparsity pattern for `init_symbolic`.
-
-    A tag, a tagged lineax operator and an `asdex.ColoredPattern` carry the pattern
-    host-side, so their indices are read without materialising anything. Their entry order is the
-    order in which a later solve will pair values with the indices.
-    """
-    match sparsity:
-        case ColoredPattern():
-            return _coordinates_from_indices(*read_coloring_indices(sparsity))
-        case ContentSparsityPatternTag(indices=indices, shape=shape):
-            return _coordinates_from_indices(indices, shape)
-        case BCOO():
-            return _coordinates_from_indices(
-                sparsity.indices, sparsity.shape, sparsity.data
-            )
-        case BCSR():
-            return pattern_coordinates(sparsity.to_bcoo(), solver_name)
-        case BCOOLinearOperator() | BCSRLinearOperator():
-            return pattern_coordinates(sparsity.matrix, solver_name)
-        case (
-            lx.JacobianLinearOperator()
-            | lx.FunctionLinearOperator()
-            | lx.TaggedLinearOperator()
-        ):
-            tag = select_sparsity_pattern_tag(sparsity.tags)
-            if not isinstance(tag, ContentSparsityPatternTag):
-                raise TypeError(
-                    f"`{solver_name}.init_symbolic` needs a sparsity-pattern tag with "
-                    f"concrete indices on a `lineax.{type(sparsity).__name__}`."
-                )
-            return pattern_coordinates(tag, solver_name)
-        case _:
-            raise TypeError(
-                f"`{solver_name}.init_symbolic` requires a `BCOO`, `BCSR`, "
-                "`BCOOLinearOperator`, `BCSRLinearOperator`, a sparsity-pattern tag, a "
-                "tagged `lineax.JacobianLinearOperator` or "
-                "`lineax.FunctionLinearOperator`, or an `asdex.ColoredPattern`; got "
-                f"{type(sparsity).__name__}."
-            )
 
 
 def profile_inputs(
@@ -195,7 +63,7 @@ def profile_inputs(
     `sparsity_hash`. Meant to be called lazily (only when a profile is active), since reading
     the index array is not free.
     """
-    indices, index_shape = pattern_indices(pattern)
+    indices, index_shape = read_concrete_sparsity_pattern(pattern)
     nse = None if indices is None else int(indices.shape[0])
     return {
         "shape": shape if shape is not None else index_shape,
@@ -223,106 +91,10 @@ def sparsity_reuse_block(
 
 
 @runtime_checkable
-class TransposableTag(Protocol):
-    """A sparsity-pattern tag that can give the tag of the transposed pattern."""
-
-    def transpose(self) -> object: ...
-
-
-@runtime_checkable
-class SparseValues(Protocol):
-    """A sparse matrix that stores its values in a `data` array."""
-
-    data: Array
-
-
-@runtime_checkable
-class SparseMatrixOperator(Protocol):
-    """An operator built on a sparse matrix, such as a `BCOOLinearOperator`."""
-
-    matrix: SparseValues
-
-
-@runtime_checkable
 class TrackableState(Protocol):
     """A solver state that can order later operations after a solution."""
 
     def track(self, solution: Any) -> Any: ...
-
-
-def _match_transposed_entries(
-    state_tag: ContentSparsityPatternTag, operator_tag: ContentSparsityPatternTag
-) -> Integer[np.ndarray, " nse"] | None:
-    """Find which operator entry holds each entry of the state's matrix, if the operator is
-    its transpose.
-
-    Returns `entry_order` with `operator_values[entry_order]` listing the operator's values
-    in the state's entry order, or None when the two patterns are not transposes of each
-    other.
-    """
-    rows, columns = state_tag.shape
-    if tuple(operator_tag.shape) != (columns, rows):
-        return None
-    state_indices = np.asarray(state_tag.indices, dtype=np.int64)
-    operator_indices = np.asarray(operator_tag.indices, dtype=np.int64)
-    if state_indices.shape != operator_indices.shape:
-        return None
-    # An operator entry (i, j) is the state entry (j, i), so both get the same flat key.
-    operator_keys = operator_indices[:, 0] * rows + operator_indices[:, 1]
-    state_keys = state_indices[:, 1] * rows + state_indices[:, 0]
-    ascending_order = np.argsort(operator_keys, kind="stable")
-    sorted_keys = operator_keys[ascending_order]
-    has_duplicates = np.any(sorted_keys[1:] == sorted_keys[:-1])
-    if has_duplicates or sorted_keys.size == 0:
-        return None
-    matching_position = np.minimum(
-        np.searchsorted(sorted_keys, state_keys), sorted_keys.size - 1
-    )
-    if np.any(sorted_keys[matching_position] != state_keys):
-        return None
-    return ascending_order[matching_position]
-
-
-@functools.lru_cache(maxsize=32)
-def transposed_entry_order(
-    state_tag: object | None, operator_tag: object | None
-) -> tuple[bool, Integer[np.ndarray, " nse"] | None]:
-    """Whether the operator's pattern is the transpose of the pattern a state analyzed.
-
-    Returns `(is_transpose, entry_order)`. When `entry_order` is None the entries are
-    aligned, which holds for a tag and its own transpose. Otherwise
-    `operator_values[entry_order]` lists the operator's values in the state's entry order,
-    which happens for a transpose that was sorted again, such as one stored as a `BCSR`.
-    A factorization of the state's matrix then solves the operator through a transposed
-    solve.
-    """
-    if state_tag is None or operator_tag is None or state_tag == operator_tag:
-        return False, None
-    if not isinstance(state_tag, TransposableTag):
-        return False, None
-    if state_tag.transpose() == operator_tag:
-        return True, None
-    if isinstance(state_tag, ContentSparsityPatternTag) and isinstance(
-        operator_tag, ContentSparsityPatternTag
-    ):
-        entry_order = _match_transposed_entries(state_tag, operator_tag)
-        return entry_order is not None, entry_order
-    return False, None
-
-
-def shares_values(
-    operator: AbstractLinearOperator, other: AbstractLinearOperator
-) -> bool:
-    """Whether two sparse operators are built on the same array of values.
-
-    This is a trace-time identity check, so it holds for an operator and its transpose, and
-    it does not hold for two operators that merely have equal values.
-    """
-    return (
-        isinstance(operator, SparseMatrixOperator)
-        and isinstance(other, SparseMatrixOperator)
-        and operator.matrix.data is other.matrix.data
-    )
 
 
 class TransposableState(Protocol):
@@ -385,10 +157,10 @@ def update_for_transposed_pattern(
     and the pivot order. An operator built on the state's own values, such as the transpose
     of the operator the state was built on, needs no update at all.
     """
-    is_transpose, entry_order = transposed_entry_order(state.sparsity_tag, tag)
+    is_transpose, entry_order = compare_transposed_patterns(state.sparsity_tag, tag)
     if not is_transpose or not solver.transposes_cheaply(state):
         return None
-    operator_matrix = sparse_operator(operator, solver_name)
+    operator_matrix = convert_to_sparse_operator(operator, solver_name)
     if (
         entry_order is None
         and state.operator is not None
@@ -412,16 +184,8 @@ def update_for_transposed_pattern(
         matrix_values = operator_matrix.matrix.data
         if entry_order is not None:
             matrix_values = matrix_values[jnp.asarray(entry_order)]
-        state_indices = np.asarray(state_tag.indices, dtype=np.int64)
-        entry_keys = state_indices[:, 0] * state_tag.shape[1] + state_indices[:, 1]
-        analyzed_operator = BCOOLinearOperator(
-            BCOO(
-                (matrix_values, jnp.asarray(state_indices, dtype=jnp.int32)),
-                shape=tuple(state_tag.shape),
-                indices_sorted=bool(np.all(entry_keys[1:] >= entry_keys[:-1])),
-                unique_indices=True,
-            ),
-            tags=state_tag,
+        analyzed_operator = create_operator_from_sparsity_pattern(
+            state_tag, matrix_values
         )
     else:
         # A tag without indices only supports entries that are already aligned.
@@ -813,7 +577,7 @@ class SparseLinearSolver(StatefulSolver[_StateT], Protocol[_StateT]):
     """
 
     def init_symbolic(
-        self, sparsity: _Sparsity, options: dict[str, Any] = {}
+        self, sparsity: SparsityPatternLike, options: dict[str, Any] = {}
     ) -> _StateT:
         """Analyze a sparsity pattern into a state, reused by a later `update`."""
         ...
