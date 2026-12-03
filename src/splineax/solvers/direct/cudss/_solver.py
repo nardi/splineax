@@ -1,23 +1,18 @@
-import importlib.util
+"""The `CuDSS` solver, which runs the cuDSS phases on a CUDA GPU."""
+
 from collections.abc import Callable
-from enum import IntEnum
-from typing import TYPE_CHECKING, Any, Protocol, TypeVar, runtime_checkable
+from typing import TYPE_CHECKING, Any
 
 import equinox as eqx
 import equinox.internal as eqxi
 import jax
-import jax.core
 import jax.numpy as jnp
-import jax.tree_util as jtu
-import lineax as lx
-from entangle_jax import entangle
 from jax.experimental.sparse import BCSR
-from jaxtyping import Array, Inexact, Integer, PyTree
+from jaxtyping import Array, Inexact, PyTree
 from lineax import AbstractLinearOperator
-from lineax._solution import RESULTS, Solution
+from lineax._solution import RESULTS
 from lineax._solve import AbstractLinearSolver
 from lineax._solver.misc import (
-    PackedStructures,
     pack_structures,
     ravel_vector,
     transpose_packed_structures,
@@ -25,15 +20,10 @@ from lineax._solver.misc import (
 )
 
 from splineax._devices import ensure_device_platform
-from splineax._profile import (
-    EventRecord,
-    compute_scope,
-    profiling_active,
-    record_event,
-    record_operation,
-)
+from splineax._profile import compute_scope
 from splineax.operators._coercion import convert_to_sparse_operator
 from splineax.operators._sparse_formats import (
+    CSRArrays,
     convert_sparsity_pattern_to_csr,
     extract_csr_arrays,
     sort_to_bcsr,
@@ -49,98 +39,25 @@ from splineax.solvers._prepared_solve import update_then_compute
 from splineax.solvers.direct._klu import _REFACTOR_RCOND_FLOOR, COMPLEX_DTYPES
 from splineax.solvers.direct._operation_records import collect_profile_inputs
 from splineax.solvers.direct._symbolic_analysis import check_symbolic_analysis_reuse
+from splineax.solvers.direct.cudss import _binding
+from splineax.solvers.direct.cudss._options import (
+    MVIEW_FULL,
+    REFACTORIZING_REORDERINGS,
+    CuDSSMatrixType,
+    CuDSSMemory,
+    CuDSSReordering,
+    select_matrix_type_id,
+    select_matrix_type_id_for_sparsity_pattern,
+)
+from splineax.solvers.direct.cudss._ordering import record_operation_keeping_structure
+from splineax.solvers.direct.cudss._state import CuDSSState, read_diagnostics
 
 if TYPE_CHECKING:
-    # Only for type annotations: the real import stays lazy, see `import_spineax_cudss`.
+    # Only for type annotations. The real import is lazy, see `import_spineax_cudss`.
     from spineax.cudss import FactorToken
 
-# CSR triple plus shape: offsets (n+1), column indices (nse), values (nse). This is the
-# form cuDSS's `analyze`/`factorize` take, so the state carries it ready to hand over.
-_CSR = tuple[Integer[Array, " n+1"], Integer[Array, " nse"], Inexact[Array, " nse"]]
 
-# cuDSS always sees the full stored matrix (both triangles), never just one, because
-# `BCOO`/`BCSR` operators always store both: see `_mtype_id`.
-_MVIEW_FULL = 0
-
-
-def is_cudss_available() -> bool:
-    """Whether the optional cuDSS binding is importable, without importing it.
-
-    Checked with `importlib.util.find_spec` (no execution), which only imports the
-    binding's lightweight top-level package, not its `cudss` submodule: that
-    submodule's real import calls `jax.devices()` and dlopens the CUDA extension, and
-    must stay deferred until a solve actually runs (mirrors `_pardiso.py`'s
-    `is_pardiso_available`).
-
-    `find_spec` on a dotted name only returns `None` for a missing submodule. If the
-    top-level package itself isn't installed at all (the common case here, since the
-    binding is an optional dependency), it raises `ModuleNotFoundError` instead, which
-    is caught here alongside the "not installed" case it otherwise signals.
-    """
-    try:
-        return importlib.util.find_spec("spineax.cudss") is not None
-    except ModuleNotFoundError:
-        return False
-
-
-def import_spineax_cudss():
-    # Lazy import: deferred until a CuDSS solve actually runs, so importing splineax, or
-    # even constructing a `CuDSS` instance, never touches CUDA unless the solver is
-    # actually used (mirrors `_klu.py`'s `import_klujax()`).
-    from spineax import cudss
-
-    return cudss
-
-
-def _mtype_id(
-    operator: AbstractLinearOperator,
-    diagnostics: bool = False,
-    matrix_type: "CuDSSMatrixType | None" = None,
-) -> int:
-    """The cuDSS matrix-type id for `operator`, read off its lineax tags.
-
-    `0` general (LU), `1` symmetric (LDL^T), `3` symmetric positive semidefinite
-    (Cholesky). cuDSS also has Hermitian ids (`2`, `4`), but lineax has no
-    `is_hermitian` check to drive them from here, so they never come out of this
-    function. `CuDSS.transpose`'s Hermitian handling is written to support them anyway,
-    for when that tag exists to select one.
-
-    With `diagnostics`, a positive semidefinite operator is factored as LDL^T instead.
-    Cholesky reports no counts, and it replaces the zero pivot of a singular matrix by a
-    healthy-looking one without counting it, so it cannot tell a singular matrix from a
-    definite one.
-
-    An explicit `matrix_type` overrides all of this. It is the caller's word that the
-    matrix has that structure, so a symmetric type is not checked against the tags.
-    """
-    if matrix_type is not None:
-        return int(matrix_type)
-    if lx.is_symmetric(operator):
-        if diagnostics:
-            return 1
-        return 3 if lx.is_positive_semidefinite(operator) else 1
-    return 0
-
-
-def _mtype_id_for_sparsity(
-    sparsity: SparsityPatternLike,
-    diagnostics: bool = False,
-    matrix_type: "CuDSSMatrixType | None" = None,
-) -> int:
-    """The cuDSS matrix-type id for a bare `init_symbolic` sparsity pattern.
-
-    Only the operator forms of `SparsityPatternLike` carry lineax tags. A bare `BCOO`/`BCSR`, tag
-    or coloring carries none, so there is nothing to read and this falls back to `0`
-    (general), the always-correct choice, unless the caller forces a `matrix_type`.
-    """
-    match sparsity:
-        case lx.AbstractLinearOperator():
-            return _mtype_id(sparsity, diagnostics, matrix_type)
-        case _:
-            return 0 if matrix_type is None else int(matrix_type)
-
-
-def _extract_csr(operator: AbstractLinearOperator) -> tuple[_CSR, tuple[int, ...]]:
+def _extract_csr(operator: AbstractLinearOperator) -> tuple[CSRArrays, tuple[int, ...]]:
     """Read an operator's sorted CSR triple and shape.
 
     The dtype is left as the operator's own: cuDSS supports `float32`, `float64`,
@@ -148,98 +65,6 @@ def _extract_csr(operator: AbstractLinearOperator) -> tuple[_CSR, tuple[int, ...
     """
     bcsr = sort_to_bcsr(convert_to_sparse_operator(operator, "CuDSS"), "CuDSS")
     return extract_csr_arrays(bcsr), tuple(bcsr.shape)
-
-
-def _maybe_release(cudss: Any, token: "FactorToken") -> bool:
-    """Release `token` eagerly, unless its id is still a tracer (running under jit).
-
-    Returns whether the release ran. `spineax.cudss.release` calls `jax.device_get` on
-    the token id, so it can only run eagerly, never traced (there is no traced release
-    primitive for cuDSS, unlike klujax's/Pardiso's native handles). Skipping the release
-    under jit is safe: the cache bounds memory on its own, evicting old factorizations as
-    needed and transparently rebuilding one that is still referenced but was evicted
-    (`spineax.cudss.rebuild_count()` counts this). A skipped release is therefore only
-    ever a missed optimization: correct but slower, never wrong.
-    """
-    if isinstance(token.id, jax.core.Tracer):
-        return False
-    cudss.release(token)
-    return True
-
-
-@runtime_checkable
-class _StructuredToken(Protocol):
-    """A cuDSS token that holds the CSR structure arrays that `analyze` received."""
-
-    offsets: Integer[Array, " n+1"]
-    columns: Integer[Array, " nse"]
-
-
-def _ordering_filter(tree: PyTree) -> PyTree[bool]:
-    """The `eqx.partition` filter that selects the array leaves of `tree` to entangle.
-
-    It selects every array leaf except the `offsets` and `columns` of a cuDSS token.
-    Under the COLAMD reorderings, the numeric phases of cuDSS read the structure buffers
-    that `analyze` received, even when a later phase receives other buffers. An eager
-    `entangle` returns its payload in a new buffer. When a token holds only that copy, JAX
-    frees the original buffer, and cuDSS then reads freed device memory. The order of the
-    operations is kept, because every cuDSS phase takes the token `id`, which is still
-    entangled.
-    """
-
-    def node_filter(node: object) -> PyTree[bool]:
-        if isinstance(node, _StructuredToken):
-            return eqx.tree_at(
-                lambda token: (token.offsets, token.columns),
-                jtu.tree_map(eqx.is_array, node),
-                (False, False),
-            )
-        return eqx.is_array(node)
-
-    return jtu.tree_map(
-        node_filter, tree, is_leaf=lambda node: isinstance(node, _StructuredToken)
-    )
-
-
-_CarrierT = TypeVar("_CarrierT")
-"""The pytree that `_record_operation` returns, in the type that the caller passed."""
-
-
-def _record_operation(carrier: _CarrierT, *args: Any, **kwargs: Any) -> _CarrierT:
-    """Call `record_operation`, but do not entangle the CSR structure of a cuDSS token.
-
-    The structure arrays of each token in `carrier` are returned unchanged, so they keep
-    their buffers. See `_ordering_filter` for the reason. `args` and `kwargs` are passed
-    to `record_operation` unchanged, so they have the types of its parameters.
-    """
-    if not profiling_active():
-        # `record_operation` returns `carrier` itself when no profile is active, and so
-        # does this function.
-        return carrier
-    ordered, structure = eqx.partition(carrier, _ordering_filter(carrier))
-    ordered = record_operation(ordered, *args, **kwargs)
-    return eqx.combine(ordered, structure)
-
-
-@jax.custom_batching.custom_vmap
-def _ordering_witness(value: Array) -> Array:
-    """Return a scalar that depends on every element of `value`.
-
-    The scalar is a witness for `entangle`. Under `jax.vmap`, it stays unbatched and
-    depends on every element of the batch. `entangle` batches its payload when its
-    witness is batched. A token with a batched `id` is a batch of factorizations, and the
-    cuDSS phases fail when the analysis was made for one matrix. This function lets a
-    state that a batched solution orders keep its unbatched token.
-    """
-    return jnp.sum(value)
-
-
-@_ordering_witness.def_vmap
-def _ordering_witness_batching_rule(
-    axis_size: int, in_batched: list[bool], value: Array
-) -> tuple[Array, bool]:
-    del axis_size, in_batched
-    return jnp.sum(value), False
 
 
 def _refactorize_or_factorize(
@@ -272,7 +97,7 @@ def _refactorize_or_factorize(
         lambda: refreshed,
         lambda: cudss.factorize(refreshed, values),
     )
-    return _record_operation(
+    return record_operation_keeping_structure(
         chosen,
         "refactorize",
         "CuDSS",
@@ -284,36 +109,6 @@ def _refactorize_or_factorize(
                 else f"Pivots unstable: rcond <= {floor:g}, factorized fresh"
             )
         },
-    )
-
-
-def _read_diagnostics(
-    cudss: Any, token: "FactorToken", mtype_id: int
-) -> SolverDiagnostics:
-    """Read what a factorized `token` reports about its matrix, by the matrix type.
-
-    - Type `1` (symmetric, LDL^T): the inertia and the perturbed pivots, both from `query`.
-      A perturbed pivot is counted as positive in the inertia, so a singular matrix has
-      `perturbed_pivots > 0` and is not definite. cuDSS factors a batch as one
-      block-diagonal matrix, so under `vmap` the counts and the pivots are those of the
-      whole batch, which is why the definiteness test asks for at least `n` positive
-      eigenvalues rather than exactly `n`.
-    - Any other type, or any complex matrix: nothing. Cholesky (type `3`) reports no
-      counts and hides a perturbed pivot, and the inertia of a complex symmetric matrix
-      is not defined.
-    """
-    if mtype_id != 1 or token.dtype in COMPLEX_DTYPES:
-        return SolverDiagnostics()
-    data = cudss.query(token)
-    positive, negative = data["inertia"][0], data["inertia"][1]
-    perturbed_pivots = data["npivots"][0]
-    return SolverDiagnostics(
-        positive_definite=(negative == 0)
-        & (positive >= token.n)
-        & (perturbed_pivots == 0),
-        positive=positive,
-        negative=negative,
-        perturbed_pivots=perturbed_pivots,
     )
 
 
@@ -336,119 +131,6 @@ def _cudss_solve(
         b = jnp.conj(b)
     x = cudss.solve(token, b, ir_nsteps=ir_nsteps)
     return jnp.conj(x) if conjugate_solve else x
-
-
-class CuDSSState(eqx.Module):
-    """A cuDSS solver state, carrying its factorization token.
-
-    The state has two shapes. Straight from `init_symbolic` it holds an analyzed-only
-    token and no `packed_structures`, so it is not solvable until `update` folds in an
-    operator. After `init` or `update` it holds a factorized token and the structures a
-    solve needs.
-
-    Unlike `KLU`, there is no separate symbolic handle to keep alive. cuDSS's numeric
-    phases thread the analysis forward through one token: `factorize` renames the
-    registry entry rather than dropping the analysis, so `update` reuses the analysis by
-    handing the stored token straight back to `factorize`. That rename is why `track`
-    matters here. A solve still holding the old token id must run before the `factorize`
-    that renames it, or the solve rebuilds the factorization from the token's arrays.
-    """
-
-    operator: AbstractLinearOperator | None
-    """The sparse operator this state was built on, so that the state holds only arrays. A
-    tagged lineax operator is stored as the sparse matrix it materialises to. Compared by
-    identity in `update`."""
-    token: "FactorToken"
-    """The cuDSS token, analyzed-only or factorized. Also carries the CSR arrays and the
-    analyze parameters, which `transpose` reads back."""
-    packed_structures: PackedStructures | None
-    """The lineax structure for ravel and unravel, None for a symbolic-only state."""
-    shape: tuple[int, ...] = eqx.field(static=True)
-    conjugate_solve: bool = eqx.field(static=True, default=False)
-    sparsity_tag: object | None = eqx.field(static=True, default=None)
-    diagnostics: SolverDiagnostics = eqx.field(default_factory=SolverDiagnostics)
-    """What the factorization reports about its matrix, see `_read_diagnostics`. Empty for
-    a symbolic-only state and for the matrix types that report nothing."""
-
-    def track(self, solution: Any) -> "CuDSSState":
-        """Return a copy of the state dependent on `solution`.
-
-        Accepts the lineax `Solution` or a bare value pytree. The state becomes dependent
-        on the solution values, so that further operations on it, like the `factorize`
-        in a later `update`, will be ordered after this call.
-        """
-        value = solution.value if isinstance(solution, Solution) else solution
-        value = _record_operation(value, "track")
-        # The witness only establishes an execution-order dependency, so stop its
-        # gradient: a tracked state must stay usable inside `grad` of the solve. It is
-        # also a scalar that `jax.vmap` does not batch, see `_ordering_witness`.
-        witness = jtu.tree_map(_ordering_witness, jax.lax.stop_gradient(value))
-        # The structure arrays keep their buffers, see `_ordering_filter`.
-        ordered, structure = eqx.partition(self.token, _ordering_filter(self.token))
-        return CuDSSState(
-            self.operator,
-            eqx.combine(entangle(ordered, witness), structure),
-            self.packed_structures,
-            self.shape,
-            self.conjugate_solve,
-            self.sparsity_tag,
-            self.diagnostics,
-        )
-
-    def release(self) -> None:
-        """Release the state's cache entry, unless traced (see `_maybe_release`)."""
-        # Under `jit` the release does not run, so the records are events that state this.
-        # Outside `jit` they follow the token like the records of any other operation.
-        if isinstance(self.token.id, jax.core.Tracer):
-            record_event(
-                EventRecord("release"),
-                EventRecord("release", "CuDSS", outputs={"note": "skipped under jit"}),
-            )
-            return
-        token = _record_operation(self.token, "release")
-        token = _record_operation(token, "release", "CuDSS")
-        _maybe_release(import_spineax_cudss(), token)
-
-
-class CuDSSReordering(IntEnum):
-    """Fill-reducing reordering passed to `analyze`. Distinct from `ReorderingScheme`
-    (`Spsolve`'s cuSOLVER reordering, an unrelated enum despite the similar name)."""
-
-    DEFAULT = 0
-    BTF_COLAMD = 1
-    """Block triangular form plus COLAMD, with global pivoting that `update` can reuse."""
-    COLAMD = 2
-    """COLAMD, with global pivoting that `update` can reuse."""
-    AMD = 3
-    NESTED_DISSECTION = 4
-    NONE = 5
-
-
-_REFACTORIZING_REORDERINGS = frozenset(
-    {CuDSSReordering.BTF_COLAMD, CuDSSReordering.COLAMD}
-)
-"""The reorderings under which cuDSS's refactorization phase reuses the previous pivots.
-Under every other reordering it runs the same phase as a fresh factorization."""
-
-
-class CuDSSMatrixType(IntEnum):
-    """The factorization cuDSS runs, which `CuDSS(matrix_type=...)` can force."""
-
-    GENERAL = 0
-    """LU, for any square matrix."""
-    SYMMETRIC = 1
-    """LDL^T, for a symmetric matrix. Reports the inertia under `diagnostics=True`."""
-    POSITIVE_DEFINITE = 3
-    """Cholesky, for a symmetric positive (semi)definite matrix. Reports no diagnostics."""
-
-
-class CuDSSMemory(IntEnum):
-    """Where cuDSS keeps the numeric factors."""
-
-    DEVICE = 0
-    """Factors live entirely in device (GPU) memory."""
-    HYBRID = 1
-    """Host and device factors, for problems whose factors don't fit on the device."""
 
 
 class CuDSS(AbstractLinearSolver[CuDSSState]):
@@ -513,7 +195,7 @@ class CuDSS(AbstractLinearSolver[CuDSSState]):
         diagnostics: bool = False,
         matrix_type: CuDSSMatrixType | None = None,
     ) -> None:
-        if not is_cudss_available():
+        if not _binding.is_cudss_available():
             raise ImportError(
                 "`CuDSS` requires the optional cuDSS dependency, which is not "
                 "installed. Install it with `pip install splineax[cudss]`."
@@ -528,20 +210,20 @@ class CuDSS(AbstractLinearSolver[CuDSSState]):
         """The diagnostics of `token`, or empty ones when `diagnostics` is off."""
         if not self.diagnostics:
             return SolverDiagnostics()
-        return _read_diagnostics(cudss, token, token.mtype_id)
+        return read_diagnostics(cudss, token, token.mtype_id)
 
-    def _analyze(self, csr: _CSR, mtype_id: int) -> "FactorToken":
+    def _analyze(self, csr: CSRArrays, mtype_id: int) -> "FactorToken":
         """Run cuDSS's analysis phase for a CSR pattern, returning an analyzed token."""
         offsets, columns, values = csr
-        offsets, columns, values = _record_operation(
+        offsets, columns, values = record_operation_keeping_structure(
             (offsets, columns, values), "analyze", "CuDSS"
         )
-        return import_spineax_cudss().analyze(
+        return _binding.import_spineax_cudss().analyze(
             values,
             offsets,
             columns,
             mtype_id=mtype_id,
-            mview_id=_MVIEW_FULL,
+            mview_id=MVIEW_FULL,
             device_id=self.device_id,
             reordering=int(self.reordering),
             memory=int(self.memory),
@@ -553,7 +235,7 @@ class CuDSS(AbstractLinearSolver[CuDSSState]):
         return self._analyze_and_factor(
             operator,
             options,
-            lambda csr: _record_operation(
+            lambda csr: record_operation_keeping_structure(
                 csr,
                 "init",
                 inputs=lambda: collect_profile_inputs(
@@ -568,7 +250,7 @@ class CuDSS(AbstractLinearSolver[CuDSSState]):
         self,
         operator: AbstractLinearOperator,
         options: dict[str, Any],
-        record_boundary: Callable[[_CSR], _CSR],
+        record_boundary: Callable[[CSRArrays], CSRArrays],
     ) -> CuDSSState:
         """Analyze and factorize `operator` into a ready-to-solve state.
 
@@ -585,10 +267,12 @@ class CuDSS(AbstractLinearSolver[CuDSSState]):
         csr = record_boundary(csr)
         # Analyze then factorize right away, so the state is ready to solve and reusable
         # across right-hand sides.
-        cudss = import_spineax_cudss()
-        mtype_id = _mtype_id(operator, self.diagnostics, self.matrix_type)
+        cudss = _binding.import_spineax_cudss()
+        mtype_id = select_matrix_type_id(operator, self.diagnostics, self.matrix_type)
         token = self._analyze(csr, mtype_id)
-        token, values = _record_operation((token, csr[2]), "factorize", "CuDSS")
+        token, values = record_operation_keeping_structure(
+            (token, csr[2]), "factorize", "CuDSS"
+        )
         token = cudss.factorize(token, values)
         return CuDSSState(
             sparse,
@@ -617,7 +301,7 @@ class CuDSS(AbstractLinearSolver[CuDSSState]):
             raise ValueError(
                 f"`CuDSS.init_symbolic` requires a square matrix; got shape {shape}."
             )
-        csr = _record_operation(
+        csr = record_operation_keeping_structure(
             csr,
             "init_symbolic",
             inputs=lambda: collect_profile_inputs(
@@ -625,7 +309,10 @@ class CuDSS(AbstractLinearSolver[CuDSSState]):
             ),
         )
         token = self._analyze(
-            csr, _mtype_id_for_sparsity(sparsity, self.diagnostics, self.matrix_type)
+            csr,
+            select_matrix_type_id_for_sparsity_pattern(
+                sparsity, self.diagnostics, self.matrix_type
+            ),
         )
         return CuDSSState(
             None, token, None, shape, False, sparsity_pattern_tag(sparsity)
@@ -655,7 +342,7 @@ class CuDSS(AbstractLinearSolver[CuDSSState]):
         """
         if operator is state.operator:
             # Nothing changed, so this is a no-op.
-            return _record_operation(
+            return record_operation_keeping_structure(
                 state,
                 "update",
                 inputs=lambda: collect_profile_inputs(
@@ -667,7 +354,7 @@ class CuDSS(AbstractLinearSolver[CuDSSState]):
         reuse_block = check_symbolic_analysis_reuse(state.sparsity_tag, tag)
         if reuse_block is None:
             # Same pattern, new values. Reuse the analysis the stored token carries.
-            state = _record_operation(
+            state = record_operation_keeping_structure(
                 state,
                 "update",
                 inputs=lambda: collect_profile_inputs(operator, tag, state.shape),
@@ -680,7 +367,7 @@ class CuDSS(AbstractLinearSolver[CuDSSState]):
         return self._analyze_and_factor(
             operator,
             options,
-            lambda csr: _record_operation(
+            lambda csr: record_operation_keeping_structure(
                 csr,
                 "update",
                 inputs=lambda: collect_profile_inputs(operator, tag, state.shape),
@@ -702,20 +389,20 @@ class CuDSS(AbstractLinearSolver[CuDSSState]):
         sparse = convert_to_sparse_operator(operator, "CuDSS")
         (_, _, values), shape = _extract_csr(sparse)
         values = values.astype(state.token.dtype)
-        cudss = import_spineax_cudss()
+        cudss = _binding.import_spineax_cudss()
         if state.token.phase != "factorized":
             # A symbolic-only state from `init_symbolic` has no pivots to reuse yet.
-            state_token, values = _record_operation(
+            state_token, values = record_operation_keeping_structure(
                 (state.token, values),
                 "factorize",
                 "CuDSS",
                 outputs={"reason": "No prior factorization"},
             )
             token = cudss.factorize(state_token, values)
-        elif self.reordering in _REFACTORIZING_REORDERINGS:
+        elif self.reordering in REFACTORIZING_REORDERINGS:
             token = _refactorize_or_factorize(cudss, state.token, values)
         else:
-            state_token, values = _record_operation(
+            state_token, values = record_operation_keeping_structure(
                 (state.token, values),
                 "factorize",
                 "CuDSS",
@@ -744,7 +431,7 @@ class CuDSS(AbstractLinearSolver[CuDSSState]):
                 "operator first."
             )
         with compute_scope(vector, after=state) as vector:
-            cudss = import_spineax_cudss()
+            cudss = _binding.import_spineax_cudss()
             b = ravel_vector(vector, state.packed_structures)
             b = ensure_device_platform(
                 b,
@@ -759,7 +446,7 @@ class CuDSS(AbstractLinearSolver[CuDSSState]):
             # cuDSS reports no per-solve rebuild status, unlike klujax and
             # pardiso_mkl_jax. A rebuild of an evicted entry only shows in the global
             # `spineax.cudss.rebuild_count()`.
-            x = _record_operation(
+            x = record_operation_keeping_structure(
                 x,
                 "solve",
                 "CuDSS",
@@ -781,7 +468,7 @@ class CuDSS(AbstractLinearSolver[CuDSSState]):
         if token.mtype_id == 0:
             # General matrix: A^T needs a genuinely re-analyzed, re-factorized token,
             # since cuDSS has no native transpose solve.
-            cudss = import_spineax_cudss()
+            cudss = _binding.import_spineax_cudss()
             csr_T = extract_csr_arrays(
                 transpose_bcsr(
                     BCSR(
@@ -789,7 +476,7 @@ class CuDSS(AbstractLinearSolver[CuDSSState]):
                     )
                 )
             )
-            csr_T = _record_operation(
+            csr_T = record_operation_keeping_structure(
                 csr_T,
                 "analyze",
                 "CuDSS",
@@ -806,7 +493,7 @@ class CuDSS(AbstractLinearSolver[CuDSSState]):
                 memory=token.memory_id,
             )
             if state.packed_structures is not None:
-                new_token, values_T = _record_operation(
+                new_token, values_T = record_operation_keeping_structure(
                     (new_token, csr_T[2]), "factorize", "CuDSS"
                 )
                 new_token = cudss.factorize(new_token, values_T)
@@ -820,7 +507,7 @@ class CuDSS(AbstractLinearSolver[CuDSSState]):
             ), {}
         # Symmetric/Hermitian/SPD/HPD: A^T shares the same factors, no new factorization
         # needed. Mtype 2/4 (Hermitian) need `conj` around the solve, see `_cudss_solve`,
-        # and the `_mtype_id` docstring for why they are currently unreachable here.
+        # and the `select_matrix_type_id` docstring for why they are currently unreachable here.
         conjugate_solve = token.mtype_id in (2, 4)
         return CuDSSState(
             state.operator,
@@ -844,8 +531,8 @@ class CuDSS(AbstractLinearSolver[CuDSSState]):
         # Conjugating values does not change their magnitudes, so the existing pivots stay
         # numerically valid: `refactorize` (pivot reuse) is right here, and cheaper than a
         # fresh `factorize`.
-        cudss = import_spineax_cudss()
-        token, values = _record_operation(
+        cudss = _binding.import_spineax_cudss()
+        token, values = record_operation_keeping_structure(
             (state.token, state.token.values),
             "refactorize",
             "CuDSS",

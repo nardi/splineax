@@ -37,14 +37,16 @@ import pytest
 from jax.experimental.sparse import BCOO, BCSR
 
 import splineax as splx
-import splineax.solvers.direct._cudss as _cudss_module
+import splineax.solvers.direct.cudss._binding as _binding_module
 from splineax import (
     BCOOLinearOperator,
     BCSRLinearOperator,
     CuDSS,
 )
 from splineax.solvers import CuDSSReordering
-from splineax.solvers.direct._cudss import CuDSSState, _mtype_id, is_cudss_available
+from splineax.solvers.direct.cudss._binding import is_cudss_available
+from splineax.solvers.direct.cudss._options import select_matrix_type_id
+from splineax.solvers.direct.cudss._state import CuDSSState
 
 from ...fake_cudss import FakeCuDSS
 from .conftest import COMPLEX_MATRIX, RIGHT_HAND_SIDE, SQUARE_MATRIX, OperatorFactory
@@ -71,7 +73,7 @@ def test_cudss_unavailable_raises(monkeypatch: pytest.MonkeyPatch) -> None:
     """`CuDSS()` must raise `ImportError` with the `splineax[cudss]` install hint when the
     optional dependency isn't importable, regardless of whether it happens to be installed
     in this environment (the exact inverse trick `test_pardiso.py` uses)."""
-    monkeypatch.setattr(_cudss_module, "is_cudss_available", lambda: False)
+    monkeypatch.setattr(_binding_module, "is_cudss_available", lambda: False)
     with pytest.raises(ImportError, match="splineax\\[cudss\\]"):
         CuDSS()
 
@@ -92,7 +94,7 @@ def test_cudss_available_survives_missing_parent_package(
         raise ModuleNotFoundError(f"No module named {name!r}")
 
     monkeypatch.setattr(
-        _cudss_module.importlib.util, "find_spec", raise_module_not_found
+        _binding_module.importlib.util, "find_spec", raise_module_not_found
     )
     assert is_cudss_available() is False
 
@@ -104,13 +106,13 @@ def test_cudss_available_survives_missing_parent_package(
 
 def test_mtype_id_general_for_untagged_operator() -> None:
     operator = BCOOLinearOperator(BCOO.fromdense(SQUARE_MATRIX))
-    assert _mtype_id(operator) == 0
+    assert select_matrix_type_id(operator) == 0
 
 
 def test_mtype_id_symmetric() -> None:
     symmetric_matrix = SQUARE_MATRIX + SQUARE_MATRIX.T
     operator = BCOOLinearOperator(BCOO.fromdense(symmetric_matrix), lx.symmetric_tag)
-    assert _mtype_id(operator) == 1
+    assert select_matrix_type_id(operator) == 1
 
 
 def test_mtype_id_spd() -> None:
@@ -119,7 +121,7 @@ def test_mtype_id_spd() -> None:
         BCOO.fromdense(spd_matrix),
         frozenset({lx.symmetric_tag, lx.positive_semidefinite_tag}),
     )
-    assert _mtype_id(operator) == 3
+    assert select_matrix_type_id(operator) == 3
 
 
 # ---------------------------------------------------------------------------

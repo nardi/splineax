@@ -28,11 +28,11 @@ from ._linear_solve import linear_solve as linear_solve
 from ._protocols import SparseLinearSolver as SparseLinearSolver
 from ._protocols import StatefulSolver as StatefulSolver
 from ._protocols import TrackingSolverState as TrackingSolverState
-from .direct._cudss import CuDSS as CuDSS
-from .direct._cudss import CuDSSMatrixType as CuDSSMatrixType
-from .direct._cudss import CuDSSMemory as CuDSSMemory
-from .direct._cudss import CuDSSReordering as CuDSSReordering
 from .direct._klu import KLU as KLU
 from .direct._pardiso import Pardiso as Pardiso
 from .direct._spsolve import ReorderingScheme as ReorderingScheme
 from .direct._spsolve import Spsolve as Spsolve
+from .direct.cudss import CuDSS as CuDSS
+from .direct.cudss import CuDSSMatrixType as CuDSSMatrixType
+from .direct.cudss import CuDSSMemory as CuDSSMemory
+from .direct.cudss import CuDSSReordering as CuDSSReordering

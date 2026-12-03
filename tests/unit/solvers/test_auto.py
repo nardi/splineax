@@ -25,8 +25,8 @@ from jax.experimental.sparse import BCOO
 import splineax as splx
 import splineax._devices as _devices_module
 import splineax.solvers._auto as _auto_module
-import splineax.solvers.direct._cudss as _cudss_module
 import splineax.solvers.direct._pardiso as _pardiso_module
+import splineax.solvers.direct.cudss._binding as _cudss_binding_module
 from splineax import (
     KLU,
     AutoSparseLinearSolver,
@@ -40,9 +40,9 @@ from splineax._devices import is_cuda_backend_available
 from splineax.solvers import SparseLinearSolver
 from splineax.solvers._auto import _AutoDispatch
 from splineax.solvers._iterative import HybridState
-from splineax.solvers.direct._cudss import is_cudss_available
 from splineax.solvers.direct._klu import KLUState
 from splineax.solvers.direct._pardiso import is_pardiso_available
+from splineax.solvers.direct.cudss._binding import is_cudss_available
 
 from .conftest import RIGHT_HAND_SIDE, SQUARE_MATRIX, OperatorFactory
 
@@ -139,7 +139,7 @@ def test_dispatch_prefers_cudss_on_gpu(
     """
     monkeypatch.setattr(_auto_module, "is_cudss_available", lambda: True)
     monkeypatch.setattr(_devices_module, "is_cuda_backend_available", lambda: True)
-    monkeypatch.setattr(_cudss_module, "is_cudss_available", lambda: True)
+    monkeypatch.setattr(_cudss_binding_module, "is_cudss_available", lambda: True)
     operator = make_operator(SQUARE_MATRIX)
     with jax.enable_x64(False):
         assert isinstance(_AutoDispatch(platform="gpu").select_solver(operator), CuDSS)
