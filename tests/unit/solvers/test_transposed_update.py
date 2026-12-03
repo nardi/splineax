@@ -1,7 +1,7 @@
 """Tests for the shared update of a solver state with a transposed operator.
 
 A solver that can solve `A^T` through its factorization of `A` reports it with
-`transposes_cheaply`. `update_for_transposed_pattern` then folds an operator with the
+`transposes_cheaply`. `update_state_for_transposed_operator` then folds an operator with the
 transposed pattern into the state through the solver's own `update` and `transpose`. These
 tests use a stub solver, so they check that logic apart from any backend.
 """
@@ -22,12 +22,12 @@ import splineax as splx
 from splineax import BCOOLinearOperator, BCSRLinearOperator
 from splineax.operators._sparsity_pattern_tags import (
     ContentSparsityPatternTag,
+    operator_pattern_tag,
     select_sparsity_pattern_tag,
 )
 from splineax.operators._sparsity_patterns import compare_transposed_patterns
-from splineax.solvers._sparse import (
-    operator_pattern_tag,
-    update_for_transposed_pattern,
+from splineax.solvers.direct._symbolic_analysis import (
+    update_state_for_transposed_operator,
 )
 
 # A non-symmetric matrix, so a pattern differs from its transpose.
@@ -96,7 +96,9 @@ def fold_in(
     solver: StubSolver, state: StubState, operator: lx.AbstractLinearOperator
 ) -> StubState | None:
     tag = operator_pattern_tag(operator)
-    return update_for_transposed_pattern(solver, state, operator, tag, {}, "Stub")
+    return update_state_for_transposed_operator(
+        solver, state, operator, tag, {}, "Stub"
+    )
 
 
 def tagged_operator(matrix: jax.Array) -> BCOOLinearOperator:

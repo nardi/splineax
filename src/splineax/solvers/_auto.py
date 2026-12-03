@@ -9,6 +9,7 @@ from lineax._solve import AbstractLinearSolver
 
 from splineax import _devices
 from splineax.operators._sparsity_patterns import SparsityPatternLike
+from splineax.solvers._protocols import SparseLinearSolver, TrackingSolverState
 
 from ._cudss import CuDSS, _cudss_available, _CuDSSState
 from ._iterative import (
@@ -18,9 +19,7 @@ from ._iterative import (
 )
 from ._klu import KLU, _KLUState
 from ._pardiso import Pardiso, _pardiso_available, _PardisoState
-from ._sparse import SparseLinearSolver
 from ._spsolve import Spsolve, _SpsolveState
-from ._stateful import TrackingSolverState
 
 _State = _KLUState | _PardisoState | _SpsolveState | _CuDSSState
 

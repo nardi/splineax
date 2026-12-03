@@ -1,3 +1,14 @@
+from splineax.operators._sparse_formats import PerformanceWarning as PerformanceWarning
+from splineax.operators._sparsity_pattern_tags import (
+    operator_pattern_tag as operator_pattern_tag,
+)
+from splineax.operators._sparsity_pattern_tags import (
+    sparse_indices_sorted as sparse_indices_sorted,
+)
+from splineax.operators._sparsity_patterns import (
+    sparsity_pattern_tag as sparsity_pattern_tag,
+)
+
 from ._auto import AutoSparseLinearSolver as AutoSparseLinearSolver
 from ._cudss import CuDSS as CuDSS
 from ._cudss import CuDSSMatrixType as CuDSSMatrixType
@@ -18,26 +29,10 @@ from ._iterative import Richardson as Richardson
 from ._iterative import RichardsonOptions as RichardsonOptions
 from ._iterative import SupportedIterativeOptions as SupportedIterativeOptions
 from ._klu import KLU as KLU
+from ._linear_solve import linear_solve as linear_solve
 from ._pardiso import Pardiso as Pardiso
-from ._sparse import (
-    PerformanceWarning as PerformanceWarning,
-)
-from ._sparse import (
-    SparseLinearSolver as SparseLinearSolver,
-)
-from ._sparse import (
-    linear_solve as linear_solve,
-)
-from ._sparse import (
-    operator_pattern_tag as operator_pattern_tag,
-)
-from ._sparse import (
-    sparse_indices_sorted as sparse_indices_sorted,
-)
-from ._sparse import (
-    sparsity_pattern_tag as sparsity_pattern_tag,
-)
+from ._protocols import SparseLinearSolver as SparseLinearSolver
+from ._protocols import StatefulSolver as StatefulSolver
+from ._protocols import TrackingSolverState as TrackingSolverState
 from ._spsolve import ReorderingScheme as ReorderingScheme
 from ._spsolve import Spsolve as Spsolve
-from ._stateful import StatefulSolver as StatefulSolver
-from ._stateful import TrackingSolverState as TrackingSolverState

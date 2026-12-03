@@ -21,13 +21,11 @@ from lineax._solver.misc import (
 from splineax._profile import EventRecord, compute_scope, record_event, record_operation
 from splineax.operators._coercion import convert_to_sparse_operator
 from splineax.operators._sparse_formats import sort_to_bcsr, transpose_bcsr
+from splineax.operators._sparsity_pattern_tags import operator_pattern_tag
 from splineax.operators._sparsity_patterns import SparsityPatternLike
 from splineax.solvers._diagnostics import SolverDiagnostics
-from splineax.solvers._sparse import (
-    operator_pattern_tag,
-    profile_inputs,
-    update_then_compute,
-)
+from splineax.solvers._prepared_solve import update_then_compute
+from splineax.solvers.direct._operation_records import collect_profile_inputs
 
 
 class _SpsolveState(eqx.Module):
@@ -122,7 +120,7 @@ class Spsolve(AbstractLinearSolver[_SpsolveState]):
             lambda matrix: record_operation(
                 matrix,
                 "init",
-                inputs=lambda: profile_inputs(
+                inputs=lambda: collect_profile_inputs(
                     operator,
                     operator_pattern_tag(operator),
                     (operator.out_size(), operator.in_size()),
@@ -186,7 +184,7 @@ class Spsolve(AbstractLinearSolver[_SpsolveState]):
             return record_operation(
                 state,
                 "update",
-                inputs=lambda: profile_inputs(
+                inputs=lambda: collect_profile_inputs(
                     operator, operator_pattern_tag(operator), shape
                 ),
                 outputs={"outcome": "noop", "reason": "Same operator"},
@@ -198,7 +196,7 @@ class Spsolve(AbstractLinearSolver[_SpsolveState]):
             lambda matrix: record_operation(
                 matrix,
                 "update",
-                inputs=lambda: profile_inputs(
+                inputs=lambda: collect_profile_inputs(
                     operator, operator_pattern_tag(operator), shape
                 ),
                 outputs={"outcome": "rebuilt", "reason": "No factorization to reuse"},
