@@ -11,7 +11,7 @@ import jax.numpy as jnp
 import jax.tree_util as jtu
 import lineax as lx
 from entangle_jax import entangle
-from jax.experimental.sparse import BCOO, BCSR
+from jax.experimental.sparse import BCSR
 from jaxtyping import Array, Inexact, Integer, PyTree
 from lineax import AbstractLinearOperator
 from lineax._solution import RESULTS, Solution
@@ -31,11 +31,10 @@ from splineax._profile import (
     record_event,
     record_operation,
 )
-from splineax.operators._bcoo import BCOOLinearOperator
-from splineax.operators._bcsr import BCSRLinearOperator
 from splineax.operators._sparse_formats import (
     convert_coo_to_csr,
     extract_csr_arrays,
+    sort_to_bcsr,
     transpose_bcsr,
 )
 from splineax.solvers._diagnostics import SolverDiagnostics
@@ -162,33 +161,14 @@ def _mtype_id_for_sparsity(
             return 0 if matrix_type is None else int(matrix_type)
 
 
-def _operator_to_bcsr(
-    operator: AbstractLinearOperator,
-) -> tuple[BCSR, tuple[int, ...]]:
-    """Unwrap a sparse operator into a row-major sorted `BCSR` matrix and its shape.
-
-    A tagged `lineax.JacobianLinearOperator` or `lineax.FunctionLinearOperator` is
-    materialised as a `BCOO` first. An already-sorted `BCSR` is used as-is. Everything
-    else round-trips through `BCOO` so the CSR arrays come out row-major sorted, which
-    cuDSS needs.
-    """
-    match sparse_operator(operator, "CuDSS"):
-        case BCSRLinearOperator(matrix=BCSR() as matrix):
-            if matrix.indices_sorted:
-                return matrix, matrix.shape
-            return BCSR.from_bcoo(matrix.to_bcoo()), matrix.shape
-        case BCOOLinearOperator(matrix=BCOO() as matrix):
-            return BCSR.from_bcoo(matrix), matrix.shape
-
-
 def _extract_csr(operator: AbstractLinearOperator) -> tuple[_CSR, tuple[int, ...]]:
     """Read an operator's sorted CSR triple and shape.
 
     The dtype is left as the operator's own: cuDSS supports `float32`, `float64`,
     `complex64`, and `complex128` directly, so there is no upcast, unlike `KLU`/`Pardiso`.
     """
-    bcsr, shape = _operator_to_bcsr(operator)
-    return extract_csr_arrays(bcsr), tuple(shape)
+    bcsr = sort_to_bcsr(sparse_operator(operator, "CuDSS"), "CuDSS")
+    return extract_csr_arrays(bcsr), tuple(bcsr.shape)
 
 
 def _pattern_to_csr(

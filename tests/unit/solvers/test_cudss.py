@@ -25,6 +25,7 @@ state through jit) lives in `test_factorization.py`, the generic solve suite in
 from __future__ import annotations
 
 import contextlib
+import warnings
 from typing import Any
 
 import equinox as eqx
@@ -152,15 +153,43 @@ def test_init_converts_operator_to_csr(
 
 
 def test_init_handles_unsorted_bcsr(fake_cudss: FakeCuDSS) -> None:
-    """An unsorted `BCSR` operator round-trips through `BCOO` correctly (the same caveat
-    `Pardiso`/`KLU` have to handle)."""
+    """`CuDSS.init` sorts a `BCSR` operator that is not marked as sorted, emits a
+    `PerformanceWarning`, and factors the correct matrix."""
     bcoo = BCOO.fromdense(SQUARE_MATRIX)
     # Reverse the (already coalesced) index order to get an unsorted BCSR.
     unsorted_bcsr = BCSR.from_bcoo(
         BCOO((bcoo.data[::-1], bcoo.indices[::-1]), shape=bcoo.shape)
     )
     operator = BCSRLinearOperator(unsorted_bcsr)
-    state = CuDSS().init(operator, {})
+    with pytest.warns(splx.PerformanceWarning, match="CuDSS"):
+        state = CuDSS().init(operator, {})
+    assert jnp.allclose(_dense_from_token(state), SQUARE_MATRIX)
+
+
+def test_init_warns_for_an_unsorted_bcoo(fake_cudss: FakeCuDSS) -> None:
+    """`CuDSS.init` emits a `PerformanceWarning` for a `BCOO` operator whose indices are
+    not sorted, and factors the correct matrix."""
+    bcoo = BCOO.fromdense(SQUARE_MATRIX)
+    unsorted_bcoo = BCOO((bcoo.data[::-1], bcoo.indices[::-1]), shape=bcoo.shape)
+    with pytest.warns(splx.PerformanceWarning, match="CuDSS"):
+        state = CuDSS().init(BCOOLinearOperator(unsorted_bcoo), {})
+    assert jnp.allclose(_dense_from_token(state), SQUARE_MATRIX)
+
+
+def test_init_keeps_a_bcsr_tagged_as_sorted(fake_cudss: FakeCuDSS) -> None:
+    """`CuDSS.init` uses the arrays of a `BCSR` operator with the
+    `sparse_indices_sorted` tag as they are, without a sort or a warning."""
+    sorted_bcsr = BCSR.fromdense(SQUARE_MATRIX)
+    # The flag is off, so only the tag marks the matrix as sorted.
+    matrix = BCSR(
+        (sorted_bcsr.data, sorted_bcsr.indices, sorted_bcsr.indptr),
+        shape=sorted_bcsr.shape,
+    )
+    operator = BCSRLinearOperator(matrix, splx.sparse_indices_sorted)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", splx.PerformanceWarning)
+        state = CuDSS().init(operator, {})
+    assert jnp.array_equal(state.token.columns, sorted_bcsr.indices)
     assert jnp.allclose(_dense_from_token(state), SQUARE_MATRIX)
 
 

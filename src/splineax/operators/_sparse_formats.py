@@ -32,8 +32,8 @@ class PerformanceWarning(UserWarning):
     """Raised when a sparse solver has to do work that a differently prepared input
     would have avoided.
 
-    Currently only used by `Spsolve` and `Pardiso`, when their `init` sorts an
-    unsorted `BCOO` or `BCSR` operator before solving. Both need row-major sorted
+    Currently only used by `Spsolve`, `Pardiso` and `CuDSS`, when their `init` sorts an
+    unsorted `BCOO` or `BCSR` operator before solving. All three need row-major sorted
     indices and will silently sort them for you, but doing so on every `init` is
     wasted work if the same operator is solved more than once. Passing an
     already-sorted matrix (for a `BCOO`, call `.sort_indices()` once yourself)

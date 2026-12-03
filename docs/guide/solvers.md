@@ -116,6 +116,12 @@ new values refactorizes with the previous pivots, which is cheaper than a fresh
 factorization. When the reused pivots come out badly scaled for the new values, `update`
 factorizes fresh instead, like `KLU` does.
 
+`CuDSS` reads the matrix in CSR form with sorted column indices. Since 0.4.3 it handles
+unsorted input like `Pardiso` and `Spsolve`. It sorts the matrix and emits a
+[`PerformanceWarning`][splineax.PerformanceWarning], unless the operator has the
+[`sparse_indices_sorted`][splineax.sparse_indices_sorted] tag. Before 0.4.3, it sorted
+without a warning and ignored the tag.
+
 `CuDSS` also picks its matrix type from the lineax tags: LDL^T for a symmetric operator,
 Cholesky for a symmetric positive semidefinite one, and general (LU) otherwise. It
 reports diagnostics only when constructed with `diagnostics=True`, which costs one extra
