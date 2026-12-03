@@ -9,7 +9,7 @@ from entangle_jax import entangle
 from jaxtyping import Array, Inexact, Integer, PyTree
 from klujax import NumericToken, SymbolToken
 from lineax import AbstractLinearOperator
-from lineax._solution import RESULTS, Solution
+from lineax._solution import RESULTS
 from lineax._solve import AbstractLinearSolver
 from lineax._solver.misc import (
     PackedStructures,
@@ -32,6 +32,10 @@ from splineax.operators._sparsity_patterns import (
 )
 from splineax.solvers._diagnostics import SolverDiagnostics
 from splineax.solvers._prepared_solve import update_then_compute
+from splineax.solvers.direct._factorization_tokens import (
+    add_solution_dependency,
+    create_solution_witness,
+)
 from splineax.solvers.direct._operation_records import (
     collect_profile_inputs,
     record_init,
@@ -114,23 +118,11 @@ class KLUState(eqx.Module):
         on the solution values, so that further operations on it will be ordered after
         this call.
         """
-        value = solution.value if isinstance(solution, Solution) else solution
-        value = record_operation(value, "track")
-        # The witness only establishes an execution-order dependency, so stop its
-        # gradient: a tracked state must stay usable inside `grad` of the solve.
-        witness = jax.lax.stop_gradient(value)
-        counted = self.symbol.n_dependent_solutions + jnp.int32(1)
-        symbol = eqx.tree_at(
-            lambda token: token.n_dependent_solutions, self.symbol, counted
-        )
-        symbol = entangle(symbol, witness)
+        witness = create_solution_witness(solution)
+        symbol = add_solution_dependency(self.symbol, witness)
         numeric = None
         if self.numeric is not None:
-            counted = self.numeric.n_dependent_solutions + jnp.int32(1)
-            numeric = eqx.tree_at(
-                lambda token: token.n_dependent_solutions, self.numeric, counted
-            )
-            numeric = entangle(numeric, witness)
+            numeric = add_solution_dependency(self.numeric, witness)
         return KLUState(
             self.operator,
             self.coo,
