@@ -11,17 +11,17 @@ from splineax import _devices
 from splineax.operators._sparsity_patterns import SparsityPatternLike
 from splineax.solvers._protocols import SparseLinearSolver, TrackingSolverState
 
-from ._cudss import CuDSS, _cudss_available, _CuDSSState
 from ._iterative import (
     HybridSettings,
     IterativeRefinementSettings,
     _hybrid_from_settings,
 )
-from ._klu import KLU, _KLUState
-from ._pardiso import Pardiso, _pardiso_available, _PardisoState
-from ._spsolve import Spsolve, _SpsolveState
+from .direct._cudss import CuDSS, CuDSSState, is_cudss_available
+from .direct._klu import KLU, KLUState
+from .direct._pardiso import Pardiso, PardisoState, is_pardiso_available
+from .direct._spsolve import Spsolve, SpsolveState
 
-_State = _KLUState | _PardisoState | _SpsolveState | _CuDSSState
+_State = KLUState | PardisoState | SpsolveState | CuDSSState
 
 
 class _AutoDispatch(AbstractLinearSolver[_State]):
@@ -43,13 +43,13 @@ class _AutoDispatch(AbstractLinearSolver[_State]):
         # on CPU with x64 enabled. Pardiso is preferred when its optional dependency is
         # installed. KLU (a hard dependency) is always available as a fallback.
         if platform == "cpu" and x64_enabled:
-            return Pardiso() if _pardiso_available() else KLU()
+            return Pardiso() if is_pardiso_available() else KLU()
         # CuDSS has no x64 gate: it supports f32 and f64 (and complex) directly.
         # `is_cuda_backend_available` is the extra check `platform == "gpu"` cannot make on
         # its own, since that string covers ROCm too, which CuDSS cannot run on.
         if (
             platform == "gpu"
-            and _cudss_available()
+            and is_cudss_available()
             and _devices.is_cuda_backend_available()
         ):
             return CuDSS()
@@ -72,7 +72,7 @@ class _AutoDispatch(AbstractLinearSolver[_State]):
         `KLU`.
         """
         chosen = self._chosen_solver
-        if isinstance(chosen, Pardiso) and not isinstance(state, _PardisoState):
+        if isinstance(chosen, Pardiso) and not isinstance(state, PardisoState):
             return KLU()
         return chosen
 

@@ -39,8 +39,8 @@ from splineax.operators._sparsity_patterns import (
     sparsity_pattern_tag,
 )
 from splineax.solvers._diagnostics import SolverDiagnostics
-from splineax.solvers._klu import COMPLEX_DTYPES
 from splineax.solvers._prepared_solve import update_then_compute
+from splineax.solvers.direct._klu import COMPLEX_DTYPES
 from splineax.solvers.direct._operation_records import collect_profile_inputs
 from splineax.solvers.direct._symbolic_analysis import (
     check_symbolic_analysis_reuse,
@@ -51,7 +51,7 @@ from splineax.solvers.direct._symbolic_analysis import (
 _CSR = tuple[Integer[Array, " n+1"], Integer[Array, " nse"], Inexact[Array, " nse"]]
 
 
-def _pardiso_available() -> bool:
+def is_pardiso_available() -> bool:
     """Whether `pardiso_mkl_jax` is importable, without actually importing it.
 
     Checked with `importlib.util.find_spec` (no execution) rather than a real import.
@@ -63,10 +63,10 @@ def _pardiso_available() -> bool:
     return importlib.util.find_spec("pardiso_mkl_jax") is not None
 
 
-def _pardiso_mkl_jax():
+def import_pardiso_mkl_jax():
     # Lazy import: deferred until a Pardiso solve actually runs. Importing splineax, or
     # even constructing a `Pardiso`, never loads the MKL runtime unless the solver is
-    # used (mirrors `_klu.py`'s `_klujax()`).
+    # used (mirrors `_klu.py`'s `import_klujax()`).
     import pardiso_mkl_jax
 
     return pardiso_mkl_jax
@@ -219,7 +219,7 @@ def _reanalyze_if_unstable(
     return jax.lax.cond(unstable, refresh, lambda: (token, iparm))
 
 
-class _PardisoState(eqx.Module):
+class PardisoState(eqx.Module):
     """A Pardiso solver state, carrying its factorization token.
 
     A state from `init_symbolic` holds only the shape and tag, with `token` None, since
@@ -246,7 +246,7 @@ class _PardisoState(eqx.Module):
     diagnostics: SolverDiagnostics = eqx.field(default_factory=SolverDiagnostics)
     """What the factorization reports, empty unless the matrix is factored as symmetric."""
 
-    def track(self, solution: Any) -> "_PardisoState":
+    def track(self, solution: Any) -> "PardisoState":
         """Return a copy of the state dependent on `solution`.
 
         Accepts the lineax `Solution` or a bare value pytree. A no-op when no analysis
@@ -264,7 +264,7 @@ class _PardisoState(eqx.Module):
         token = eqx.tree_at(
             lambda token: token.n_dependent_solutions, self.token, counted
         )
-        return _PardisoState(
+        return PardisoState(
             self.operator,
             self.csr,
             entangle(token, witness),
@@ -282,10 +282,10 @@ class _PardisoState(eqx.Module):
             return
         token = record_operation(self.token, "release")
         token = record_operation(token, "release", "Pardiso")
-        _pardiso_mkl_jax().primitive.release(token)
+        import_pardiso_mkl_jax().primitive.release(token)
 
 
-class Pardiso(AbstractLinearSolver[_PardisoState]):
+class Pardiso(AbstractLinearSolver[PardisoState]):
     """Sparse direct solver wrapping `pardiso_mkl_jax` (Intel oneMKL Pardiso).
 
     This solver keeps the operator in its native sparse (CSR) storage rather than
@@ -317,7 +317,7 @@ class Pardiso(AbstractLinearSolver[_PardisoState]):
 
         Nothing.
         """
-        if not _pardiso_available():
+        if not is_pardiso_available():
             raise ImportError(
                 "`Pardiso` requires the optional `pardiso-mkl-jax` dependency, which "
                 "is not installed. Install it with `pip install splineax[pardiso]` "
@@ -329,7 +329,7 @@ class Pardiso(AbstractLinearSolver[_PardisoState]):
         operator: AbstractLinearOperator,
         tag: object | None,
         record_boundary: Callable[[_CSR], _CSR],
-    ) -> _PardisoState:
+    ) -> PardisoState:
         """Analyze and factor `operator` into a ready-to-solve state.
 
         Shared by `init` and by `update`'s rebuild path. Each of them passes the function
@@ -338,7 +338,7 @@ class Pardiso(AbstractLinearSolver[_PardisoState]):
         sparse, csr, shape, symmetric = _factorization_inputs(operator, tag, None)
         csr = record_boundary(csr)
         indptr, indices, values = csr
-        pmj = _pardiso_mkl_jax()
+        pmj = import_pardiso_mkl_jax()
         primitive = pmj.primitive
         matrix_type = _matrix_type(pmj, symmetric)
         # `analyze` and `factor` return `(token, final_iparm)`. The iparm of `factor` holds
@@ -353,7 +353,7 @@ class Pardiso(AbstractLinearSolver[_PardisoState]):
         token, iparm = primitive.factor(
             token, indptr, indices, values, matrix_type=matrix_type
         )
-        return _PardisoState(
+        return PardisoState(
             sparse,
             csr,
             token,
@@ -367,7 +367,7 @@ class Pardiso(AbstractLinearSolver[_PardisoState]):
 
     def init(
         self, operator: AbstractLinearOperator, options: dict[str, Any] = {}
-    ) -> _PardisoState:
+    ) -> PardisoState:
         del options
         if operator.in_size() != operator.out_size():
             raise ValueError(
@@ -389,7 +389,7 @@ class Pardiso(AbstractLinearSolver[_PardisoState]):
 
     def init_symbolic(
         self, sparsity: SparsityPatternLike, options: dict[str, Any] = {}
-    ) -> _PardisoState:
+    ) -> PardisoState:
         """Record the pattern for reuse, deferring analysis to the first `update`.
 
         Under Pardiso's default weighted matching the analysis depends on the matrix
@@ -414,7 +414,7 @@ class Pardiso(AbstractLinearSolver[_PardisoState]):
                 outputs={"note": "deferred"},
             )
         )
-        return _PardisoState(
+        return PardisoState(
             None,
             None,
             None,
@@ -426,20 +426,20 @@ class Pardiso(AbstractLinearSolver[_PardisoState]):
 
     def update_and_compute(
         self,
-        state: _PardisoState,
+        state: PardisoState,
         operator: AbstractLinearOperator,
         vector: PyTree[Array],
         options: dict[str, Any],
-    ) -> tuple[PyTree[Array], RESULTS, dict[str, Any], _PardisoState]:
+    ) -> tuple[PyTree[Array], RESULTS, dict[str, Any], PardisoState]:
         """Update `state` for `operator`, then solve. See `update_then_compute`."""
         return update_then_compute(self, state, operator, vector, options)
 
     def update(
         self,
-        state: _PardisoState,
+        state: PardisoState,
         operator: AbstractLinearOperator,
         options: dict[str, Any] = {},
-    ) -> _PardisoState:
+    ) -> PardisoState:
         """Fold a new operator into `state`, reusing the analysis where the pattern holds.
 
         Repeated calls with the same operator object are a no-op. When the operator shares
@@ -493,15 +493,15 @@ class Pardiso(AbstractLinearSolver[_PardisoState]):
 
     def _refactor(
         self,
-        state: _PardisoState,
+        state: PardisoState,
         operator: AbstractLinearOperator,
         tag: object,
-    ) -> _PardisoState:
+    ) -> PardisoState:
         sparse, csr, shape, symmetric = _factorization_inputs(
             operator, tag, state.symmetric
         )
         indptr, indices, values = csr
-        pmj = _pardiso_mkl_jax()
+        pmj = import_pardiso_mkl_jax()
         matrix_type = _matrix_type(pmj, symmetric)
         # `factor` reuses the analysis stored under the token's id, including the weighted
         # matching, and returns a fresh token for the new values. That matching was tuned
@@ -538,7 +538,7 @@ class Pardiso(AbstractLinearSolver[_PardisoState]):
             token, iparm = _reanalyze_if_unstable(
                 pmj, token, iparm, indptr, indices, values
             )
-        return _PardisoState(
+        return PardisoState(
             sparse,
             csr,
             token,
@@ -552,7 +552,7 @@ class Pardiso(AbstractLinearSolver[_PardisoState]):
 
     def compute(
         self,
-        state: _PardisoState,
+        state: PardisoState,
         vector: PyTree[Array],
         options: dict[str, Any],
     ) -> tuple[PyTree[Array], RESULTS, dict[str, Any]]:
@@ -571,7 +571,7 @@ class Pardiso(AbstractLinearSolver[_PardisoState]):
                 "Pardiso solver.",
             )
             b = b.astype(jnp.float64)
-            pmj = _pardiso_mkl_jax()
+            pmj = import_pardiso_mkl_jax()
             primitive = pmj.primitive
             indptr, indices, values = state.csr
             # `solve_stateful` reuses the stored factorization, solving A^T when transposed.
@@ -600,19 +600,19 @@ class Pardiso(AbstractLinearSolver[_PardisoState]):
             solution = unravel_solution(solution[0], state.packed_structures)
             return solution, RESULTS.successful, {"diagnostics": state.diagnostics}
 
-    def transposes_cheaply(self, state: _PardisoState) -> bool:
+    def transposes_cheaply(self, state: PardisoState) -> bool:
         """Whether `transpose` reuses the factorization. It always does, natively."""
         del state
         return True
 
     def transpose(
-        self, state: _PardisoState, options: dict[str, Any]
-    ) -> tuple[_PardisoState, dict[str, Any]]:
+        self, state: PardisoState, options: dict[str, Any]
+    ) -> tuple[PardisoState, dict[str, Any]]:
         del options
         # `pardiso_mkl_jax` solves against A^T natively with the same factorization, so
         # transposing is pure metadata: flip `transposed`, transpose the packed
         # structures, and swap `shape`. The token carries over unchanged.
-        transposed_state = _PardisoState(
+        transposed_state = PardisoState(
             state.operator,
             state.csr,
             state.token,
@@ -628,8 +628,8 @@ class Pardiso(AbstractLinearSolver[_PardisoState]):
         return transposed_state, {}
 
     def conj(
-        self, state: _PardisoState, options: dict[str, Any]
-    ) -> tuple[_PardisoState, dict[str, Any]]:
+        self, state: PardisoState, options: dict[str, Any]
+    ) -> tuple[PardisoState, dict[str, Any]]:
         del options
         # Real-only solver (see the class docstring), so conjugation is a no-op.
         return state, {}

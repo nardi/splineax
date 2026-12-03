@@ -16,7 +16,7 @@ import numpy as np
 import pytest
 from jax.experimental.sparse import BCSR
 
-import splineax.solvers._cudss as _cudss_module
+import splineax.solvers.direct._cudss as _cudss_module
 
 
 class FakeFactorToken(eqx.Module):
@@ -196,7 +196,7 @@ class FakeCuDSS:
 
 @pytest.fixture
 def fake_cudss(monkeypatch: pytest.MonkeyPatch) -> FakeCuDSS:
-    """Make `CuDSS()` construct successfully and every `_spineax_cudss()` lookup in
+    """Make `CuDSS()` construct successfully and every `import_spineax_cudss()` lookup in
     `_cudss.py` return a fresh `FakeCuDSS`, so the whole solver runs against it.
 
     Also disables the platform check of `compute`. These tests check the dispatch and
@@ -204,8 +204,8 @@ def fake_cudss(monkeypatch: pytest.MonkeyPatch) -> FakeCuDSS:
     tested in `tests/unit/test_devices.py`.
     """
     fake = FakeCuDSS()
-    monkeypatch.setattr(_cudss_module, "_cudss_available", lambda: True)
-    monkeypatch.setattr(_cudss_module, "_spineax_cudss", lambda: fake)
+    monkeypatch.setattr(_cudss_module, "is_cudss_available", lambda: True)
+    monkeypatch.setattr(_cudss_module, "import_spineax_cudss", lambda: fake)
     monkeypatch.setattr(
         _cudss_module,
         "ensure_device_platform",

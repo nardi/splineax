@@ -53,7 +53,7 @@ def test_sanity_check_passes_on_a_fake_gpu(
 ) -> None:
     """The sanity check cell picks `CuDSS` through `AutoSparseLinearSolver` and solves."""
     monkeypatch.setattr(jax, "default_backend", lambda: "gpu")
-    monkeypatch.setattr(_auto_module, "_cudss_available", lambda: True)
+    monkeypatch.setattr(_auto_module, "is_cudss_available", lambda: True)
     monkeypatch.setattr(_devices_module, "is_cuda_backend_available", lambda: True)
     script = tmp_path / SANITY_CHECK_FILE
     script.write_text(_written_script(SANITY_CHECK_FILE))
@@ -72,7 +72,7 @@ def test_sanity_check_fails_without_cudss(
 ) -> None:
     """On a machine where `Auto` falls back to another solver, the cell's assert fires."""
     del fake_cudss
-    monkeypatch.setattr(_auto_module, "_cudss_available", lambda: False)
+    monkeypatch.setattr(_auto_module, "is_cudss_available", lambda: False)
     script = tmp_path / SANITY_CHECK_FILE
     script.write_text(_written_script(SANITY_CHECK_FILE))
 

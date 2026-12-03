@@ -23,7 +23,7 @@ import splineax as splx
 from splineax import KLU, CuDSS, Pardiso, SolverDiagnostics, Spsolve
 from splineax.operators._sparsity_patterns import select_upper_triangle
 from splineax.solvers import CuDSSMatrixType
-from splineax.solvers._pardiso import _pardiso_available
+from splineax.solvers.direct._pardiso import is_pardiso_available
 
 from ...fake_cudss import FakeCuDSS
 from .conftest import (
@@ -38,7 +38,7 @@ from .conftest import (
 @pytest.fixture
 def pardiso(enable_x64: None) -> Pardiso:
     """A `Pardiso` solver, with x64 enabled, skipped when it is not installed."""
-    if not _pardiso_available():
+    if not is_pardiso_available():
         pytest.skip("The optional `pardiso-mkl-jax` dependency is not installed.")
     return Pardiso()
 

@@ -20,7 +20,7 @@ import pytest
 from jax.experimental.sparse import BCOO, BCSR
 
 import splineax as splx
-import splineax.solvers._pardiso as _pardiso_module
+import splineax.solvers.direct._pardiso as _pardiso_module
 from splineax import KLU, BCOOLinearOperator, Pardiso
 
 from .conftest import (
@@ -40,10 +40,10 @@ pytestmark = pytest.mark.usefixtures("enable_x64")
 def test_pardiso_unavailable_raises(monkeypatch: pytest.MonkeyPatch) -> None:
     """`Pardiso()` raises `ImportError` when `pardiso_mkl_jax` is not installed.
 
-    Monkeypatches `_pardiso_available`, so this runs regardless of whether the real
+    Monkeypatches `is_pardiso_available`, so this runs regardless of whether the real
     (optional) dependency is installed here.
     """
-    monkeypatch.setattr(_pardiso_module, "_pardiso_available", lambda: False)
+    monkeypatch.setattr(_pardiso_module, "is_pardiso_available", lambda: False)
     with pytest.raises(ImportError, match="pardiso-mkl-jax"):
         Pardiso()
 

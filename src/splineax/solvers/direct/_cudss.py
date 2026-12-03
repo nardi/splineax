@@ -45,13 +45,13 @@ from splineax.operators._sparsity_patterns import (
     sparsity_pattern_tag,
 )
 from splineax.solvers._diagnostics import SolverDiagnostics
-from splineax.solvers._klu import _REFACTOR_RCOND_FLOOR, COMPLEX_DTYPES
 from splineax.solvers._prepared_solve import update_then_compute
+from splineax.solvers.direct._klu import _REFACTOR_RCOND_FLOOR, COMPLEX_DTYPES
 from splineax.solvers.direct._operation_records import collect_profile_inputs
 from splineax.solvers.direct._symbolic_analysis import check_symbolic_analysis_reuse
 
 if TYPE_CHECKING:
-    # Only for type annotations: the real import stays lazy, see `_spineax_cudss`.
+    # Only for type annotations: the real import stays lazy, see `import_spineax_cudss`.
     from spineax.cudss import FactorToken
 
 # CSR triple plus shape: offsets (n+1), column indices (nse), values (nse). This is the
@@ -63,14 +63,14 @@ _CSR = tuple[Integer[Array, " n+1"], Integer[Array, " nse"], Inexact[Array, " ns
 _MVIEW_FULL = 0
 
 
-def _cudss_available() -> bool:
+def is_cudss_available() -> bool:
     """Whether the optional cuDSS binding is importable, without importing it.
 
     Checked with `importlib.util.find_spec` (no execution), which only imports the
     binding's lightweight top-level package, not its `cudss` submodule: that
     submodule's real import calls `jax.devices()` and dlopens the CUDA extension, and
     must stay deferred until a solve actually runs (mirrors `_pardiso.py`'s
-    `_pardiso_available`).
+    `is_pardiso_available`).
 
     `find_spec` on a dotted name only returns `None` for a missing submodule. If the
     top-level package itself isn't installed at all (the common case here, since the
@@ -83,10 +83,10 @@ def _cudss_available() -> bool:
         return False
 
 
-def _spineax_cudss():
+def import_spineax_cudss():
     # Lazy import: deferred until a CuDSS solve actually runs, so importing splineax, or
     # even constructing a `CuDSS` instance, never touches CUDA unless the solver is
-    # actually used (mirrors `_klu.py`'s `_klujax()`).
+    # actually used (mirrors `_klu.py`'s `import_klujax()`).
     from spineax import cudss
 
     return cudss
@@ -338,7 +338,7 @@ def _cudss_solve(
     return jnp.conj(x) if conjugate_solve else x
 
 
-class _CuDSSState(eqx.Module):
+class CuDSSState(eqx.Module):
     """A cuDSS solver state, carrying its factorization token.
 
     The state has two shapes. Straight from `init_symbolic` it holds an analyzed-only
@@ -370,7 +370,7 @@ class _CuDSSState(eqx.Module):
     """What the factorization reports about its matrix, see `_read_diagnostics`. Empty for
     a symbolic-only state and for the matrix types that report nothing."""
 
-    def track(self, solution: Any) -> "_CuDSSState":
+    def track(self, solution: Any) -> "CuDSSState":
         """Return a copy of the state dependent on `solution`.
 
         Accepts the lineax `Solution` or a bare value pytree. The state becomes dependent
@@ -385,7 +385,7 @@ class _CuDSSState(eqx.Module):
         witness = jtu.tree_map(_ordering_witness, jax.lax.stop_gradient(value))
         # The structure arrays keep their buffers, see `_ordering_filter`.
         ordered, structure = eqx.partition(self.token, _ordering_filter(self.token))
-        return _CuDSSState(
+        return CuDSSState(
             self.operator,
             eqx.combine(entangle(ordered, witness), structure),
             self.packed_structures,
@@ -407,7 +407,7 @@ class _CuDSSState(eqx.Module):
             return
         token = _record_operation(self.token, "release")
         token = _record_operation(token, "release", "CuDSS")
-        _maybe_release(_spineax_cudss(), token)
+        _maybe_release(import_spineax_cudss(), token)
 
 
 class CuDSSReordering(IntEnum):
@@ -451,7 +451,7 @@ class CuDSSMemory(IntEnum):
     """Host and device factors, for problems whose factors don't fit on the device."""
 
 
-class CuDSS(AbstractLinearSolver[_CuDSSState]):
+class CuDSS(AbstractLinearSolver[CuDSSState]):
     """Sparse direct solver wrapping NVIDIA's cuDSS library.
 
     Unlike `KLU`/`Pardiso` (CPU-only) or `Spsolve` (no factorization reuse), this solver
@@ -513,7 +513,7 @@ class CuDSS(AbstractLinearSolver[_CuDSSState]):
         diagnostics: bool = False,
         matrix_type: CuDSSMatrixType | None = None,
     ) -> None:
-        if not _cudss_available():
+        if not is_cudss_available():
             raise ImportError(
                 "`CuDSS` requires the optional cuDSS dependency, which is not "
                 "installed. Install it with `pip install splineax[cudss]`."
@@ -536,7 +536,7 @@ class CuDSS(AbstractLinearSolver[_CuDSSState]):
         offsets, columns, values = _record_operation(
             (offsets, columns, values), "analyze", "CuDSS"
         )
-        return _spineax_cudss().analyze(
+        return import_spineax_cudss().analyze(
             values,
             offsets,
             columns,
@@ -549,7 +549,7 @@ class CuDSS(AbstractLinearSolver[_CuDSSState]):
 
     def init(
         self, operator: AbstractLinearOperator, options: dict[str, Any] = {}
-    ) -> _CuDSSState:
+    ) -> CuDSSState:
         return self._analyze_and_factor(
             operator,
             options,
@@ -569,7 +569,7 @@ class CuDSS(AbstractLinearSolver[_CuDSSState]):
         operator: AbstractLinearOperator,
         options: dict[str, Any],
         record_boundary: Callable[[_CSR], _CSR],
-    ) -> _CuDSSState:
+    ) -> CuDSSState:
         """Analyze and factorize `operator` into a ready-to-solve state.
 
         Shared by `init` and by `update`'s rebuild path. Each of them passes the function
@@ -585,12 +585,12 @@ class CuDSS(AbstractLinearSolver[_CuDSSState]):
         csr = record_boundary(csr)
         # Analyze then factorize right away, so the state is ready to solve and reusable
         # across right-hand sides.
-        cudss = _spineax_cudss()
+        cudss = import_spineax_cudss()
         mtype_id = _mtype_id(operator, self.diagnostics, self.matrix_type)
         token = self._analyze(csr, mtype_id)
         token, values = _record_operation((token, csr[2]), "factorize", "CuDSS")
         token = cudss.factorize(token, values)
-        return _CuDSSState(
+        return CuDSSState(
             sparse,
             token,
             pack_structures(operator),
@@ -602,7 +602,7 @@ class CuDSS(AbstractLinearSolver[_CuDSSState]):
 
     def init_symbolic(
         self, sparsity: SparsityPatternLike, options: dict[str, Any] = {}
-    ) -> _CuDSSState:
+    ) -> CuDSSState:
         """Analyze a sparsity pattern into an analyzed-only state, no values folded in.
 
         Accepts a `BCOO`, `BCSR`, `BCOOLinearOperator`, `BCSRLinearOperator`, a
@@ -627,26 +627,26 @@ class CuDSS(AbstractLinearSolver[_CuDSSState]):
         token = self._analyze(
             csr, _mtype_id_for_sparsity(sparsity, self.diagnostics, self.matrix_type)
         )
-        return _CuDSSState(
+        return CuDSSState(
             None, token, None, shape, False, sparsity_pattern_tag(sparsity)
         )
 
     def update_and_compute(
         self,
-        state: _CuDSSState,
+        state: CuDSSState,
         operator: AbstractLinearOperator,
         vector: PyTree[Array],
         options: dict[str, Any],
-    ) -> tuple[PyTree[Array], RESULTS, dict[str, Any], _CuDSSState]:
+    ) -> tuple[PyTree[Array], RESULTS, dict[str, Any], CuDSSState]:
         """Update `state` for `operator`, then solve. See `update_then_compute`."""
         return update_then_compute(self, state, operator, vector, options)
 
     def update(
         self,
-        state: _CuDSSState,
+        state: CuDSSState,
         operator: AbstractLinearOperator,
         options: dict[str, Any] = {},
-    ) -> _CuDSSState:
+    ) -> CuDSSState:
         """Fold a new operator into `state`, reusing the analysis where the pattern holds.
 
         Repeated calls with the same operator object are a no-op. When the operator
@@ -689,8 +689,8 @@ class CuDSS(AbstractLinearSolver[_CuDSSState]):
         )
 
     def _refactor(
-        self, state: _CuDSSState, operator: AbstractLinearOperator, tag: object
-    ) -> _CuDSSState:
+        self, state: CuDSSState, operator: AbstractLinearOperator, tag: object
+    ) -> CuDSSState:
         """Refactor `state` for `operator`'s values, keeping the stored analysis.
 
         Both numeric phases rerun from the stored token, which keeps its analysis (the
@@ -702,7 +702,7 @@ class CuDSS(AbstractLinearSolver[_CuDSSState]):
         sparse = convert_to_sparse_operator(operator, "CuDSS")
         (_, _, values), shape = _extract_csr(sparse)
         values = values.astype(state.token.dtype)
-        cudss = _spineax_cudss()
+        cudss = import_spineax_cudss()
         if state.token.phase != "factorized":
             # A symbolic-only state from `init_symbolic` has no pivots to reuse yet.
             state_token, values = _record_operation(
@@ -722,7 +722,7 @@ class CuDSS(AbstractLinearSolver[_CuDSSState]):
                 outputs={"reason": "Reused analysis"},
             )
             token = cudss.factorize(state_token, values)
-        return _CuDSSState(
+        return CuDSSState(
             sparse,
             token,
             pack_structures(operator),
@@ -734,7 +734,7 @@ class CuDSS(AbstractLinearSolver[_CuDSSState]):
 
     def compute(
         self,
-        state: _CuDSSState,
+        state: CuDSSState,
         vector: PyTree[Array],
         options: dict[str, Any],
     ) -> tuple[PyTree[Array], RESULTS, dict[str, Any]]:
@@ -744,7 +744,7 @@ class CuDSS(AbstractLinearSolver[_CuDSSState]):
                 "operator first."
             )
         with compute_scope(vector, after=state) as vector:
-            cudss = _spineax_cudss()
+            cudss = import_spineax_cudss()
             b = ravel_vector(vector, state.packed_structures)
             b = ensure_device_platform(
                 b,
@@ -769,8 +769,8 @@ class CuDSS(AbstractLinearSolver[_CuDSSState]):
             return solution, RESULTS.successful, {"diagnostics": state.diagnostics}
 
     def transpose(
-        self, state: _CuDSSState, options: dict[str, Any]
-    ) -> tuple[_CuDSSState, dict[str, Any]]:
+        self, state: CuDSSState, options: dict[str, Any]
+    ) -> tuple[CuDSSState, dict[str, Any]]:
         del options
         packed_structures = (
             None
@@ -781,7 +781,7 @@ class CuDSS(AbstractLinearSolver[_CuDSSState]):
         if token.mtype_id == 0:
             # General matrix: A^T needs a genuinely re-analyzed, re-factorized token,
             # since cuDSS has no native transpose solve.
-            cudss = _spineax_cudss()
+            cudss = import_spineax_cudss()
             csr_T = extract_csr_arrays(
                 transpose_bcsr(
                     BCSR(
@@ -810,7 +810,7 @@ class CuDSS(AbstractLinearSolver[_CuDSSState]):
                     (new_token, csr_T[2]), "factorize", "CuDSS"
                 )
                 new_token = cudss.factorize(new_token, values_T)
-            return _CuDSSState(
+            return CuDSSState(
                 state.operator,
                 new_token,
                 packed_structures,
@@ -822,7 +822,7 @@ class CuDSS(AbstractLinearSolver[_CuDSSState]):
         # needed. Mtype 2/4 (Hermitian) need `conj` around the solve, see `_cudss_solve`,
         # and the `_mtype_id` docstring for why they are currently unreachable here.
         conjugate_solve = token.mtype_id in (2, 4)
-        return _CuDSSState(
+        return CuDSSState(
             state.operator,
             token,
             packed_structures,
@@ -833,8 +833,8 @@ class CuDSS(AbstractLinearSolver[_CuDSSState]):
         ), {}
 
     def conj(
-        self, state: _CuDSSState, options: dict[str, Any]
-    ) -> tuple[_CuDSSState, dict[str, Any]]:
+        self, state: CuDSSState, options: dict[str, Any]
+    ) -> tuple[CuDSSState, dict[str, Any]]:
         del options
         if state.packed_structures is None or state.token.dtype not in COMPLEX_DTYPES:
             # Symbolic-only, or real values, so conj is a no-op. A symbolic-only state is
@@ -844,7 +844,7 @@ class CuDSS(AbstractLinearSolver[_CuDSSState]):
         # Conjugating values does not change their magnitudes, so the existing pivots stay
         # numerically valid: `refactorize` (pivot reuse) is right here, and cheaper than a
         # fresh `factorize`.
-        cudss = _spineax_cudss()
+        cudss = import_spineax_cudss()
         token, values = _record_operation(
             (state.token, state.token.values),
             "refactorize",
@@ -852,7 +852,7 @@ class CuDSS(AbstractLinearSolver[_CuDSSState]):
             outputs={"reason": "Conjugated values"},
         )
         new_token = cudss.refactorize(token, jnp.conj(values))
-        return _CuDSSState(
+        return CuDSSState(
             state.operator,
             new_token,
             state.packed_structures,
