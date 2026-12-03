@@ -7,10 +7,9 @@ import equinox.internal as eqxi
 import jax
 import jax.numpy as jnp
 import lineax as lx
-from entangle_jax import entangle
 from jaxtyping import Array, Inexact, Integer, PyTree
 from lineax import AbstractLinearOperator
-from lineax._solution import RESULTS, Solution
+from lineax._solution import RESULTS
 from lineax._solve import AbstractLinearSolver
 from lineax._solver.misc import (
     PackedStructures,
@@ -41,6 +40,10 @@ from splineax.operators._sparsity_patterns import (
 )
 from splineax.solvers._diagnostics import SolverDiagnostics
 from splineax.solvers._prepared_solve import update_then_compute
+from splineax.solvers.direct._factorization_tokens import (
+    add_solution_dependency,
+    create_solution_witness,
+)
 from splineax.solvers.direct._operation_records import (
     collect_profile_inputs,
     record_init,
@@ -265,19 +268,11 @@ class PardisoState(eqx.Module):
         """
         if self.token is None:
             return self
-        value = solution.value if isinstance(solution, Solution) else solution
-        value = record_operation(value, "track")
-        # The witness only establishes an execution-order dependency, so stop its
-        # gradient: a tracked state must stay usable inside `grad` of the solve.
-        witness = jax.lax.stop_gradient(value)
-        counted = self.token.n_dependent_solutions + jnp.int32(1)
-        token = eqx.tree_at(
-            lambda token: token.n_dependent_solutions, self.token, counted
-        )
+        token = add_solution_dependency(self.token, create_solution_witness(solution))
         return PardisoState(
             self.operator,
             self.csr,
-            entangle(token, witness),
+            token,
             self.packed_structures,
             self.shape,
             self.transposed,

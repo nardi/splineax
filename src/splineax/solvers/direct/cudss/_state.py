@@ -8,12 +8,12 @@ import jax.core
 import jax.tree_util as jtu
 from entangle_jax import entangle
 from lineax import AbstractLinearOperator
-from lineax._solution import Solution
 from lineax._solver.misc import PackedStructures
 
 from splineax._dtypes import is_complex_dtype
 from splineax._profile import EventRecord, record_event
 from splineax.solvers._diagnostics import SolverDiagnostics
+from splineax.solvers.direct._factorization_tokens import create_solution_witness
 from splineax.solvers.direct.cudss import _binding
 from splineax.solvers.direct.cudss._ordering import (
     create_ordering_witness,
@@ -94,12 +94,10 @@ class CuDSSState(eqx.Module):
         on the solution values, so that further operations on it, like the `factorize`
         in a later `update`, will be ordered after this call.
         """
-        value = solution.value if isinstance(solution, Solution) else solution
-        value = record_operation_keeping_structure(value, "track")
-        # The witness only establishes an execution-order dependency, so stop its
-        # gradient: a tracked state must stay usable inside `grad` of the solve. It is
-        # also a scalar that `jax.vmap` does not batch, see `create_ordering_witness`.
-        witness = jtu.tree_map(create_ordering_witness, jax.lax.stop_gradient(value))
+        value = create_solution_witness(solution, record_operation_keeping_structure)
+        # Each leaf of the witness becomes a scalar that `jax.vmap` does not batch, see
+        # `create_ordering_witness`.
+        witness = jtu.tree_map(create_ordering_witness, value)
         # The structure arrays keep their buffers, see `select_ordered_leaves`.
         ordered, structure = eqx.partition(
             self.token, select_ordered_leaves(self.token)
