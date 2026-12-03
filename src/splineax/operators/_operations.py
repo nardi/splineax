@@ -43,6 +43,7 @@ from lineax._tags import (
     upper_triangular_tag,
 )
 
+from splineax._dtypes import is_complex_dtype
 from splineax.operators._protocols import SparseLinearOperator
 
 
@@ -104,7 +105,7 @@ def _has_real_dtype(operator: SparseLinearOperator[BCOO | BCSR]) -> bool:
         (sparse_in_structure(operator), sparse_out_structure(operator))
     )
     dtype = jnp.result_type(*leaves)
-    return not jnp.issubdtype(dtype, jnp.complexfloating)
+    return not is_complex_dtype(dtype)
 
 
 def _is_symmetric(operator: SparseLinearOperator[Any]) -> bool:

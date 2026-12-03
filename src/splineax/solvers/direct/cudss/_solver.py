@@ -20,6 +20,7 @@ from lineax._solver.misc import (
 )
 
 from splineax._devices import ensure_device_platform
+from splineax._dtypes import is_complex_dtype
 from splineax._profile import compute_scope
 from splineax.operators._bcoo import BCOOLinearOperator
 from splineax.operators._bcsr import BCSRLinearOperator
@@ -37,9 +38,13 @@ from splineax.operators._sparsity_patterns import (
 )
 from splineax.solvers._diagnostics import SolverDiagnostics
 from splineax.solvers._prepared_solve import update_then_compute
-from splineax.solvers.direct._klu import _REFACTOR_RCOND_FLOOR, COMPLEX_DTYPES
+from splineax.solvers.direct._klu import _REFACTOR_RCOND_FLOOR
 from splineax.solvers.direct._operation_records import collect_profile_inputs
 from splineax.solvers.direct._symbolic_analysis import check_symbolic_analysis_reuse
+from splineax.solvers.direct._validation import (
+    check_square_operator,
+    check_square_sparsity_pattern,
+)
 from splineax.solvers.direct.cudss import _binding
 from splineax.solvers.direct.cudss._options import (
     MVIEW_FULL,
@@ -274,10 +279,7 @@ class CuDSS(AbstractLinearSolver[CuDSSState]):
         that records its own generic operation, so a rebuild does not record an `init`.
         """
         del options
-        if operator.in_size() != operator.out_size():
-            raise ValueError(
-                "`CuDSS` may only be used for linear solves with square matrices"
-            )
+        check_square_operator(operator, "CuDSS")
         sparse = convert_to_sparse_operator(operator, "CuDSS")
         csr, shape = _extract_csr(sparse)
         csr = record_boundary(csr)
@@ -313,10 +315,7 @@ class CuDSS(AbstractLinearSolver[CuDSSState]):
         """
         del options
         csr, shape = convert_sparsity_pattern_to_csr(sparsity, "CuDSS")
-        if shape[0] != shape[1]:
-            raise ValueError(
-                f"`CuDSS.init_symbolic` requires a square matrix; got shape {shape}."
-            )
+        check_square_sparsity_pattern(shape, "CuDSS")
         csr = record_operation_keeping_structure(
             csr,
             "init_symbolic",
@@ -539,7 +538,7 @@ class CuDSS(AbstractLinearSolver[CuDSSState]):
         self, state: CuDSSState, options: dict[str, Any]
     ) -> tuple[CuDSSState, dict[str, Any]]:
         del options
-        if state.packed_structures is None or state.token.dtype not in COMPLEX_DTYPES:
+        if state.packed_structures is None or not is_complex_dtype(state.token.dtype):
             # Symbolic-only, or real values, so conj is a no-op. A symbolic-only state is
             # never handed to lineax to solve, so its conjugation is deferred to the
             # `update` that folds in the operator's real values.
