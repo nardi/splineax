@@ -5,7 +5,6 @@ import equinox as eqx
 import equinox.internal as eqxi
 import jax
 import jax.numpy as jnp
-import numpy as np
 from entangle_jax import entangle
 from jaxtyping import Array, Inexact, Integer, PyTree
 from klujax import NumericToken, SymbolToken
@@ -21,6 +20,7 @@ from lineax._solver.misc import (
 )
 
 from splineax._devices import ensure_device_platform
+from splineax._dtypes import is_complex_dtype
 from splineax._profile import compute_scope, record_operation
 from splineax.operators._coercion import convert_to_sparse_operator
 from splineax.operators._sparse_formats import extract_coo_arrays
@@ -37,16 +37,13 @@ from splineax.solvers.direct._symbolic_analysis import (
     check_symbolic_analysis_reuse,
     update_state_for_transposed_operator,
 )
+from splineax.solvers.direct._validation import (
+    check_square_operator,
+    check_square_sparsity_pattern,
+)
 
 # `Ai` (row indices), `Aj` (column indices), `Ax` (values): the matrix in COO form.
 _COO = tuple[Integer[Array, " a"], Integer[Array, " b"], Inexact[Array, " nse"]]
-
-COMPLEX_DTYPES = (
-    np.complex64,
-    np.complex128,
-    jnp.complex64,
-    jnp.complex128,
-)
 
 
 def import_klujax():
@@ -59,7 +56,7 @@ def import_klujax():
 
 def _upcast(values: Array) -> Array:
     """Upcast values to the double precision klujax needs, complex or real."""
-    if values.dtype in COMPLEX_DTYPES:
+    if is_complex_dtype(values.dtype):
         return values.astype(jnp.complex128)
     return values.astype(jnp.float64)
 
@@ -192,7 +189,7 @@ def _reuse_or_refresh_numeric(
     refreshed, status, rebuild = klujax.refactor_with_status(
         row, col, values, numeric, symbol
     )
-    dtype = jnp.complex128 if values.dtype in COMPLEX_DTYPES else jnp.float64
+    dtype = jnp.complex128 if is_complex_dtype(values.dtype) else jnp.float64
     reciprocal_condition = klujax.rcond(symbol, refreshed, dtype=dtype)
     # Under `vmap` the status and condition are batched. Reducing the predicate across the
     # batch dimension keeps the `cond` below a real branch, since a batched predicate
@@ -282,10 +279,7 @@ class KLU(AbstractLinearSolver[KLUState]):
         factor without a second `init` boundary when a changed pattern forces a rebuild.
         """
         del options
-        if operator.in_size() != operator.out_size():
-            raise ValueError(
-                "`KLU` may only be used for linear solves with square matrices"
-            )
+        check_square_operator(operator, "KLU")
         sparse = convert_to_sparse_operator(operator, "KLU")
         row, col, values, shape = _extract_coo(sparse)
         row, col, values = record_boundary((row, col, values))
@@ -324,10 +318,7 @@ class KLU(AbstractLinearSolver[KLUState]):
         del options
         coordinates = read_sparsity_pattern(sparsity, "KLU")
         row, col, shape = coordinates.rows, coordinates.columns, coordinates.shape
-        if shape[0] != shape[1]:
-            raise ValueError(
-                f"`KLU.init_symbolic` requires a square matrix; got shape {shape}."
-            )
+        check_square_sparsity_pattern(shape, "KLU")
         row, col = record_operation(
             (row, col),
             "init_symbolic",
@@ -533,7 +524,7 @@ class KLU(AbstractLinearSolver[KLUState]):
         if state.coo is None:
             return state, {}
         row, col, values = state.coo
-        if values.dtype not in COMPLEX_DTYPES:
+        if not is_complex_dtype(values.dtype):
             # Real values, so conj is a no-op.
             return state, {}
         # Complex: conjugate the values and refactor, reusing the symbolic analysis since

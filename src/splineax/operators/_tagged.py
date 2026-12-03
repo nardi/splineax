@@ -15,11 +15,12 @@ from typing import cast
 
 import asdex
 import jax
-import jax.numpy as jnp
 import lineax as lx
 from jax.experimental.sparse import BCOO
 from jaxtyping import Array, PyTree
 from lineax._operator import _NoAuxIn
+
+from splineax._dtypes import is_complex_dtype
 
 from ._bcoo import BCOOLinearOperator
 from ._bcsr import BCSRLinearOperator
@@ -127,7 +128,7 @@ def _checked_pattern_tag(
             f"`lineax.{operator_name}` has shape {expected_shape}."
         )
     leaves = jax.tree.leaves((operator.in_structure(), operator.out_structure()))
-    if any(jnp.issubdtype(leaf.dtype, jnp.complexfloating) for leaf in leaves):
+    if any(is_complex_dtype(leaf.dtype) for leaf in leaves):
         raise TypeError(
             f"Sparse materialisation of a `lineax.{operator_name}` only supports real "
             "dtypes."

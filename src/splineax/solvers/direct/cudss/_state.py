@@ -11,9 +11,9 @@ from lineax import AbstractLinearOperator
 from lineax._solution import Solution
 from lineax._solver.misc import PackedStructures
 
+from splineax._dtypes import is_complex_dtype
 from splineax._profile import EventRecord, record_event
 from splineax.solvers._diagnostics import SolverDiagnostics
-from splineax.solvers.direct._klu import COMPLEX_DTYPES
 from splineax.solvers.direct.cudss import _binding
 from splineax.solvers.direct.cudss._ordering import (
     create_ordering_witness,
@@ -40,7 +40,7 @@ def read_diagnostics(
       counts and hides a perturbed pivot, and the inertia of a complex symmetric matrix
       is not defined.
     """
-    if mtype_id != 1 or token.dtype in COMPLEX_DTYPES:
+    if mtype_id != 1 or is_complex_dtype(token.dtype):
         return SolverDiagnostics()
     data = cudss.query(token)
     positive, negative = data["inertia"][0], data["inertia"][1]

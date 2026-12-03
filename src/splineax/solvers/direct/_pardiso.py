@@ -21,6 +21,7 @@ from lineax._solver.misc import (
 )
 
 from splineax._devices import ensure_device_platform
+from splineax._dtypes import is_complex_dtype
 from splineax._profile import EventRecord, compute_scope, record_event, record_operation
 from splineax.operators._coercion import convert_to_sparse_operator
 from splineax.operators._sparse_formats import (
@@ -40,11 +41,14 @@ from splineax.operators._sparsity_patterns import (
 )
 from splineax.solvers._diagnostics import SolverDiagnostics
 from splineax.solvers._prepared_solve import update_then_compute
-from splineax.solvers.direct._klu import COMPLEX_DTYPES
 from splineax.solvers.direct._operation_records import collect_profile_inputs
 from splineax.solvers.direct._symbolic_analysis import (
     check_symbolic_analysis_reuse,
     update_state_for_transposed_operator,
+)
+from splineax.solvers.direct._validation import (
+    check_square_operator,
+    check_square_sparsity_pattern,
 )
 
 # `indptr`, `indices`, `values`: the matrix in CSR form.
@@ -74,7 +78,7 @@ def import_pardiso_mkl_jax():
 
 def _reject_complex(dtype: jnp.dtype) -> None:
     """Raise if `dtype` is complex, since `pardiso_mkl_jax` is real-only."""
-    if dtype in COMPLEX_DTYPES:
+    if is_complex_dtype(dtype):
         raise TypeError(
             "`Pardiso` only supports real-valued matrices; `pardiso_mkl_jax` does "
             f"not support complex matrix types yet. Got dtype {dtype}."
@@ -369,10 +373,7 @@ class Pardiso(AbstractLinearSolver[PardisoState]):
         self, operator: AbstractLinearOperator, options: dict[str, Any] = {}
     ) -> PardisoState:
         del options
-        if operator.in_size() != operator.out_size():
-            raise ValueError(
-                "`Pardiso` may only be used for linear solves with square matrices"
-            )
+        check_square_operator(operator, "Pardiso")
         return self._analyze_and_factor(
             operator,
             operator_pattern_tag(operator),
@@ -399,10 +400,7 @@ class Pardiso(AbstractLinearSolver[PardisoState]):
         """
         del options
         shape = read_sparsity_pattern(sparsity, "Pardiso").shape
-        if shape[0] != shape[1]:
-            raise ValueError(
-                f"`Pardiso.init_symbolic` requires a square matrix; got shape {shape}."
-            )
+        check_square_sparsity_pattern(shape, "Pardiso")
         # Deferred: no analyze runs here (see the docstring). The state contains no JAX
         # arrays for `record_operation` to entangle with, so the record is an event.
         record_event(

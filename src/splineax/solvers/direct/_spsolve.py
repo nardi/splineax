@@ -26,6 +26,7 @@ from splineax.operators._sparsity_patterns import SparsityPatternLike
 from splineax.solvers._diagnostics import SolverDiagnostics
 from splineax.solvers._prepared_solve import update_then_compute
 from splineax.solvers.direct._operation_records import collect_profile_inputs
+from splineax.solvers.direct._validation import check_square_operator
 
 
 class SpsolveState(eqx.Module):
@@ -141,10 +142,7 @@ class Spsolve(AbstractLinearSolver[SpsolveState]):
         `Spsolve` factors and solves in one fused call, so there is no analyze or factor to
         record here.
         """
-        if operator.in_size() != operator.out_size():
-            raise ValueError(
-                "`Spsolve` may only be used for linear solves with square matrices"
-            )
+        check_square_operator(operator, "Spsolve")
 
         # `spsolve` consumes a CSR triple whose column indices are sorted within each
         # row. We assume the matrix is coalesced (no duplicate indices) and only ensure
