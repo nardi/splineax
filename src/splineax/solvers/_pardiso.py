@@ -26,7 +26,7 @@ from lineax._solver.misc import (
 from splineax._profile import EventRecord, compute_scope, record_event, record_operation
 from splineax.operators._bcoo import BCOOLinearOperator
 from splineax.operators._bcsr import BCSRLinearOperator
-from splineax.operators._tags import _ContentPatternTag
+from splineax.operators._sparsity_pattern_tags import ContentSparsityPatternTag
 from splineax.solvers._diagnostics import SolverDiagnostics
 from splineax.solvers._klu import COMPLEX_DTYPES, _extract_pattern
 from splineax.solvers._sparse import (
@@ -146,7 +146,7 @@ class _UpperTriangle(NamedTuple):
 
 
 @functools.lru_cache(maxsize=32)
-def upper_triangle_selection(tag: _ContentPatternTag) -> _UpperTriangle:
+def upper_triangle_selection(tag: ContentSparsityPatternTag) -> _UpperTriangle:
     """Select the upper triangle, diagonal included, of the matrix a tag describes.
 
     The symmetric Pardiso matrix types read only the upper triangle in CSR form, and they
@@ -186,7 +186,7 @@ def upper_triangle_selection(tag: _ContentPatternTag) -> _UpperTriangle:
 
 def _symmetric_tag(
     operator: AbstractLinearOperator, tag: object | None, nse: int
-) -> _ContentPatternTag | None:
+) -> ContentSparsityPatternTag | None:
     """The tag to select the upper triangle with, or None if `operator` is factored as is.
 
     The symmetric matrix types need the pattern on the host. An operator that is tagged
@@ -195,14 +195,14 @@ def _symmetric_tag(
     """
     if not lx.is_symmetric(operator):
         return None
-    if not isinstance(tag, _ContentPatternTag) or tag.indices.shape[0] != nse:
+    if not isinstance(tag, ContentSparsityPatternTag) or tag.indices.shape[0] != nse:
         return None
     if tag.shape[0] != tag.shape[1]:
         return None
     return tag
 
 
-def _upper_triangle_csr(csr: "_CSR", tag: _ContentPatternTag) -> "_CSR":
+def _upper_triangle_csr(csr: "_CSR", tag: ContentSparsityPatternTag) -> "_CSR":
     """The upper triangle of a sorted CSR matrix, gathering its values on the device."""
     selection = upper_triangle_selection(tag)
     _, _, values = csr
@@ -244,7 +244,7 @@ def _factorization_inputs(
         pattern_tag = _symmetric_tag(operator, tag, values.shape[0])
     if pattern_tag is None:
         return sparse, csr, shape, False
-    assert isinstance(pattern_tag, _ContentPatternTag)
+    assert isinstance(pattern_tag, ContentSparsityPatternTag)
     return sparse, _upper_triangle_csr(csr, pattern_tag), shape, True
 
 

@@ -20,7 +20,10 @@ from jax.experimental.sparse import BCOO, BCSR
 
 import splineax as splx
 from splineax import BCOOLinearOperator, BCSRLinearOperator
-from splineax.operators._tags import _ContentPatternTag, find_pattern_tag
+from splineax.operators._sparsity_pattern_tags import (
+    ContentSparsityPatternTag,
+    select_sparsity_pattern_tag,
+)
 from splineax.solvers._sparse import (
     operator_pattern_tag,
     transposed_entry_order,
@@ -79,9 +82,9 @@ class StubSolver:
         return dataclasses.replace(state, operator=operator)
 
 
-def content_tag_of(operator: BCOOLinearOperator) -> _ContentPatternTag:
-    tag = find_pattern_tag(operator.tags)
-    assert isinstance(tag, _ContentPatternTag)
+def content_tag_of(operator: BCOOLinearOperator) -> ContentSparsityPatternTag:
+    tag = select_sparsity_pattern_tag(operator.tags)
+    assert isinstance(tag, ContentSparsityPatternTag)
     return tag
 
 

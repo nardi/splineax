@@ -14,7 +14,7 @@ from ._operations import (
     sparse_mv,
     sparse_out_structure,
 )
-from ._tags import sparse_indices_sorted
+from ._sparsity_pattern_tags import sparse_indices_sorted
 
 
 class BCOOLinearOperator(AbstractLinearOperator):

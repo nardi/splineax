@@ -43,7 +43,7 @@ from lineax._tags import (
     upper_triangular_tag,
 )
 
-from splineax.operators._sparse import SparseLinearOperator
+from splineax.operators._protocols import SparseLinearOperator
 
 
 def _bcoo_band(matrix: BCOO, offset: int) -> Inexact[Array, " size"]:
