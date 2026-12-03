@@ -15,7 +15,13 @@ from jaxtyping import Array, Inexact, Integer
 
 from ._protocols import SparseLinearOperator
 from ._sparsity_pattern_tags import sparse_indices_sorted
-from ._sparsity_patterns import UpperTriangleSelection
+from ._sparsity_patterns import (
+    SparseMatrixCoordinates,
+    SparsityPatternCoordinates,
+    SparsityPatternLike,
+    UpperTriangleSelection,
+    read_sparsity_pattern,
+)
 
 CSRArrays = tuple[
     Integer[Array, " rows_plus_one"], Integer[Array, " nse"], Inexact[Array, " nse"]
@@ -116,6 +122,25 @@ def convert_coo_to_csr(
     bcoo = BCOO((values, jnp.stack([rows, columns], axis=1)), shape=shape)
     bcsr = BCSR.from_bcoo(bcoo)
     return bcsr.indptr.astype(jnp.int32), bcsr.indices.astype(jnp.int32), bcsr.data
+
+
+def convert_sparsity_pattern_to_csr(
+    sparsity: SparsityPatternLike, solver_name: str
+) -> tuple[CSRArrays, tuple[int, ...]]:
+    """Read a sparsity pattern as sorted CSR arrays with int32 indices, and its shape.
+
+    A `BCOO`, a `BCSR` and their operators keep their values, so a symbolic analysis can
+    use representative values and the dtype of the matrix. A pattern without values gets
+    float64 ones as its values.
+    """
+    match read_sparsity_pattern(sparsity, solver_name):
+        case SparseMatrixCoordinates(
+            rows=rows, columns=columns, shape=shape, values=values
+        ):
+            pass
+        case SparsityPatternCoordinates(rows=rows, columns=columns, shape=shape):
+            values = jnp.ones(rows.shape[0], dtype=jnp.float64)
+    return convert_coo_to_csr(rows, columns, values, shape), shape
 
 
 def transpose_bcsr(matrix: BCSR) -> BCSR:

@@ -19,13 +19,13 @@ from lineax._solver.misc import (
 )
 
 from splineax._profile import EventRecord, compute_scope, record_event, record_operation
+from splineax.operators._coercion import convert_to_sparse_operator
 from splineax.operators._sparse_formats import sort_to_bcsr, transpose_bcsr
+from splineax.operators._sparsity_patterns import SparsityPatternLike
 from splineax.solvers._diagnostics import SolverDiagnostics
 from splineax.solvers._sparse import (
-    _Sparsity,
     operator_pattern_tag,
     profile_inputs,
-    sparse_operator,
     update_then_compute,
 )
 
@@ -152,7 +152,7 @@ class Spsolve(AbstractLinearSolver[_SpsolveState]):
         # row. We assume the matrix is coalesced (no duplicate indices) and only ensure
         # the sorting here. An operator tagged `sparse_indices_sorted` asserts it needs
         # no sort.
-        sparse = sparse_operator(operator, "Spsolve")
+        sparse = convert_to_sparse_operator(operator, "Spsolve")
         matrix_bcsr = sort_to_bcsr(sparse, "Spsolve")
 
         return _SpsolveState(
@@ -160,7 +160,7 @@ class Spsolve(AbstractLinearSolver[_SpsolveState]):
         )
 
     def init_symbolic(
-        self, sparsity: _Sparsity, options: dict[str, Any] = {}
+        self, sparsity: SparsityPatternLike, options: dict[str, Any] = {}
     ) -> _SpsolveState:
         """No-op symbolic init, for parity with `KLU`.
 

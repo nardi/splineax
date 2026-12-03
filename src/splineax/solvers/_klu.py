@@ -21,14 +21,16 @@ from lineax._solver.misc import (
 )
 
 from splineax._profile import compute_scope, record_operation
+from splineax.operators._coercion import convert_to_sparse_operator
 from splineax.operators._sparse_formats import extract_coo_arrays
+from splineax.operators._sparsity_patterns import (
+    SparsityPatternLike,
+    read_sparsity_pattern,
+)
 from splineax.solvers._diagnostics import SolverDiagnostics
 from splineax.solvers._sparse import (
-    _Sparsity,
     operator_pattern_tag,
-    pattern_coordinates,
     profile_inputs,
-    sparse_operator,
     sparsity_pattern_tag,
     sparsity_reuse_block,
     update_for_transposed_pattern,
@@ -70,15 +72,9 @@ def _extract_coo(
     materialised as a `BCOO` first.
     """
     (rows, columns, values), shape = extract_coo_arrays(
-        sparse_operator(operator, "KLU")
+        convert_to_sparse_operator(operator, "KLU")
     )
     return rows, columns, _upcast(values), shape
-
-
-def _extract_pattern(sparsity: _Sparsity) -> tuple[Array, Array, tuple[int, ...]]:
-    """Read a sparsity pattern's COO indices and shape, without any values."""
-    coordinates = pattern_coordinates(sparsity, "KLU")
-    return coordinates.rows, coordinates.columns, coordinates.shape
 
 
 class _KLUState(eqx.Module):
@@ -310,7 +306,7 @@ class KLU(AbstractLinearSolver[_KLUState]):
             raise ValueError(
                 "`KLU` may only be used for linear solves with square matrices"
             )
-        sparse = sparse_operator(operator, "KLU")
+        sparse = convert_to_sparse_operator(operator, "KLU")
         row, col, values, shape = _extract_coo(sparse)
         row, col, values = record_boundary((row, col, values))
         klujax = _klujax()
@@ -335,7 +331,7 @@ class KLU(AbstractLinearSolver[_KLUState]):
         )
 
     def init_symbolic(
-        self, sparsity: _Sparsity, options: dict[str, Any] = {}
+        self, sparsity: SparsityPatternLike, options: dict[str, Any] = {}
     ) -> _KLUState:
         """Analyze a sparsity pattern into a symbolic-only state, no values yet.
 
@@ -346,7 +342,8 @@ class KLU(AbstractLinearSolver[_KLUState]):
         pattern must be concrete here, not a traced value.
         """
         del options
-        row, col, shape = _extract_pattern(sparsity)
+        coordinates = read_sparsity_pattern(sparsity, "KLU")
+        row, col, shape = coordinates.rows, coordinates.columns, coordinates.shape
         if shape[0] != shape[1]:
             raise ValueError(
                 f"`KLU.init_symbolic` requires a square matrix; got shape {shape}."
@@ -441,7 +438,7 @@ class KLU(AbstractLinearSolver[_KLUState]):
         options: dict[str, Any],
     ) -> _KLUState:
         del options
-        sparse = sparse_operator(operator, "KLU")
+        sparse = convert_to_sparse_operator(operator, "KLU")
         row, col, values, shape = _extract_coo(sparse)
         klujax = _klujax()
         # Reuse the stored symbolic analysis. The tag asserts the indices match the ones

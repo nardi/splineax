@@ -24,7 +24,7 @@ from ._coloring import (
 )
 from ._protocols import SparseLinearOperator
 from ._sparsity_pattern_tags import ContentSparsityPatternTag, create_tag_from_coloring
-from ._sparsity_patterns import PatternSource, pattern_indices
+from ._sparsity_patterns import PatternSource, read_concrete_sparsity_pattern
 
 
 def create_example_point(
@@ -142,7 +142,9 @@ def sparsity_coloring_tag(
             )
         case _:
             # Without a `point`, the overloads only allow a known pattern.
-            indices, shape = pattern_indices(cast(PatternSource, pattern))
+            indices, shape = read_concrete_sparsity_pattern(
+                cast(PatternSource, pattern)
+            )
             if indices is None or shape is None:
                 raise TypeError(
                     "`sparsity_coloring_tag` needs concrete indices, so it cannot be "
