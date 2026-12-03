@@ -6,8 +6,8 @@ import pytest
 
 import splineax as splx
 from splineax._devices import is_cuda_backend_available
-from splineax.solvers.direct._cudss import is_cudss_available
 from splineax.solvers.direct._pardiso import is_pardiso_available
+from splineax.solvers.direct.cudss._binding import is_cudss_available
 
 from .fake_cudss import fake_cudss as fake_cudss
 

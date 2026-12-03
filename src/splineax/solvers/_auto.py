@@ -16,10 +16,12 @@ from ._iterative import (
     IterativeRefinementSettings,
     _hybrid_from_settings,
 )
-from .direct._cudss import CuDSS, CuDSSState, is_cudss_available
 from .direct._klu import KLU, KLUState
 from .direct._pardiso import Pardiso, PardisoState, is_pardiso_available
 from .direct._spsolve import Spsolve, SpsolveState
+from .direct.cudss._binding import is_cudss_available
+from .direct.cudss._solver import CuDSS
+from .direct.cudss._state import CuDSSState
 
 _State = KLUState | PardisoState | SpsolveState | CuDSSState
 

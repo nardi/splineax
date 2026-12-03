@@ -16,7 +16,8 @@ import numpy as np
 import pytest
 from jax.experimental.sparse import BCSR
 
-import splineax.solvers.direct._cudss as _cudss_module
+import splineax.solvers.direct.cudss._binding as _binding_module
+import splineax.solvers.direct.cudss._solver as _solver_module
 
 
 class FakeFactorToken(eqx.Module):
@@ -197,17 +198,17 @@ class FakeCuDSS:
 @pytest.fixture
 def fake_cudss(monkeypatch: pytest.MonkeyPatch) -> FakeCuDSS:
     """Make `CuDSS()` construct successfully and every `import_spineax_cudss()` lookup in
-    `_cudss.py` return a fresh `FakeCuDSS`, so the whole solver runs against it.
+    the CuDSS package return a fresh `FakeCuDSS`, so the whole solver runs against it.
 
     Also disables the platform check of `compute`. These tests check the dispatch and
     state logic, and the real check fails on a machine without a CUDA GPU. The check is
     tested in `tests/unit/test_devices.py`.
     """
     fake = FakeCuDSS()
-    monkeypatch.setattr(_cudss_module, "is_cudss_available", lambda: True)
-    monkeypatch.setattr(_cudss_module, "import_spineax_cudss", lambda: fake)
+    monkeypatch.setattr(_binding_module, "is_cudss_available", lambda: True)
+    monkeypatch.setattr(_binding_module, "import_spineax_cudss", lambda: fake)
     monkeypatch.setattr(
-        _cudss_module,
+        _solver_module,
         "ensure_device_platform",
         lambda args, platform, message: args,
     )
