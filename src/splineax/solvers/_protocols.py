@@ -1,31 +1,21 @@
-"""Solver-agnostic protocols for the stateful linear-solve API.
+"""Protocols of the stateful linear solve API.
 
-These describe the surface a solver exposes so a caller can give it information about
-the operators it will solve, as soon as that information is known, and thread a solver
-state through solves. The protocols are detached from the sparse-solving domain on
-purpose, so the same shape could describe any solver that keeps reusable state.
-
-The sparse-specific extension (`init_symbolic`, the sparsity tags) lives in `_sparse.py`.
+A solver that keeps a reusable state satisfies these protocols structurally, so it needs
+no base class. `StatefulSolver` and `TrackingSolverState` do not depend on sparse
+matrices, so they can describe any solver that keeps a state. `SparseLinearSolver` adds
+`init_symbolic` for the sparse solvers of this package.
 """
 
-from collections.abc import Callable
 from typing import Any, Protocol, Self, TypeVar, runtime_checkable
 
-import equinox as eqx
-import equinox.internal as eqxi
-import jax
-import jax.numpy as jnp
-import jax.tree_util as jtu
-import numpy as np
-from jaxtyping import Array, Bool, PyTree
+from jaxtyping import Array, PyTree
 from lineax import AbstractLinearOperator
 from lineax._solution import RESULTS
 
-from splineax._profile import record_operation
+from splineax.operators._sparsity_patterns import SparsityPatternLike
 from splineax.solvers._diagnostics import SolverDiagnostics
 
 _StateT = TypeVar("_StateT")
-_TreeT = TypeVar("_TreeT")
 
 
 @runtime_checkable
@@ -116,77 +106,25 @@ class StatefulSolver(Protocol[_StateT]):
     def assume_full_rank(self) -> bool: ...
 
 
-def conditional_update(
-    update: Callable[
-        [_StateT, AbstractLinearOperator, dict[str, Any]],
-        _StateT,
-    ],
-    state: _StateT,
-    operator: AbstractLinearOperator,
-    options: dict[str, Any],
-    refactor: Bool[Array, ""],
-) -> _StateT:
-    """Run `update` only where the traced `refactor` is true, and keep `state` elsewhere.
+@runtime_checkable
+class TrackableState(Protocol):
+    """A solver state that can order later operations after a solution."""
 
-    The cond covers the whole `update`, so the factorization work is skipped at runtime
-    when `refactor` is false. Both branches must return one pytree structure, which holds
-    when `operator` shares the sparsity pattern of the operator in `state`. One record
-    outside the branch carries the outcome.
-
-    Under `vmap` the predicate is reduced with any across the batch dimension, so the cond
-    stays a branch instead of becoming a select that runs `update` at every index. A
-    refactor needed at one index will then refresh the state for the whole batch, which
-    costs no more than that select would.
-    """
-    refactor = eqxi.unvmap_any(refactor)
-    # Static fields, such as the shape, are not arrays. They come from the refreshed
-    # state and must equal the ones in `state`, which the matching pattern guarantees.
-    static_parts: list[_StateT] = []
-
-    def refresh() -> _StateT:
-        refreshed = update(state, operator, options)
-        dynamic, static = eqx.partition(refreshed, eqx.is_array)
-        static_parts.append(static)
-        return dynamic
-
-    def keep() -> _StateT:
-        return eqx.filter(state, eqx.is_array)
-
-    try:
-        dynamic = jax.lax.cond(refactor, refresh, keep)
-    except TypeError as error:
-        raise ValueError(
-            "A traced `refactor` requires an operator with the same sparsity pattern as "
-            "the operator in the state."
-        ) from error
-    dynamic = record_operation(
-        dynamic,
-        "update",
-        dynamic={"refactored": refactor},
-        outputs=lambda values: {
-            "outcome": "reused" if values["refactored"] else "noop",
-            "reason": "Refactor requested"
-            if values["refactored"]
-            else "Existing factorization kept",
-        },
-    )
-    return eqx.combine(dynamic, static_parts[0])
+    def track(self, solution: Any) -> Any: ...
 
 
-def select_pytree(
-    predicate: Bool[Array, ""], on_true: _TreeT, on_false: _TreeT
-) -> _TreeT:
-    """Choose `on_true` or `on_false` leaf by leaf, where `predicate` is a traced boolean.
+@runtime_checkable
+class SparseLinearSolver(StatefulSolver[_StateT], Protocol[_StateT]):
+    """Structural type for the sparse stateful solvers in this package.
 
-    Both pytrees must share one structure. Leaves that are not arrays are taken from
-    `on_true`, since a static value cannot depend on a traced predicate.
+    Extends the solver-agnostic `StatefulSolver` (init, update, compute, transpose, conj,
+    assume_full_rank) with `init_symbolic`, which analyzes a known
+    sparsity pattern into a reusable state before any values are available. `KLU`,
+    `Pardiso`, `Spsolve`, and `AutoSparseLinearSolver` all satisfy it structurally.
     """
 
-    def select_leaf(true_leaf: object, false_leaf: object) -> object:
-        match true_leaf, false_leaf:
-            case ((jax.Array() | np.ndarray()), (jax.Array() | np.ndarray())):
-                return jnp.where(predicate, true_leaf, false_leaf)
-            case _:
-                return true_leaf
-
-    return jtu.tree_map(select_leaf, on_true, on_false)
+    def init_symbolic(
+        self, sparsity: SparsityPatternLike, options: dict[str, Any] = {}
+    ) -> _StateT:
+        """Analyze a sparsity pattern into a state, reused by a later `update`."""
+        ...

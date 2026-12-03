@@ -50,18 +50,12 @@ from lineax._solver.misc import preconditioner_and_y0
 
 from splineax._profile import compute_scope, record_operation
 from splineax.operators._coercion import prepare_solver_state_operator
+from splineax.operators._sparsity_pattern_tags import operator_pattern_tag
 from splineax.operators._sparsity_patterns import SparsityPatternLike
+from splineax.solvers._control_flow import conditional_update, select_pytree
 from splineax.solvers._diagnostics import SolverDiagnostics
-from splineax.solvers._sparse import (
-    SparseLinearSolver,
-    operator_pattern_tag,
-    sparsity_reuse_block,
-)
-from splineax.solvers._stateful import (
-    TrackingSolverState,
-    conditional_update,
-    select_pytree,
-)
+from splineax.solvers._protocols import SparseLinearSolver, TrackingSolverState
+from splineax.solvers.direct._symbolic_analysis import check_symbolic_analysis_reuse
 
 _StateT = TypeVar("_StateT")
 
@@ -673,7 +667,7 @@ class HybridDirectIterative(AbstractLinearSolver[HybridState[Any]]):
         elif (
             self._reuse_options is None
             or previous is None
-            or sparsity_reuse_block(
+            or check_symbolic_analysis_reuse(
                 operator_pattern_tag(previous), operator_pattern_tag(operator)
             )
             is not None

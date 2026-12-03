@@ -24,18 +24,18 @@ from splineax._devices import ensure_device_platform
 from splineax._profile import compute_scope, record_operation
 from splineax.operators._coercion import convert_to_sparse_operator
 from splineax.operators._sparse_formats import extract_coo_arrays
+from splineax.operators._sparsity_pattern_tags import operator_pattern_tag
 from splineax.operators._sparsity_patterns import (
     SparsityPatternLike,
     read_sparsity_pattern,
+    sparsity_pattern_tag,
 )
 from splineax.solvers._diagnostics import SolverDiagnostics
-from splineax.solvers._sparse import (
-    operator_pattern_tag,
-    profile_inputs,
-    sparsity_pattern_tag,
-    sparsity_reuse_block,
-    update_for_transposed_pattern,
-    update_then_compute,
+from splineax.solvers._prepared_solve import update_then_compute
+from splineax.solvers.direct._operation_records import collect_profile_inputs
+from splineax.solvers.direct._symbolic_analysis import (
+    check_symbolic_analysis_reuse,
+    update_state_for_transposed_operator,
 )
 
 # `Ai` (row indices), `Aj` (column indices), `Ax` (values): the matrix in COO form.
@@ -261,7 +261,7 @@ class KLU(AbstractLinearSolver[_KLUState]):
             lambda coordinates: record_operation(
                 coordinates,
                 "init",
-                inputs=lambda: profile_inputs(
+                inputs=lambda: collect_profile_inputs(
                     operator,
                     operator_pattern_tag(operator),
                     (operator.out_size(), operator.in_size()),
@@ -331,7 +331,7 @@ class KLU(AbstractLinearSolver[_KLUState]):
         row, col = record_operation(
             (row, col),
             "init_symbolic",
-            inputs=lambda: profile_inputs(
+            inputs=lambda: collect_profile_inputs(
                 sparsity, sparsity_pattern_tag(sparsity), shape
             ),
         )
@@ -375,15 +375,15 @@ class KLU(AbstractLinearSolver[_KLUState]):
             return record_operation(
                 state,
                 "update",
-                inputs=lambda: profile_inputs(
+                inputs=lambda: collect_profile_inputs(
                     operator, operator_pattern_tag(operator), state.shape
                 ),
                 outputs={"outcome": "noop", "reason": "Same operator"},
             )
         tag = operator_pattern_tag(operator)
-        reuse_block = sparsity_reuse_block(state.sparsity_tag, tag)
+        reuse_block = check_symbolic_analysis_reuse(state.sparsity_tag, tag)
         if reuse_block is not None:
-            transposed_state = update_for_transposed_pattern(
+            transposed_state = update_state_for_transposed_operator(
                 self, state, operator, tag, options, "KLU"
             )
             if transposed_state is not None:
@@ -393,7 +393,7 @@ class KLU(AbstractLinearSolver[_KLUState]):
             state = record_operation(
                 state,
                 "update",
-                inputs=lambda: profile_inputs(operator, tag, state.shape),
+                inputs=lambda: collect_profile_inputs(operator, tag, state.shape),
                 outputs={"outcome": "reused", "reason": "Identical sparsity tag"},
             )
             return self._refactor(state, operator, tag, options)
@@ -405,7 +405,7 @@ class KLU(AbstractLinearSolver[_KLUState]):
             lambda coordinates: record_operation(
                 coordinates,
                 "update",
-                inputs=lambda: profile_inputs(operator, tag, state.shape),
+                inputs=lambda: collect_profile_inputs(operator, tag, state.shape),
                 outputs={"outcome": "rebuilt", "reason": reuse_block},
             ),
         )

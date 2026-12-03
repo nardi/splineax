@@ -40,16 +40,16 @@ from splineax.operators._sparse_formats import (
     extract_csr_arrays,
     transpose_bcsr,
 )
-from splineax.operators._sparsity_patterns import SparsityPatternLike
+from splineax.operators._sparsity_pattern_tags import operator_pattern_tag
+from splineax.operators._sparsity_patterns import (
+    SparsityPatternLike,
+    sparsity_pattern_tag,
+)
 from splineax.solvers._diagnostics import SolverDiagnostics
 from splineax.solvers._klu import _REFACTOR_RCOND_FLOOR, COMPLEX_DTYPES
-from splineax.solvers._sparse import (
-    operator_pattern_tag,
-    profile_inputs,
-    sparsity_pattern_tag,
-    sparsity_reuse_block,
-    update_then_compute,
-)
+from splineax.solvers._prepared_solve import update_then_compute
+from splineax.solvers.direct._operation_records import collect_profile_inputs
+from splineax.solvers.direct._symbolic_analysis import check_symbolic_analysis_reuse
 
 if TYPE_CHECKING:
     # Only for type annotations: the real import stays lazy, see `_spineax_cudss`.
@@ -576,7 +576,7 @@ class CuDSS(AbstractLinearSolver[_CuDSSState]):
             lambda csr: _record_operation(
                 csr,
                 "init",
-                inputs=lambda: profile_inputs(
+                inputs=lambda: collect_profile_inputs(
                     operator,
                     operator_pattern_tag(operator),
                     (operator.out_size(), operator.in_size()),
@@ -640,7 +640,7 @@ class CuDSS(AbstractLinearSolver[_CuDSSState]):
         csr = _record_operation(
             csr,
             "init_symbolic",
-            inputs=lambda: profile_inputs(
+            inputs=lambda: collect_profile_inputs(
                 sparsity, sparsity_pattern_tag(sparsity), shape
             ),
         )
@@ -678,19 +678,19 @@ class CuDSS(AbstractLinearSolver[_CuDSSState]):
             return _record_operation(
                 state,
                 "update",
-                inputs=lambda: profile_inputs(
+                inputs=lambda: collect_profile_inputs(
                     operator, operator_pattern_tag(operator), state.shape
                 ),
                 outputs={"outcome": "noop", "reason": "Same operator"},
             )
         tag = operator_pattern_tag(operator)
-        reuse_block = sparsity_reuse_block(state.sparsity_tag, tag)
+        reuse_block = check_symbolic_analysis_reuse(state.sparsity_tag, tag)
         if reuse_block is None:
             # Same pattern, new values. Reuse the analysis the stored token carries.
             state = _record_operation(
                 state,
                 "update",
-                inputs=lambda: profile_inputs(operator, tag, state.shape),
+                inputs=lambda: collect_profile_inputs(operator, tag, state.shape),
                 outputs={"outcome": "reused", "reason": "Identical sparsity tag"},
             )
             return self._refactor(state, operator, tag)
@@ -703,7 +703,7 @@ class CuDSS(AbstractLinearSolver[_CuDSSState]):
             lambda csr: _record_operation(
                 csr,
                 "update",
-                inputs=lambda: profile_inputs(operator, tag, state.shape),
+                inputs=lambda: collect_profile_inputs(operator, tag, state.shape),
                 outputs={"outcome": "rebuilt", "reason": reuse_block},
             ),
         )

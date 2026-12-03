@@ -24,7 +24,7 @@ from jax.experimental.sparse import BCOO
 
 import splineax as splx
 from splineax import BCOOLinearOperator
-from splineax.solvers._stateful import conditional_update
+from splineax.solvers._control_flow import conditional_update
 
 from .conftest import RIGHT_HAND_SIDE, SQUARE_MATRIX, OperatorFactory
 
