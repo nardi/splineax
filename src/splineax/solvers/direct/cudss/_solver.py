@@ -39,7 +39,13 @@ from splineax.operators._sparsity_patterns import (
 from splineax.solvers._diagnostics import SolverDiagnostics
 from splineax.solvers._prepared_solve import update_then_compute
 from splineax.solvers.direct._klu import _REFACTOR_RCOND_FLOOR
-from splineax.solvers.direct._operation_records import collect_profile_inputs
+from splineax.solvers.direct._operation_records import (
+    collect_profile_inputs,
+    record_init,
+    record_rebuilt_update,
+    record_reused_update,
+    record_unchanged_update,
+)
 from splineax.solvers.direct._symbolic_analysis import check_symbolic_analysis_reuse
 from splineax.solvers.direct._validation import (
     check_square_operator,
@@ -256,15 +262,7 @@ class CuDSS(AbstractLinearSolver[CuDSSState]):
         return self._analyze_and_factor(
             operator,
             options,
-            lambda csr: record_operation_keeping_structure(
-                csr,
-                "init",
-                inputs=lambda: collect_profile_inputs(
-                    operator,
-                    operator_pattern_tag(operator),
-                    (operator.out_size(), operator.in_size()),
-                ),
-            ),
+            lambda csr: record_init(csr, operator, record_operation_keeping_structure),
         )
 
     def _analyze_and_factor(
@@ -357,23 +355,15 @@ class CuDSS(AbstractLinearSolver[CuDSSState]):
         """
         if operator is state.operator:
             # Nothing changed, so this is a no-op.
-            return record_operation_keeping_structure(
-                state,
-                "update",
-                inputs=lambda: collect_profile_inputs(
-                    operator, operator_pattern_tag(operator), state.shape
-                ),
-                outputs={"outcome": "noop", "reason": "Same operator"},
+            return record_unchanged_update(
+                state, operator, state.shape, record_operation_keeping_structure
             )
         tag = operator_pattern_tag(operator)
         reuse_block = check_symbolic_analysis_reuse(state.sparsity_tag, tag)
         if reuse_block is None:
             # Same pattern, new values. Reuse the analysis the stored token carries.
-            state = record_operation_keeping_structure(
-                state,
-                "update",
-                inputs=lambda: collect_profile_inputs(operator, tag, state.shape),
-                outputs={"outcome": "reused", "reason": "Identical sparsity tag"},
+            state = record_reused_update(
+                state, operator, tag, state.shape, record_operation_keeping_structure
             )
             return self._refactor(state, operator, tag)
         # Cannot reuse the analysis, so analyze from scratch. Recorded as a rebuild, with
@@ -382,11 +372,13 @@ class CuDSS(AbstractLinearSolver[CuDSSState]):
         return self._analyze_and_factor(
             operator,
             options,
-            lambda csr: record_operation_keeping_structure(
+            lambda csr: record_rebuilt_update(
                 csr,
-                "update",
-                inputs=lambda: collect_profile_inputs(operator, tag, state.shape),
-                outputs={"outcome": "rebuilt", "reason": reuse_block},
+                operator,
+                tag,
+                state.shape,
+                reuse_block,
+                record_operation_keeping_structure,
             ),
         )
 

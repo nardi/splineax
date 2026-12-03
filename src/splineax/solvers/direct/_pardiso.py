@@ -41,7 +41,13 @@ from splineax.operators._sparsity_patterns import (
 )
 from splineax.solvers._diagnostics import SolverDiagnostics
 from splineax.solvers._prepared_solve import update_then_compute
-from splineax.solvers.direct._operation_records import collect_profile_inputs
+from splineax.solvers.direct._operation_records import (
+    collect_profile_inputs,
+    record_init,
+    record_rebuilt_update,
+    record_reused_update,
+    record_unchanged_update,
+)
 from splineax.solvers.direct._symbolic_analysis import (
     check_symbolic_analysis_reuse,
     update_state_for_transposed_operator,
@@ -377,15 +383,7 @@ class Pardiso(AbstractLinearSolver[PardisoState]):
         return self._analyze_and_factor(
             operator,
             operator_pattern_tag(operator),
-            lambda csr: record_operation(
-                csr,
-                "init",
-                inputs=lambda: collect_profile_inputs(
-                    operator,
-                    operator_pattern_tag(operator),
-                    (operator.out_size(), operator.in_size()),
-                ),
-            ),
+            lambda csr: record_init(csr, operator),
         )
 
     def init_symbolic(
@@ -446,14 +444,7 @@ class Pardiso(AbstractLinearSolver[PardisoState]):
         """
         if operator is state.operator:
             # Nothing changed, so this is a no-op.
-            return record_operation(
-                state,
-                "update",
-                inputs=lambda: collect_profile_inputs(
-                    operator, operator_pattern_tag(operator), state.shape
-                ),
-                outputs={"outcome": "noop", "reason": "Same operator"},
-            )
+            return record_unchanged_update(state, operator, state.shape)
         tag = operator_pattern_tag(operator)
         if state.token is None:
             # A symbolic-only state from `init_symbolic` deferred the analysis, so the first
@@ -469,23 +460,15 @@ class Pardiso(AbstractLinearSolver[PardisoState]):
                 return transposed_state
         if reuse_block is None:
             # Same pattern, new values. Refactor against the stored analysis.
-            state = record_operation(
-                state,
-                "update",
-                inputs=lambda: collect_profile_inputs(operator, tag, state.shape),
-                outputs={"outcome": "reused", "reason": "Identical sparsity tag"},
-            )
+            state = record_reused_update(state, operator, tag, state.shape)
             return self._refactor(state, operator, tag)
         # Cannot reuse the analysis, so analyze from scratch. Recorded as a rebuild, with the
         # reason, so the analyze below is attributed to it rather than read as a first init.
         return self._analyze_and_factor(
             operator,
             tag,
-            lambda csr: record_operation(
-                csr,
-                "update",
-                inputs=lambda: collect_profile_inputs(operator, tag, state.shape),
-                outputs={"outcome": "rebuilt", "reason": reuse_block},
+            lambda csr: record_rebuilt_update(
+                csr, operator, tag, state.shape, reuse_block
             ),
         )
 
