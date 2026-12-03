@@ -115,6 +115,9 @@ solver = splx.CuDSS()
 reusing = splx.CuDSS(reordering=splx.solvers.CuDSSReordering.COLAMD)
 ```
 
+The native format that `CuDSS` uses is CSR with sorted column indices (see [BCOO or
+BCSR?](operators.md#bcoo-or-bcsr)).
+
 `CuDSS` selects its matrix type from the Lineax tags. It uses LDL^T for a symmetric
 operator, Cholesky for a symmetric positive semidefinite operator, and general (LU)
 otherwise. Pass a `CuDSSMatrixType` as `matrix_type` to choose the factorization
