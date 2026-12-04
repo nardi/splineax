@@ -1397,7 +1397,7 @@ requires-dist = [
     { name = "asdex", specifier = ">=0.5.1" },
     { name = "entangle-jax", specifier = ">=0.1.1" },
     { name = "equinox", specifier = ">=0.11" },
-    { name = "jax", specifier = ">=0.4" },
+    { name = "jax", specifier = ">=0.10,<0.11" },
     { name = "jaxtyping", specifier = ">=0.2" },
     { name = "lineax", specifier = ">=0.1.1" },
     { name = "pardiso-mkl-jax", marker = "extra == 'pardiso'", specifier = ">=0.3.0" },
