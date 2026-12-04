@@ -10,7 +10,7 @@ from typing import Generic
 import equinox as eqx
 import jax
 import jax.tree_util as jtu
-from jaxtyping import Array, PyTree
+from jaxtyping import Array, Inexact, PyTree
 from lineax import (
     AbstractLinearOperator,
     has_unit_diagonal,
@@ -57,7 +57,7 @@ class FactorizationInverse(AbstractLinearOperator, Generic[DirectStateT]):
             self.structure,
         )
 
-    def as_matrix(self) -> Array:
+    def as_matrix(self) -> Inexact[Array, "size size"]:
         raise NotImplementedError(
             "The inverse of a factorization is only available as a matrix-vector product."
         )

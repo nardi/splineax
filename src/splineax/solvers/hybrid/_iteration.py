@@ -7,7 +7,7 @@ contains only the decisions between the two.
 
 import jax
 import jax.numpy as jnp
-from jaxtyping import Array, Bool, Float, Int, PyTree
+from jaxtyping import Array, Bool, Float, Integer, PyTree
 from lineax import (
     AbstractLinearOperator,
 )
@@ -30,7 +30,7 @@ def iterate_with_factorization(
     threshold: Float[Array, ""],
     max_restarts: int,
     positive_semidefinite: bool,
-) -> tuple[PyTree[Array], Int[Array, ""]]:
+) -> tuple[PyTree[Array], Integer[Array, ""]]:
     """Solve with the iterative solver, preconditioned by the factorization.
 
     The start is one direct solve. Each pass of the iterative solver then starts from
@@ -54,14 +54,14 @@ def iterate_with_factorization(
         return ~(compute_residual_norm(operator, solution, vector) <= threshold)
 
     def needs_pass(
-        carry: tuple[PyTree[Array], Int[Array, ""], Int[Array, ""]],
+        carry: tuple[PyTree[Array], Integer[Array, ""], Integer[Array, ""]],
     ) -> Bool[Array, ""]:
         solution, _, passes = carry
         return (passes < 1 + max_restarts) & above_target(solution)
 
     def run_pass(
-        carry: tuple[PyTree[Array], Int[Array, ""], Int[Array, ""]],
-    ) -> tuple[PyTree[Array], Int[Array, ""], Int[Array, ""]]:
+        carry: tuple[PyTree[Array], Integer[Array, ""], Integer[Array, ""]],
+    ) -> tuple[PyTree[Array], Integer[Array, ""], Integer[Array, ""]]:
         solution, steps, passes = carry
         iterative_state = solver.init(operator, {"preconditioner": inverse})
         new_solution, _, stats = solver.compute(

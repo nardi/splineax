@@ -18,7 +18,7 @@ import jax.tree_util as jtu
 import numpy as np
 from entangle_jax import entangle
 from jax.experimental import io_callback
-from jaxtyping import Array, ArrayLike, PyTree
+from jaxtyping import Array, ArrayLike, Bool, PyTree
 
 from splineax.profiling._context import find_active_profile, find_callback_profile
 from splineax.profiling._record import ProfileFields, ProfileRecord, ProfileValue
@@ -229,7 +229,7 @@ def record_operation(
     inputs: ProfileFields | Callable[[], ProfileFields] | None = None,
     outputs: ProfileFields | Callable[[ProfileFields], ProfileFields] | None = None,
     dynamic: Mapping[str, ArrayLike] | None = None,
-    condition: Array | None = None,
+    condition: Bool[Array, ""] | None = None,
     after: PyTree = (),
 ) -> _CarrierT:
     """Record one operation, and return `carrier` ordered after the record.

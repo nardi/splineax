@@ -7,7 +7,7 @@ with a factorization as the preconditioner, and it is also public as a Lineax so
 import equinox as eqx
 import jax
 import jax.numpy as jnp
-from jaxtyping import Array, Bool, Int, PyTree
+from jaxtyping import Array, Bool, Integer, PyTree
 from lineax import AbstractLinearOperator, conj
 from lineax._solution import RESULTS
 from lineax._solve import AbstractLinearSolver
@@ -85,14 +85,14 @@ class Richardson(AbstractLinearSolver[_RichardsonState]):
         )
 
         def keep_going(
-            carry: tuple[PyTree[Array], PyTree[Array], Int[Array, ""]],
+            carry: tuple[PyTree[Array], PyTree[Array], Integer[Array, ""]],
         ) -> Bool[Array, ""]:
             _, residual, step = carry
             return (step < self.max_steps) & (compute_tree_norm(residual) > threshold)
 
         def refine(
-            carry: tuple[PyTree[Array], PyTree[Array], Int[Array, ""]],
-        ) -> tuple[PyTree[Array], PyTree[Array], Int[Array, ""]]:
+            carry: tuple[PyTree[Array], PyTree[Array], Integer[Array, ""]],
+        ) -> tuple[PyTree[Array], PyTree[Array], Integer[Array, ""]]:
             solution, residual, step = carry
             solution = add_trees(solution, preconditioner.mv(residual))
             residual = subtract_trees(vector, operator.mv(solution))

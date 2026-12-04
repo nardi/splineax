@@ -10,7 +10,7 @@ import dataclasses
 
 import equinox as eqx
 import jax.numpy as jnp
-from jaxtyping import Array, Bool, Int
+from jaxtyping import Array, Bool, Integer
 from lineax import AbstractLinearOperator
 
 from splineax.operators._sparsity_pattern_tags import find_sparsity_pattern_tag
@@ -90,7 +90,7 @@ def update_reuse_counters(
     inner_state: DirectStateT,
     refactorized: Bool[Array, ""],
     accepted_stale: Bool[Array, ""],
-    steps_stale: Int[Array, ""],
+    steps_stale: Integer[Array, ""],
     reuse_options: FactorizationReuseOptions,
     max_steps_stale: int,
 ) -> HybridState[DirectStateT]:

@@ -10,7 +10,7 @@ from typing import Generic, Self, TypeVar
 
 import equinox as eqx
 import jax.numpy as jnp
-from jaxtyping import Array, Bool, Int, PyTree
+from jaxtyping import Array, Bool, Integer, PyTree
 from lineax import (
     AbstractLinearOperator,
 )
@@ -37,7 +37,7 @@ class HybridState(eqx.Module, Generic[DirectStateT]):
     """The operator that this state represents. `None` for a symbolic-only state."""
     stale: Bool[Array, ""]
     """Whether the factorization was made for an earlier operator."""
-    reuses: Int[Array, ""]
+    reuses: Integer[Array, ""]
     """How many solves in a row have used the current factorization while it was stale."""
     refactor_next: Bool[Array, ""]
     """Whether the next solve makes a new factorization before solving."""
