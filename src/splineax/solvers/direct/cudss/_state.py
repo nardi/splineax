@@ -12,7 +12,7 @@ from lineax import AbstractLinearOperator
 from lineax._solver.misc import PackedStructures
 
 from splineax._dtypes import is_complex_dtype
-from splineax._profile import EventRecord, record_event
+from splineax.profiling._recording import EventRecord, record_event
 from splineax.solvers._diagnostics import SolverDiagnostics
 from splineax.solvers.direct._factorization_tokens import create_solution_witness
 from splineax.solvers.direct._symbolic_analysis import SymbolicAnalysisOnly

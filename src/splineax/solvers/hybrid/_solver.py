@@ -33,9 +33,9 @@ from lineax._misc import inexact_asarray
 from lineax._solution import RESULTS
 from lineax._solve import AbstractLinearSolver
 
-from splineax._profile import compute_scope, record_operation
 from splineax.operators._coercion import prepare_solver_state_operator
 from splineax.operators._sparsity_patterns import SparsityPatternLike
+from splineax.profiling._recording import compute_scope, record_operation
 from splineax.solvers._control_flow import (
     conditional_update,
     select_pytree,

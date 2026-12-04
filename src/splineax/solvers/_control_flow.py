@@ -19,7 +19,7 @@ import numpy as np
 from jaxtyping import Array, Bool, Integer, PyTree
 from lineax import AbstractLinearOperator
 
-from splineax._profile import record_operation
+from splineax.profiling._recording import record_operation
 
 _StateT = TypeVar("_StateT")
 _TreeT = TypeVar("_TreeT")
