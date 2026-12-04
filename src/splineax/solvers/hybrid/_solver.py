@@ -45,7 +45,7 @@ from splineax.solvers._protocols import SparseLinearSolver
 from splineax.solvers.direct._validation import check_numeric_factorization
 from splineax.solvers.hybrid._factorization_reuse import (
     FactorizationReuseDisabled,
-    ReuseOptions,
+    FactorizationReuseOptions,
     is_factorization_reusable,
     select_reuse_options,
     should_try_stale_factorization,
@@ -77,7 +77,7 @@ class HybridDirectIterative(AbstractLinearSolver[HybridState[Any]]):
     the new operator, and the iterative solve runs with the high step cap (`max_steps`).
 
     The factorization is only reused when the operators share a sparsity pattern tag (see
-    `operator_pattern_tag`), and only through `update_and_compute`, which `linear_solve`
+    `find_sparsity_pattern_tag`), and only through `update_and_compute`, which `linear_solve`
     uses. Plain `update` always makes a new factorization. Reuse covers solves that are
     not differentiated. A derivative solve updates the factorization first.
 
@@ -92,7 +92,7 @@ class HybridDirectIterative(AbstractLinearSolver[HybridState[Any]]):
     """The direct solver. Its state type depends on the solver, so it is not narrowed."""
     iterative: SupportedIterativeOptions = GMRESOptions()
     """The iterative solver, with the options that are specific to it."""
-    reuse_direct: bool | ReuseOptions = True
+    reuse_direct: bool | FactorizationReuseOptions = True
     """Whether to try the factorization of the previous operator first. `False` makes a
     new factorization for each new operator."""
     tol: float = eqx.field(default=1e-10, static=True)
@@ -109,7 +109,7 @@ class HybridDirectIterative(AbstractLinearSolver[HybridState[Any]]):
         return self.iterative.build(self.tol, self.iterative.max_steps)
 
     @cached_property
-    def _reuse_options(self) -> FactorizationReuseDisabled | ReuseOptions:
+    def _reuse_options(self) -> FactorizationReuseDisabled | FactorizationReuseOptions:
         """The options for reuse, read from `reuse_direct`."""
         return select_reuse_options(self.reuse_direct)
 
@@ -380,8 +380,8 @@ HybridDirectIterative.__init__.__doc__ = """**Arguments:**
 - `iterative`: the iterative solver and its options (see `IterativeOptions`). Defaults to
     `GMRESOptions()`.
 - `reuse_direct`: whether to try the factorization of the previous operator before making
-    a new one. `True` uses the default `ReuseOptions`, `False` always makes a new
-    factorization, and a `ReuseOptions` sets the limits. Defaults to `True`.
+    a new one. `True` uses the default `FactorizationReuseOptions`, `False` always makes a new
+    factorization, and a `FactorizationReuseOptions` sets the limits. Defaults to `True`.
 - `tol`: the target relative residual, `||b - A x|| <= tol * ||b||`. The threshold is
     floored at machine precision, so a tolerance tighter than the working precision can
     reach still succeeds. Defaults to `1e-10`.

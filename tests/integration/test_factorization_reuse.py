@@ -6,7 +6,7 @@ factorization for the second matrix's values. These tests check that reuse throu
 solve profile (eagerly and inside `jax.jit`), then check the derivatives of the function
 (first order forward and reverse, all four second-order compositions, all jitted): that
 they are correct and how much factorization they reuse. Finally they check that the
-`stateful_solve_transform` applied to the plain two-solve function reuses as much as the
+`thread_solver_state` applied to the plain two-solve function reuses as much as the
 hand-threaded version, and that transforming before or after taking a derivative gives
 the same derivative values.
 """
@@ -68,7 +68,7 @@ def _b2() -> jax.Array:
 
 
 def _tag() -> object:
-    return splx.sparsity_pattern_tag(_sparsity())
+    return splx.create_sparsity_pattern_tag(_sparsity())
 
 
 def _two_matrix_fn(
@@ -427,7 +427,7 @@ def test_transform_reuses_as_much_as_the_explicit_threading() -> None:
     """
     tag = _tag()
     plain = _two_matrix_fn(tag, splx.KLU())
-    transformed = splx.stateful_solve_transform(plain)
+    transformed = splx.thread_solver_state(plain)
     explicit = _explicit_two_matrix_fn(tag, splx.KLU())
     values1, values2 = _values(), _values2()
     b1, b2 = _b1(), _b2()
@@ -452,7 +452,7 @@ def test_batched_transform_keeps_the_reuse_branch() -> None:
     batched would turn the `cond` into a select that factors afresh at every index,
     which removes the `cond` from the jaxpr.
     """
-    transformed = splx.stateful_solve_transform(_two_matrix_fn(_tag(), splx.KLU()))
+    transformed = splx.thread_solver_state(_two_matrix_fn(_tag(), splx.KLU()))
     values1, values2, b1, b2 = _args()
     scales = jnp.array([1.0, 1.1, 0.9])
     batched_values2 = scales[:, None] * values2
@@ -501,14 +501,10 @@ def test_transform_before_or_after_the_derivative_agrees() -> None:
 
     # Transform first, then differentiate: the derivative flows through the threaded
     # solves and reuses their factorization.
-    derivative_of_transform = jax.jit(
-        jax.grad(loss(splx.stateful_solve_transform(plain)))
-    )
+    derivative_of_transform = jax.jit(jax.grad(loss(splx.thread_solver_state(plain))))
     # Differentiate first, then transform: the transform threads the derivative's own
     # solves.
-    transform_of_derivative = splx.stateful_solve_transform(
-        jax.jit(jax.grad(loss(plain)))
-    )
+    transform_of_derivative = splx.thread_solver_state(jax.jit(jax.grad(loss(plain))))
     got = derivative_of_transform(values1, values2)
     want = transform_of_derivative(values1, values2)
     _assert_derivatives_match(got, want, "transform-before vs transform-after")
@@ -536,7 +532,7 @@ def test_transformed_function_matches_plain_values() -> None:
     """The transformed function returns the plain function's solutions."""
     tag = _tag()
     plain = _two_matrix_fn(tag, splx.KLU())
-    transformed = splx.stateful_solve_transform(plain)
+    transformed = splx.thread_solver_state(plain)
     args = (_values(), _values2(), _b1(), _b2())
     got = transformed(*args)
     want = plain(*args)

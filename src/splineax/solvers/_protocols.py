@@ -1,7 +1,7 @@
 """Protocols of the stateful linear solve API.
 
 A solver that keeps a reusable state satisfies these protocols structurally, so it needs
-no base class. `StatefulSolver` and `TrackingSolverState` do not depend on sparse
+no base class. `StatefulSolver` and `SolutionTrackingSolverState` do not depend on sparse
 matrices, so they can describe any solver that keeps a state. `SparseLinearSolver` adds
 `init_symbolic` for the sparse solvers of this package.
 """
@@ -19,7 +19,7 @@ _StateT = TypeVar("_StateT")
 
 
 @runtime_checkable
-class TrackingSolverState(Protocol):
+class SolutionTrackingSolverState(Protocol):
     """A solver state that records solves depending on it and frees its own memory.
 
     A state may own memory that must outlive every solve made with it. `track` marks a

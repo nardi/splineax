@@ -30,7 +30,7 @@ from splineax.operators._sparse_formats import (
 )
 from splineax.operators._sparsity_pattern_tags import (
     ContentSparsityPatternTag,
-    operator_pattern_tag,
+    find_sparsity_pattern_tag,
 )
 from splineax.operators._sparsity_patterns import (
     AlignedTranspose,
@@ -38,9 +38,9 @@ from splineax.operators._sparsity_patterns import (
     ReorderedTranspose,
     SparsityPatternLike,
     compare_transposed_patterns,
+    create_sparsity_pattern_tag,
     read_sparsity_pattern,
     select_upper_triangle,
-    sparsity_pattern_tag,
 )
 from splineax.profiling._recording import (
     EventRecord,
@@ -342,7 +342,7 @@ class Pardiso(AbstractLinearSolver[PardisoState]):
     be on before this solver runs.
 
     The matrix type follows the operator's lineax tags. An operator tagged
-    `lineax.symmetric_tag` that carries a `sparsity_pattern_tag` is factored as real
+    `lineax.symmetric_tag` that carries a tag from `create_sparsity_pattern_tag` is factored as real
     symmetric indefinite, from its upper triangle, and the state reports the inertia of the
     matrix in `state.diagnostics` and in `stats["diagnostics"]`. Any other operator is
     factored as a general matrix and reports nothing.
@@ -414,7 +414,7 @@ class Pardiso(AbstractLinearSolver[PardisoState]):
         check_square_operator(operator, "Pardiso")
         return self._analyze_and_factor(
             operator,
-            operator_pattern_tag(operator),
+            find_sparsity_pattern_tag(operator),
             lambda csr: record_init(csr, operator),
         )
 
@@ -437,7 +437,7 @@ class Pardiso(AbstractLinearSolver[PardisoState]):
             EventRecord(
                 "init_symbolic",
                 inputs=lambda: collect_profile_inputs(
-                    sparsity, sparsity_pattern_tag(sparsity), shape
+                    sparsity, create_sparsity_pattern_tag(sparsity), shape
                 ),
                 outputs={"note": "deferred"},
             )
@@ -446,7 +446,7 @@ class Pardiso(AbstractLinearSolver[PardisoState]):
             SymbolicAnalysisOnly(),
             shape,
             False,
-            sparsity_pattern_tag(sparsity),
+            create_sparsity_pattern_tag(sparsity),
         )
 
     def update_and_compute(
@@ -474,7 +474,7 @@ class Pardiso(AbstractLinearSolver[PardisoState]):
         if is_factorized_operator(state.factorization, operator):
             # Nothing changed, so this is a no-op.
             return record_unchanged_update(state, operator, state.shape)
-        tag = operator_pattern_tag(operator)
+        tag = find_sparsity_pattern_tag(operator)
         match state.factorization:
             case SymbolicAnalysisOnly():
                 # A symbolic-only state from `init_symbolic` deferred the analysis, so the

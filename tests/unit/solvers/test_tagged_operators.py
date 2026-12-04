@@ -12,7 +12,7 @@ import numpy as np
 import pytest
 
 import splineax as splx
-from splineax import KLU, sparsity_coloring_tag
+from splineax import KLU, create_sparsity_coloring_tag
 
 
 def square_function(point: jax.Array, args: object) -> jax.Array:
@@ -50,7 +50,7 @@ def jvp_operator(point: jax.Array, tag: object) -> lx.FunctionLinearOperator:
 
 
 def test_jacobian_operator_solve_matches_numpy(solver) -> None:
-    tag = sparsity_coloring_tag(square_function, SQUARE_POINT)
+    tag = create_sparsity_coloring_tag(square_function, SQUARE_POINT)
     point = SQUARE_POINT.astype(jnp.float64)
     operator = lx.JacobianLinearOperator(square_function, point, tags=tag)
     solution, _ = splx.linear_solve(
@@ -60,7 +60,7 @@ def test_jacobian_operator_solve_matches_numpy(solver) -> None:
 
 
 def test_function_operator_solve_matches_numpy(solver) -> None:
-    tag = sparsity_coloring_tag(square_function, SQUARE_POINT)
+    tag = create_sparsity_coloring_tag(square_function, SQUARE_POINT)
     point = SQUARE_POINT.astype(jnp.float64)
     solution, _ = splx.linear_solve(
         jvp_operator(point, tag), RIGHT_HAND_SIDE.astype(jnp.float64), solver
@@ -70,7 +70,7 @@ def test_function_operator_solve_matches_numpy(solver) -> None:
 
 def test_transposed_operator_solve_matches_numpy(solver) -> None:
     """The transpose carries the transposed tag, so it solves with `A^T`."""
-    tag = sparsity_coloring_tag(square_function, SQUARE_POINT)
+    tag = create_sparsity_coloring_tag(square_function, SQUARE_POINT)
     point = SQUARE_POINT.astype(jnp.float64)
     operator = lx.JacobianLinearOperator(square_function, point, tags=tag)
     solution, _ = splx.linear_solve(
@@ -85,7 +85,7 @@ def test_transposed_operator_solve_matches_numpy(solver) -> None:
 def test_init_symbolic_then_update_across_points(solver, source: str) -> None:
     """`init_symbolic` reads the pattern from a tag or a tagged operator, and `update`
     folds in operators at new points."""
-    tag = sparsity_coloring_tag(square_function, SQUARE_POINT)
+    tag = create_sparsity_coloring_tag(square_function, SQUARE_POINT)
     first_point = SQUARE_POINT.astype(jnp.float64)
     first = lx.JacobianLinearOperator(square_function, first_point, tags=tag)
     state = solver.init_symbolic(tag if source == "tag" else first)
@@ -106,7 +106,7 @@ def test_klu_reuses_the_analysis_across_points(
     """Operators that share a tag reuse one symbolic analysis."""
     import klujax
 
-    tag = sparsity_coloring_tag(square_function, SQUARE_POINT)
+    tag = create_sparsity_coloring_tag(square_function, SQUARE_POINT)
     analyze_calls: list[bool] = []
     original_analyze = klujax.analyze
 
@@ -135,7 +135,7 @@ def test_untagged_lineax_operator_is_rejected(solver) -> None:
 def test_gradient_through_a_tagged_jacobian_solve(solver) -> None:
     """The custom JVP of `splineax.linear_solve` carries the function inside a stored
     `lineax.JacobianLinearOperator` through `jax.grad` and `jax.jit`."""
-    tag = sparsity_coloring_tag(square_function, SQUARE_POINT)
+    tag = create_sparsity_coloring_tag(square_function, SQUARE_POINT)
     right_hand_side = RIGHT_HAND_SIDE.astype(jnp.float64)
 
     def loss(point: jax.Array, tagged_solver) -> jax.Array:
@@ -158,7 +158,7 @@ def test_state_holds_only_arrays(solver) -> None:
     """A state built from a tagged `lineax.JacobianLinearOperator` stores the sparse matrix
     it materialises to. The function inside the Jacobian operator is not an array, so a
     state that kept it could not be carried through a loop."""
-    tag = sparsity_coloring_tag(square_function, SQUARE_POINT)
+    tag = create_sparsity_coloring_tag(square_function, SQUARE_POINT)
     point = SQUARE_POINT.astype(jnp.float64)
     operator = lx.JacobianLinearOperator(square_function, point, tags=tag)
     state = solver.init(operator, {})
@@ -199,9 +199,9 @@ def run_loop(loop_kind: str, step, initial: jax.Array) -> jax.Array:
 def test_transform_threads_a_tagged_operator_through_a_loop(
     solver, operator_kind: str, loop_kind: str
 ) -> None:
-    """`stateful_solve_transform` carries a solver state through a loop whose solves use a
+    """`thread_solver_state` carries a solver state through a loop whose solves use a
     tagged Jacobian or function operator, and the result matches the plain loop."""
-    tag = sparsity_coloring_tag(square_function, SQUARE_POINT)
+    tag = create_sparsity_coloring_tag(square_function, SQUARE_POINT)
 
     def newton_step(point: jax.Array) -> jax.Array:
         operator = tagged_operator_at(point, operator_kind, tag)
@@ -213,7 +213,7 @@ def test_transform_threads_a_tagged_operator_through_a_loop(
 
     initial = SQUARE_POINT.astype(jnp.float64)
     expected = newton(initial)
-    threaded = splx.stateful_solve_transform(newton)
+    threaded = splx.thread_solver_state(newton)
     np.testing.assert_allclose(threaded(initial), expected, rtol=1e-10)
     np.testing.assert_allclose(jax.jit(threaded)(initial), expected, rtol=1e-10)
 
@@ -224,7 +224,7 @@ def test_transform_threads_a_tagged_operator_through_a_hybrid_loop(
 ) -> None:
     """The state of `HybridDirectIterative` keeps the operator it solves, so it stores the
     sparse equivalent of a tagged operator as well."""
-    tag = sparsity_coloring_tag(square_function, SQUARE_POINT)
+    tag = create_sparsity_coloring_tag(square_function, SQUARE_POINT)
     hybrid = splx.HybridDirectIterative(
         KLU(), splx.RichardsonOptions(max_steps_stale=8)
     )
@@ -241,7 +241,7 @@ def test_transform_threads_a_tagged_operator_through_a_hybrid_loop(
     # The threaded state reuses a factorization that is stale, and refines it iteratively.
     # The plain loop factorizes every step, so the two differ slightly at the tolerance.
     np.testing.assert_allclose(
-        jax.jit(splx.stateful_solve_transform(newton))(initial),
+        jax.jit(splx.thread_solver_state(newton))(initial),
         newton(initial),
         atol=1e-10,
     )

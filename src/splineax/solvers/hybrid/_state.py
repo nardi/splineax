@@ -17,7 +17,7 @@ from lineax import (
 
 from splineax.operators._coercion import prepare_solver_state_operator
 from splineax.solvers._diagnostics import SolverDiagnostics
-from splineax.solvers._protocols import TrackingSolverState
+from splineax.solvers._protocols import SolutionTrackingSolverState
 
 _StateT = TypeVar("_StateT")
 
@@ -51,14 +51,16 @@ class HybridState(eqx.Module, Generic[_StateT]):
         """
         inner = self.inner_state
         tracked = (
-            inner.track(solution) if isinstance(inner, TrackingSolverState) else inner
+            inner.track(solution)
+            if isinstance(inner, SolutionTrackingSolverState)
+            else inner
         )
         return dataclasses.replace(self, inner_state=tracked)
 
     def release(self) -> None:
         """Release the inner state, which owns any memory that this state holds."""
         inner = self.inner_state
-        if isinstance(inner, TrackingSolverState):
+        if isinstance(inner, SolutionTrackingSolverState):
             inner.release()
 
     @property
@@ -69,7 +71,7 @@ class HybridState(eqx.Module, Generic[_StateT]):
         they belong to an earlier operator until the next refactorization.
         """
         inner = self.inner_state
-        if isinstance(inner, TrackingSolverState):
+        if isinstance(inner, SolutionTrackingSolverState):
             return inner.diagnostics
         return SolverDiagnostics()
 

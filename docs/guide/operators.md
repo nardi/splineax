@@ -88,7 +88,7 @@ def residual(y, args):
 y0 = jnp.linspace(0.5, 1.5, 5)
 
 # Detect the sparsity pattern of `residual` and color it.
-tag = splx.sparsity_coloring_tag(residual, y0)
+tag = splx.create_sparsity_coloring_tag(residual, y0)
 operator = lx.JacobianLinearOperator(residual, y0, tags=tag)
 
 b = jnp.arange(1.0, 6.0)
@@ -111,10 +111,10 @@ The entries of the `BCOO` come out in the same order as the indices in the tag.
 There are two ways to create a tag that indicates an operator follows a certain sparsity
 pattern:
 
-- [`sparsity_pattern_tag`][splineax.sparsity_pattern_tag] holds only the pattern. The
+- [`create_sparsity_pattern_tag`][splineax.create_sparsity_pattern_tag] holds only the pattern. The
   first conversion colors it and caches the coloring on the tag, and later conversions
   reuse that coloring.
-- [`sparsity_coloring_tag`][splineax.sparsity_coloring_tag] colors the pattern right away.
+- [`create_sparsity_coloring_tag`][splineax.create_sparsity_coloring_tag] colors the pattern right away.
   It takes a known pattern (a `BCOO`, a `BCSR`, a sparse operator, an
   `asdex.SparsityPattern`, a dense boolean mask, or an `asdex.ColoredPattern`), or a
   function and a point, and then it detects the pattern first. Only the shape and dtype of
@@ -129,7 +129,7 @@ the detected tag:
 from jax.experimental.sparse import BCOO
 
 pattern = BCOO.fromdense(jnp.eye(5) + jnp.eye(5, k=-1) + jnp.eye(5, k=4))
-assert splx.sparsity_pattern_tag(pattern) == tag
+assert splx.create_sparsity_pattern_tag(pattern) == tag
 ```
 
 ### Coloring direction
@@ -142,7 +142,7 @@ that needs fewer colors when `jac` is None. A function that only defines a
 `jax.custom_vjp` has no forward derivative, so give its operator `jac="bwd"`:
 
 ```{.python continuation}
-row_tag = splx.sparsity_coloring_tag(residual, y0, jac="bwd")
+row_tag = splx.create_sparsity_coloring_tag(residual, y0, jac="bwd")
 row_operator = lx.JacobianLinearOperator(residual, y0, tags=row_tag, jac="bwd")
 ```
 
@@ -216,7 +216,7 @@ assert jnp.allclose(transposed.todense(), jacobian.todense().T)
 - Only real dtypes are supported.
 - Pytree inputs and outputs are raveled in leaf order into one vector each.
 - To use a tag to compute a sparse Jacobian, it has to be built from concrete indices. A
-  tag created under `jax.jit` from traced indices, or by `sparsity_pattern_tag()` with no
+  tag created under `jax.jit` from traced indices, or by `create_sparsity_pattern_tag()` with no
   argument, carries only an id, and a solver will reject it for a Jacobian or function
   operator.
 

@@ -22,7 +22,7 @@ plugs straight into `lineax.linear_solve`. It also interfaces with [asdex](https
   solver with an iterative solver that uses the factorization as its preconditioner. For
   example, `IterativeRefinement` applies a Richardson iteration to the direct solver
   result in order to recover a high-precision solution using a limited-precision solver.
-- **Lineax code interop**: `stateful_solve_transform` rewrites a function that calls
+- **Lineax code interop**: `thread_solver_state` rewrites a function that calls
   `lineax.linear_solve` so its solves thread a solver state and reuse a factorization.
 
 ## Installation

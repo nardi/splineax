@@ -21,7 +21,7 @@ import splineax as splx
 from splineax import BCOOLinearOperator, BCSRLinearOperator
 from splineax.operators._sparsity_pattern_tags import (
     ContentSparsityPatternTag,
-    operator_pattern_tag,
+    find_sparsity_pattern_tag,
     select_sparsity_pattern_tag,
 )
 from splineax.operators._sparsity_patterns import (
@@ -104,7 +104,7 @@ def state_built_on(operator: BCOOLinearOperator) -> StubState:
 def fold_in(
     solver: StubSolver, state: StubState, operator: lx.AbstractLinearOperator
 ) -> StubState:
-    tag = operator_pattern_tag(operator)
+    tag = find_sparsity_pattern_tag(operator)
     transpose = compare_transposed_patterns(state.sparsity_tag, tag)
     assert isinstance(transpose, (AlignedTranspose, ReorderedTranspose))
     return update_state_for_transposed_operator(
@@ -114,7 +114,7 @@ def fold_in(
 
 def tagged_operator(matrix: jax.Array) -> BCOOLinearOperator:
     pattern = BCOO.fromdense(matrix)
-    return BCOOLinearOperator(pattern, tags=splx.sparsity_pattern_tag(pattern))
+    return BCOOLinearOperator(pattern, tags=splx.create_sparsity_pattern_tag(pattern))
 
 
 def test_a_tag_and_its_transpose_have_aligned_entries() -> None:
@@ -136,7 +136,7 @@ def test_entries_in_another_order_are_matched_by_position() -> None:
     its value, whatever order the transpose is stored in."""
     state_tag = content_tag_of(tagged_operator(MATRIX))
     stored = BCSR.fromdense(MATRIX.T)
-    operator_tag = splx.sparsity_pattern_tag(stored)
+    operator_tag = splx.create_sparsity_pattern_tag(stored)
     transpose = compare_transposed_patterns(state_tag, operator_tag)
     assert isinstance(transpose, ReorderedTranspose)
     values = np.asarray(stored.data)[transpose.entry_order]
@@ -170,13 +170,13 @@ def test_values_in_another_order_reach_the_update_in_the_state_order() -> None:
     operator = tagged_operator(MATRIX)
     stored = BCSR.fromdense((2.0 * MATRIX).T)
     transposed_operator = BCSRLinearOperator(
-        stored, tags=splx.sparsity_pattern_tag(stored)
+        stored, tags=splx.create_sparsity_pattern_tag(stored)
     )
     solver = StubSolver()
     updated_state = fold_in(solver, state_built_on(operator), transposed_operator)
     (received,) = solver.updates
     np.testing.assert_allclose(received.as_matrix(), 2.0 * MATRIX)
-    assert operator_pattern_tag(received) == operator_pattern_tag(operator)
+    assert find_sparsity_pattern_tag(received) == find_sparsity_pattern_tag(operator)
     assert updated_state.transposed
 
 
