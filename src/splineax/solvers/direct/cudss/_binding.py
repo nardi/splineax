@@ -6,7 +6,8 @@ the binding, so these functions are in a module that neither of them owns.
 """
 
 import importlib.util
-from typing import TYPE_CHECKING, Any
+from types import ModuleType
+from typing import TYPE_CHECKING
 
 import jax.core
 
@@ -34,7 +35,7 @@ def is_cudss_available() -> bool:
         return False
 
 
-def import_spineax_cudss():
+def import_spineax_cudss() -> ModuleType:
     # Lazy import: deferred until a CuDSS solve actually runs, so importing splineax, or
     # even constructing a `CuDSS` instance, never touches CUDA unless the solver is
     # actually used (mirrors `_klu.py`'s `import_klujax()`).
@@ -43,7 +44,7 @@ def import_spineax_cudss():
     return cudss
 
 
-def release_unless_traced(cudss: Any, token: "FactorToken") -> bool:
+def release_unless_traced(cudss: ModuleType, token: "FactorToken") -> bool:
     """Release `token` eagerly, unless its id is still a tracer (running under jit).
 
     Returns whether the release ran. `spineax.cudss.release` calls `jax.device_get` on

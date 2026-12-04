@@ -1,12 +1,15 @@
 """Search, rebinding and cleanup of jaxprs that the transform reads or traces."""
 
 from collections.abc import Sequence
-from typing import Any
 
 from jax._src.interpreters.partial_eval import dce_jaxpr, separate_consts
 from jax.extend.core import ClosedJaxpr, Jaxpr, JaxprEqn
 
-from splineax.transform._equations import SolverFilter, is_selected_linear_solve
+from splineax.transform._equations import (
+    JaxprValue,
+    SolverFilter,
+    is_selected_linear_solve,
+)
 
 
 def find_nested_jaxprs(eqn: JaxprEqn) -> list[Jaxpr]:
@@ -41,7 +44,7 @@ def contains_selected_linear_solve(jaxpr: Jaxpr, solver_filter: SolverFilter) ->
     return False
 
 
-def bind_equation(eqn: JaxprEqn, operands: Sequence[Any]) -> list[Any]:
+def bind_equation(eqn: JaxprEqn, operands: Sequence[JaxprValue]) -> list[JaxprValue]:
     """Bind the primitive of `eqn` to `operands` with its params, as `eval_jaxpr` does."""
     bind_params = eqn.primitive.get_bind_params(eqn.params)
     result = eqn.primitive.bind(*operands, **bind_params)
@@ -62,7 +65,7 @@ def prune_dead_equations(traced: ClosedJaxpr) -> ClosedJaxpr:
     return ClosedJaxpr(pruned, traced.consts)
 
 
-def separate_constants(traced: ClosedJaxpr) -> tuple[ClosedJaxpr, list[Any]]:
+def separate_constants(traced: ClosedJaxpr) -> tuple[ClosedJaxpr, list[JaxprValue]]:
     """Move a traced jaxpr's constants to leading invars, returning it and the consts.
 
     `scan` and `while` reject a body that closes over constants, so the constants become

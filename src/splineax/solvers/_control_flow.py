@@ -8,7 +8,7 @@ not about control flow in general.
 """
 
 from collections.abc import Callable
-from typing import Any, TypeVar
+from typing import TypeVar
 
 import equinox as eqx
 import equinox.internal as eqxi
@@ -19,6 +19,7 @@ import numpy as np
 from jaxtyping import Array, Bool, Integer, PyTree
 from lineax import AbstractLinearOperator
 
+from splineax._typing import SolverOptions
 from splineax.profiling._recording import record_operation
 
 _StateT = TypeVar("_StateT")
@@ -27,12 +28,12 @@ _TreeT = TypeVar("_TreeT")
 
 def conditional_update(
     update: Callable[
-        [_StateT, AbstractLinearOperator, dict[str, Any]],
+        [_StateT, AbstractLinearOperator, SolverOptions],
         _StateT,
     ],
     state: _StateT,
     operator: AbstractLinearOperator,
-    options: dict[str, Any],
+    options: SolverOptions,
     refactor: Bool[Array, ""],
 ) -> _StateT:
     """Run `update` only where the traced `refactor` is true, and keep `state` elsewhere.

@@ -7,7 +7,6 @@ iterative solve.
 """
 
 import dataclasses
-from typing import Any
 
 import equinox as eqx
 import jax.numpy as jnp
@@ -19,7 +18,7 @@ from splineax.solvers.direct._symbolic_analysis import (
     SymbolicAnalysisReusable,
     check_symbolic_analysis_reuse,
 )
-from splineax.solvers.hybrid._state import HybridState
+from splineax.solvers.hybrid._state import DirectStateT, HybridState
 
 
 class FactorizationReuseOptions(eqx.Module):
@@ -73,7 +72,7 @@ def is_factorization_reusable(
 
 
 def should_try_stale_factorization(
-    state: HybridState[Any], reuse_options: FactorizationReuseOptions
+    state: HybridState[DirectStateT], reuse_options: FactorizationReuseOptions
 ) -> Bool[Array, ""]:
     """Check if a solve tries the stale factorization of `state` first.
 
@@ -87,14 +86,14 @@ def should_try_stale_factorization(
 
 
 def update_reuse_counters(
-    state: HybridState[Any],
-    inner_state: Any,
+    state: HybridState[DirectStateT],
+    inner_state: DirectStateT,
     refactorized: Bool[Array, ""],
     accepted_stale: Bool[Array, ""],
     steps_stale: Int[Array, ""],
     reuse_options: FactorizationReuseOptions,
     max_steps_stale: int,
-) -> HybridState[Any]:
+) -> HybridState[DirectStateT]:
     """Return `state` with `inner_state` and the reuse counters after a solve.
 
     `refactorized` is true when the solve made a new factorization. `accepted_stale` is

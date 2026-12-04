@@ -5,7 +5,7 @@ iterative solver. Lineax reads a preconditioner as an `AbstractLinearOperator`, 
 factorization is wrapped in one, together with the Lineax tag functions that it needs.
 """
 
-from typing import Any
+from typing import Generic
 
 import equinox as eqx
 import jax
@@ -24,21 +24,23 @@ from lineax import (
     linearise,
 )
 
+from splineax._typing import SolverOptions
 from splineax.solvers._protocols import SparseLinearSolver
+from splineax.solvers.hybrid._state import DirectStateT
 
 
-class FactorizationInverse(AbstractLinearOperator):
+class FactorizationInverse(AbstractLinearOperator, Generic[DirectStateT]):
     """The inverse of the matrix in a direct solver state, as a linear operator.
 
     Applying it is a solve against the stored factorization. It is the preconditioner
     of the iterative solver.
     """
 
-    solver: SparseLinearSolver[Any] = eqx.field(static=True)
-    """The direct solver. Its state type depends on the solver, so it is not narrowed."""
-    state: PyTree[Array]
+    solver: SparseLinearSolver[DirectStateT] = eqx.field(static=True)
+    """The direct solver."""
+    state: DirectStateT
     """The state of the direct solver."""
-    options: dict[str, Any] = eqx.field(static=True)
+    options: SolverOptions = eqx.field(static=True)
     """The options that the direct solver receives on each solve."""
     structure: PyTree[jax.ShapeDtypeStruct] = eqx.field(static=True)
     """The structure of the vectors, which is the same on both sides for a square matrix."""

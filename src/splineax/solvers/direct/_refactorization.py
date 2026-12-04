@@ -8,12 +8,14 @@ this module, so that the two solvers use the same rule.
 """
 
 from collections.abc import Callable, Mapping
-from typing import Any, Protocol, TypeVar
+from typing import Protocol, TypeVar
 
 import equinox.internal as eqxi
 import jax
 import jax.numpy as jnp
 from jaxtyping import Array, Bool, Float
+
+from splineax.profiling._record import ProfileFields
 
 REFACTORIZATION_RCOND_FLOOR = 1e-8
 """Reciprocal condition estimate below which a refactorization is replaced.
@@ -49,7 +51,7 @@ class SolverOperationRecorder(Protocol):
         operation: str,
         solver: str,
         *,
-        outputs: Callable[[Mapping[str, Any]], Mapping[str, str]],
+        outputs: Callable[[ProfileFields], Mapping[str, str]],
         dynamic: Mapping[str, Array],
     ) -> TokenT: ...
 

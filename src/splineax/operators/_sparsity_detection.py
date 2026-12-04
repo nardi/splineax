@@ -7,7 +7,7 @@ module is separate from `_coloring.py`, because it creates tags and the tag clas
 """
 
 from collections.abc import Callable
-from typing import Any, cast, overload
+from typing import cast, overload
 
 import asdex
 import jax
@@ -74,18 +74,18 @@ def create_sparsity_coloring_tag(
 
 @overload
 def create_sparsity_coloring_tag(
-    pattern: Callable[..., Any],
+    pattern: Callable[[PyTree[Array], PyTree], PyTree[Array]],
     point: PyTree[Inexact[ArrayLike, "..."] | jax.ShapeDtypeStruct],
-    args: PyTree[Any] = None,
+    args: PyTree = None,
     *,
     jac: JacobianDirection | None = None,
 ) -> ContentSparsityPatternTag: ...
 
 
 def create_sparsity_coloring_tag(
-    pattern: PatternSource | Callable[..., Any],
+    pattern: PatternSource | Callable[[PyTree[Array], PyTree], PyTree[Array]],
     point: PyTree[Inexact[ArrayLike, "..."] | jax.ShapeDtypeStruct] = None,
-    args: PyTree[Any] = None,
+    args: PyTree = None,
     *,
     jac: JacobianDirection | None = None,
 ) -> ContentSparsityPatternTag:
@@ -115,7 +115,7 @@ def create_sparsity_coloring_tag(
     """
     if point is not None:
         # The overloads only allow a `point` together with a function.
-        function = cast(Callable[[PyTree[Array], PyTree[Any]], PyTree[Array]], pattern)
+        function = cast(Callable[[PyTree[Array], PyTree], PyTree[Array]], pattern)
         function_of_flat_point, flat_point = flatten_function(
             lambda input_point: function(input_point, args),
             create_example_point(point),

@@ -6,7 +6,16 @@ import each other.
 
 import dataclasses
 from collections.abc import Mapping
-from typing import Any
+
+ProfileValue = bool | int | float | str | tuple[int, ...] | list["ProfileValue"] | None
+"""The value of one field of a record.
+
+A runtime array is converted to a Python scalar, or to a list if it has more than one
+element. A field with the value None is not rendered.
+"""
+
+ProfileFields = Mapping[str, ProfileValue]
+"""The input or output fields of a record, by field name."""
 
 
 @dataclasses.dataclass(frozen=True)
@@ -23,5 +32,5 @@ class ProfileRecord:
 
     operation: str
     solver: str | None = None
-    inputs: Mapping[str, Any] = dataclasses.field(default_factory=dict)
-    outputs: Mapping[str, Any] = dataclasses.field(default_factory=dict)
+    inputs: ProfileFields = dataclasses.field(default_factory=dict)
+    outputs: ProfileFields = dataclasses.field(default_factory=dict)

@@ -2,7 +2,8 @@
 
 import dataclasses
 from collections.abc import Callable
-from typing import TYPE_CHECKING, Any
+from types import ModuleType
+from typing import TYPE_CHECKING
 
 import equinox as eqx
 import jax.numpy as jnp
@@ -20,6 +21,7 @@ from lineax._solver.misc import (
 
 from splineax._devices import ensure_device_platform
 from splineax._dtypes import is_complex_dtype
+from splineax._typing import SolverOptions, SolveStatistics
 from splineax.operators._bcoo import BCOOLinearOperator
 from splineax.operators._bcsr import BCSRLinearOperator
 from splineax.operators._coercion import convert_to_sparse_operator
@@ -105,7 +107,7 @@ def _extract_csr(operator: AbstractLinearOperator) -> tuple[CSRArrays, tuple[int
 
 
 def _refactorize_or_factorize(
-    cudss: Any, token: "FactorToken", values: Inexact[Array, " nse"]
+    cudss: ModuleType, token: "FactorToken", values: Inexact[Array, " nse"]
 ) -> "FactorToken":
     """Refactorize with the previous pivots, or factorize again if they are unstable.
 
@@ -128,7 +130,7 @@ def _refactorize_or_factorize(
 
 
 def _cudss_solve(
-    cudss: Any,
+    cudss: ModuleType,
     token: "FactorToken",
     b: Inexact[Array, " n"],
     ir_nsteps: int | None,
@@ -221,7 +223,9 @@ class CuDSS(AbstractLinearSolver[CuDSSState]):
         self.diagnostics = diagnostics
         self.matrix_type = matrix_type
 
-    def _read_diagnostics(self, cudss: Any, token: "FactorToken") -> SolverDiagnostics:
+    def _read_diagnostics(
+        self, cudss: ModuleType, token: "FactorToken"
+    ) -> SolverDiagnostics:
         """The diagnostics of `token`, or empty ones when `diagnostics` is off."""
         if not self.diagnostics:
             return SolverDiagnostics()
@@ -245,7 +249,7 @@ class CuDSS(AbstractLinearSolver[CuDSSState]):
         )
 
     def init(
-        self, operator: AbstractLinearOperator, options: dict[str, Any] = {}
+        self, operator: AbstractLinearOperator, options: SolverOptions = {}
     ) -> CuDSSState:
         return self._analyze_and_factor(
             operator,
@@ -256,7 +260,7 @@ class CuDSS(AbstractLinearSolver[CuDSSState]):
     def _analyze_and_factor(
         self,
         operator: AbstractLinearOperator,
-        options: dict[str, Any],
+        options: SolverOptions,
         record_boundary: Callable[[CSRArrays], CSRArrays],
     ) -> CuDSSState:
         """Analyze and factorize `operator` into a ready-to-solve state.
@@ -288,7 +292,7 @@ class CuDSS(AbstractLinearSolver[CuDSSState]):
         )
 
     def init_symbolic(
-        self, sparsity: SparsityPatternLike, options: dict[str, Any] = {}
+        self, sparsity: SparsityPatternLike, options: SolverOptions = {}
     ) -> CuDSSState:
         """Analyze a sparsity pattern into an analyzed-only state, no values folded in.
 
@@ -327,8 +331,8 @@ class CuDSS(AbstractLinearSolver[CuDSSState]):
         state: CuDSSState,
         operator: AbstractLinearOperator,
         vector: PyTree[Array],
-        options: dict[str, Any],
-    ) -> tuple[PyTree[Array], RESULTS, dict[str, Any], CuDSSState]:
+        options: SolverOptions,
+    ) -> tuple[PyTree[Array], RESULTS, SolveStatistics, CuDSSState]:
         """Update `state` for `operator`, then solve. See `update_then_compute`."""
         return update_then_compute(self, state, operator, vector, options)
 
@@ -336,7 +340,7 @@ class CuDSS(AbstractLinearSolver[CuDSSState]):
         self,
         state: CuDSSState,
         operator: AbstractLinearOperator,
-        options: dict[str, Any] = {},
+        options: SolverOptions = {},
     ) -> CuDSSState:
         """Fold a new operator into `state`, reusing the analysis where the pattern holds.
 
@@ -425,8 +429,8 @@ class CuDSS(AbstractLinearSolver[CuDSSState]):
         self,
         state: CuDSSState,
         vector: PyTree[Array],
-        options: dict[str, Any],
-    ) -> tuple[PyTree[Array], RESULTS, dict[str, Any]]:
+        options: SolverOptions,
+    ) -> tuple[PyTree[Array], RESULTS, SolveStatistics]:
         factorization = check_numeric_factorization(state.factorization, "CuDSS")
         with compute_scope(vector, after=state) as vector:
             cudss = _binding.import_spineax_cudss()
@@ -454,8 +458,8 @@ class CuDSS(AbstractLinearSolver[CuDSSState]):
             return solution, RESULTS.successful, {"diagnostics": state.diagnostics}
 
     def transpose(
-        self, state: CuDSSState, options: dict[str, Any]
-    ) -> tuple[CuDSSState, dict[str, Any]]:
+        self, state: CuDSSState, options: SolverOptions
+    ) -> tuple[CuDSSState, SolverOptions]:
         del options
         factorization = state.factorization
         match factorization:
@@ -522,8 +526,8 @@ class CuDSS(AbstractLinearSolver[CuDSSState]):
         ), {}
 
     def conj(
-        self, state: CuDSSState, options: dict[str, Any]
-    ) -> tuple[CuDSSState, dict[str, Any]]:
+        self, state: CuDSSState, options: SolverOptions
+    ) -> tuple[CuDSSState, SolverOptions]:
         del options
         if isinstance(
             state.factorization, SymbolicAnalysisOnly

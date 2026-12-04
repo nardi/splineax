@@ -2,10 +2,8 @@
 
 import os
 import sys
-from collections.abc import Mapping
-from typing import Any
 
-from splineax.profiling._record import ProfileRecord
+from splineax.profiling._record import ProfileFields, ProfileRecord, ProfileValue
 
 # ANSI colors for the pretty tree. Kept tiny and dependency-free.
 _RESET = "\033[0m"
@@ -94,7 +92,7 @@ def select_record_color(record: ProfileRecord) -> str:
             return _REUSED if operation in _REUSED_OPS else _DIM
 
 
-def _format_value(field: str, value: Any) -> str:
+def _format_value(field: str, value: ProfileValue) -> str:
     if field in _SCI_FIELDS and isinstance(value, (int, float)):
         return f"{field}={value:.3e}"
     if (
@@ -108,7 +106,7 @@ def _format_value(field: str, value: Any) -> str:
     return f"{field}={value}"
 
 
-def _format_fields(fields: Mapping[str, Any]) -> str:
+def _format_fields(fields: ProfileFields) -> str:
     present = [(key, value) for key, value in fields.items() if value is not None]
     present.sort(key=lambda kv: _FIELD_ORDER.get(kv[0], len(_FIELD_ORDER)))
     return ", ".join(_format_value(key, value) for key, value in present)
