@@ -16,6 +16,7 @@ from lineax import AbstractLinearOperator
 
 from splineax.operators._sparsity_pattern_tags import find_sparsity_pattern_tag
 from splineax.solvers.direct._symbolic_analysis import (
+    SymbolicAnalysisOnly,
     SymbolicAnalysisReusable,
     check_symbolic_analysis_reuse,
 )
@@ -29,7 +30,7 @@ class FactorizationReuseOptions(eqx.Module):
     max_reuses: int | None = eqx.field(default=None, static=True)
     """The maximum number of consecutive solves with the same stale factorization.
     `None` sets no limit."""
-    slow_fraction: float | None = eqx.field(default=0.5, static=True)
+    refactor_next_step_fraction: float | None = eqx.field(default=0.5, static=True)
     """If a solve with a stale factorization uses more than this fraction of
     `max_steps_stale`, the next solve makes a new factorization. With `None`, the number
     of steps does not cause a new factorization."""
@@ -59,16 +60,18 @@ def select_reuse_options(
 
 def is_factorization_reusable(
     reuse_options: FactorizationReuseDisabled | FactorizationReuseOptions,
-    previous: AbstractLinearOperator | None,
+    previous: SymbolicAnalysisOnly | AbstractLinearOperator,
     operator: AbstractLinearOperator,
 ) -> bool:
     """Return whether a solve with `operator` can try the factorization of `previous`.
 
     This is true if reuse is enabled and the two operators have the same sparsity
-    pattern tag. A state without matrix values has no `previous` operator and no
+    pattern tag. A state from `init_symbolic` has no `previous` operator and no
     factorization.
     """
-    if isinstance(reuse_options, FactorizationReuseDisabled) or previous is None:
+    if isinstance(reuse_options, FactorizationReuseDisabled) or isinstance(
+        previous, SymbolicAnalysisOnly
+    ):
         return False
     reuse = check_symbolic_analysis_reuse(
         find_sparsity_pattern_tag(previous), find_sparsity_pattern_tag(operator)
@@ -103,13 +106,13 @@ def update_reuse_counters(
 
     `refactorized` is true when the solve made a new factorization. `accepted_stale` is
     true if the solve with the stale factorization reached the tolerance in
-    `steps_stale` steps. If that solve used more than `slow_fraction` of
+    `steps_stale` steps. If that solve used more than `refactor_next_step_fraction` of
     `max_steps_stale` steps, `refactor_next` is set.
     """
-    slow_steps = (
+    refactor_next_threshold = (
         jnp.inf
-        if reuse_options.slow_fraction is None
-        else reuse_options.slow_fraction * max_steps_stale
+        if reuse_options.refactor_next_step_fraction is None
+        else reuse_options.refactor_next_step_fraction * max_steps_stale
     )
     return dataclasses.replace(
         state,
@@ -120,5 +123,5 @@ def update_reuse_counters(
             0,
             jnp.where(state.stale, state.reuses + 1, state.reuses),
         ),
-        refactor_next=accepted_stale & (steps_stale > slow_steps),
+        refactor_next=accepted_stale & (steps_stale > refactor_next_threshold),
     )

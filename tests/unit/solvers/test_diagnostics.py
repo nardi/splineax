@@ -1,8 +1,8 @@
 """Tests for the factorization diagnostics that solver states and solves report.
 
 `Pardiso` and `CuDSS` report the inertia of a symmetric matrix, which these tests check
-against `numpy.linalg.eigvalsh`. A solver that reports nothing holds an all-`None`
-`SolverDiagnostics`. The tests that take the `diagnostics_solver` fixture run on both
+against `numpy.linalg.eigvalsh`. A solver that reports nothing holds a
+`SolverDiagnostics` whose fields are all `NotReported`. The tests that take the `diagnostics_solver` fixture run on both
 solvers, and `CuDSS` runs only on a GPU. The `CuDSS` logic is also tested eagerly
 against the fake `spineax.cudss` module, which runs on CPU.
 """
@@ -67,8 +67,16 @@ def _shifted_operator_factory(dense: np.ndarray):
 
 
 def test_empty_diagnostics_has_no_leaves() -> None:
-    """An all-`None` instance has no leaves, so it does not change a loop carry."""
+    """An instance whose fields are all `NotReported` has no leaves, so it does not
+    change a loop carry."""
     assert jax.tree.leaves(SolverDiagnostics()) == []
+
+
+def test_not_reported_field_raises_in_a_boolean_check() -> None:
+    """A boolean check of a field that the solver does not report raises
+    `TypeError`."""
+    with pytest.raises(TypeError, match="does not report"):
+        bool(SolverDiagnostics().positive_definite)
 
 
 @pytest.mark.parametrize(

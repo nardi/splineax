@@ -30,7 +30,8 @@ class SolutionTrackingSolverState(Protocol):
     from `track`, and its `release` does nothing.
 
     `diagnostics` contains what the solver reports about the factorization of the state.
-    A solver that reports nothing has a `SolverDiagnostics` with all fields None.
+    A solver that reports nothing has a `SolverDiagnostics` with all fields
+    `NotReported()`.
     """
 
     @property
@@ -108,13 +109,6 @@ class StatefulSolver(Protocol[_StateT]):
     ) -> tuple[_StateT, SolverOptions]: ...
 
     def assume_full_rank(self) -> bool: ...
-
-
-@runtime_checkable
-class TrackableState(Protocol):
-    """A solver state that can order later operations after a solution."""
-
-    def track(self, solution: PyTree[Array]) -> Self: ...
 
 
 @runtime_checkable

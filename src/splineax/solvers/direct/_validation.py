@@ -33,14 +33,11 @@ def check_square_sparsity_pattern(shape: tuple[int, ...], solver_name: str) -> N
 
 
 def check_numeric_factorization(
-    factorization: SymbolicAnalysisOnly | FactorizationT | None, solver_name: str
+    factorization: SymbolicAnalysisOnly | FactorizationT, solver_name: str
 ) -> FactorizationT:
-    """Return `factorization`, or raise `ValueError` if the state has no matrix values.
-
-    `None` is the operator of a `HybridState` without matrix values.
-    """
+    """Return `factorization`, or raise `ValueError` if the state has no values."""
     match factorization:
-        case SymbolicAnalysisOnly() | None:
+        case SymbolicAnalysisOnly():
             raise ValueError(
                 f"`{solver_name}` cannot solve with a symbolic-only state. Call "
                 "`update` with an operator first."

@@ -407,13 +407,24 @@ def test_update_and_compute_keeps_the_factorization_of_the_same_operator(
 
 @pytest.mark.cpu_only
 def test_transpose_of_a_symbolic_state_has_no_operator(enable_x64: None) -> None:
-    """`transpose` of a state from `init_symbolic` keeps the state without an operator
-    and marks it as transposed."""
+    """`transpose` of a state from `init_symbolic` keeps `SymbolicAnalysisOnly` as the
+    operator and marks the state as transposed."""
     solver = HybridDirectIterative(KLU())
     state = solver.init_symbolic(BCOO.fromdense(SQUARE_MATRIX), {})
     transposed, _ = solver.transpose(state, {})
-    assert transposed.operator is None
+    assert isinstance(transposed.operator, splx.SymbolicAnalysisOnly)
     assert bool(transposed.transposed)
+    state.release()
+
+
+@pytest.mark.cpu_only
+def test_conj_of_a_symbolic_state_keeps_the_symbolic_operator(enable_x64: None) -> None:
+    """`conj` of a state from `init_symbolic` keeps `SymbolicAnalysisOnly` as the
+    operator."""
+    solver = HybridDirectIterative(KLU())
+    state = solver.init_symbolic(BCOO.fromdense(SQUARE_MATRIX), {})
+    conjugated, _ = solver.conj(state, {})
+    assert isinstance(conjugated.operator, splx.SymbolicAnalysisOnly)
     state.release()
 
 
@@ -427,7 +438,7 @@ def test_conj_conjugates_the_operator_of_the_state(enable_x64: None) -> None:
     state = solver.init(operator, {})
     conjugated, conjugated_options = solver.conj(state, {})
     assert conjugated_options == {}
-    assert conjugated.operator is not None
+    assert isinstance(conjugated.operator, lx.AbstractLinearOperator)
     assert jnp.allclose(conjugated.operator.as_matrix(), jnp.conj(complex_matrix))
     vector = RIGHT_HAND_SIDE.astype(jnp.complex128)
     solution, result, _ = solver.compute(conjugated, vector, {})

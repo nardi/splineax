@@ -4,14 +4,7 @@ The splineax solvers have a state that contains a factorization. A later solve w
 matrix that has the same sparsity pattern can reuse the symbolic analysis or the
 factorization in the state. The top-level namespace re-exports the public names of the
 subpackages `solvers`, `operators`, `transform` and `profiling`.
-
-The names that were renamed in 0.4.3 can still be imported under their old names, with a
-`DeprecationWarning`.
 """
-
-import typing
-
-from jax._src.deprecations import deprecation_getattr
 
 from .operators import (
     BCOOLinearOperator as BCOOLinearOperator,
@@ -89,6 +82,9 @@ from .solvers import (
     IterativeRefinementSettings as IterativeRefinementSettings,
 )
 from .solvers import (
+    NotReported as NotReported,
+)
+from .solvers import (
     Pardiso as Pardiso,
 )
 from .solvers import (
@@ -119,57 +115,11 @@ from .solvers import (
     SupportedIterativeOptions as SupportedIterativeOptions,
 )
 from .solvers import (
+    SymbolicAnalysisOnly as SymbolicAnalysisOnly,
+)
+from .solvers import (
     linear_solve as linear_solve,
 )
 from .transform import (
     thread_solver_state as thread_solver_state,
 )
-
-_deprecations = {
-    "stateful_solve_transform": (
-        "splineax.stateful_solve_transform is deprecated. "
-        "Use splineax.thread_solver_state.",
-        thread_solver_state,
-    ),
-    "sparsity_pattern_tag": (
-        "splineax.sparsity_pattern_tag is deprecated. "
-        "Use splineax.create_sparsity_pattern_tag.",
-        create_sparsity_pattern_tag,
-    ),
-    "sparsity_coloring_tag": (
-        "splineax.sparsity_coloring_tag is deprecated. "
-        "Use splineax.create_sparsity_coloring_tag.",
-        create_sparsity_coloring_tag,
-    ),
-    "TrackingSolverState": (
-        "splineax.TrackingSolverState is deprecated. "
-        "Use splineax.SolutionTrackingSolverState.",
-        SolutionTrackingSolverState,
-    ),
-    "ReuseOptions": (
-        "splineax.ReuseOptions is deprecated. Use splineax.FactorizationReuseOptions.",
-        FactorizationReuseOptions,
-    ),
-}
-"""The deprecated names of this module. Each name maps to a warning message and to the
-object that the name refers to."""
-
-__getattr__ = deprecation_getattr(__name__, _deprecations)
-
-# The type checker does not read `__getattr__`, so it gets the deprecated names here.
-if typing.TYPE_CHECKING:
-    from .operators import (
-        create_sparsity_coloring_tag as sparsity_coloring_tag,
-    )
-    from .operators import (
-        create_sparsity_pattern_tag as sparsity_pattern_tag,
-    )
-    from .solvers import (
-        FactorizationReuseOptions as ReuseOptions,
-    )
-    from .solvers import (
-        SolutionTrackingSolverState as TrackingSolverState,
-    )
-    from .transform import (
-        thread_solver_state as stateful_solve_transform,
-    )
