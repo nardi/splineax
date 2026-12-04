@@ -17,7 +17,7 @@ from lineax._solution import RESULTS
 from splineax._typing import SolveStatistics
 from splineax.solvers._linear_solve import linear_solve as splineax_linear_solve
 from splineax.solvers._prepared_solve import solve_factorization, solve_prepared_tangent
-from splineax.solvers._protocols import StatefulSolver, TrackableState
+from splineax.solvers._protocols import SolutionTrackingSolverState, StatefulSolver
 from splineax.transform._environment import JaxprEnvironment
 from splineax.transform._equations import (
     JaxprValue,
@@ -170,7 +170,7 @@ def thread_batched_linear_solve(
         axis_size=eqn.params["__axis_size"],
         axis_name=eqn.params["__axis_name"],
     )(vector)
-    if isinstance(updated_state, TrackableState):
+    if isinstance(updated_state, SolutionTrackingSolverState):
         solution = Solution(
             value=value, result=result, state=updated_state, stats=stats
         )
