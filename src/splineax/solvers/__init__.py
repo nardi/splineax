@@ -11,19 +11,12 @@ from splineax.operators._sparsity_patterns import (
 
 from ._auto import AutoSparseLinearSolver as AutoSparseLinearSolver
 from ._diagnostics import SolverDiagnostics as SolverDiagnostics
-from ._iterative import BiCGStabOptions as BiCGStabOptions
-from ._iterative import CGOptions as CGOptions
-from ._iterative import GMRESOptions as GMRESOptions
 from ._iterative import HybridDirectIterative as HybridDirectIterative
 from ._iterative import HybridSettings as HybridSettings
 from ._iterative import HybridState as HybridState
-from ._iterative import IterativeOptions as IterativeOptions
 from ._iterative import IterativeRefinement as IterativeRefinement
 from ._iterative import IterativeRefinementSettings as IterativeRefinementSettings
 from ._iterative import ReuseOptions as ReuseOptions
-from ._iterative import Richardson as Richardson
-from ._iterative import RichardsonOptions as RichardsonOptions
-from ._iterative import SupportedIterativeOptions as SupportedIterativeOptions
 from ._linear_solve import linear_solve as linear_solve
 from ._protocols import SparseLinearSolver as SparseLinearSolver
 from ._protocols import StatefulSolver as StatefulSolver
@@ -36,3 +29,10 @@ from .direct.cudss import CuDSS as CuDSS
 from .direct.cudss import CuDSSMatrixType as CuDSSMatrixType
 from .direct.cudss import CuDSSMemory as CuDSSMemory
 from .direct.cudss import CuDSSReordering as CuDSSReordering
+from .iterative import BiCGStabOptions as BiCGStabOptions
+from .iterative import CGOptions as CGOptions
+from .iterative import GMRESOptions as GMRESOptions
+from .iterative import IterativeOptions as IterativeOptions
+from .iterative import Richardson as Richardson
+from .iterative import RichardsonOptions as RichardsonOptions
+from .iterative import SupportedIterativeOptions as SupportedIterativeOptions

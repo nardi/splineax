@@ -16,7 +16,7 @@ import jax
 import jax.numpy as jnp
 import jax.tree_util as jtu
 import numpy as np
-from jaxtyping import Array, Bool
+from jaxtyping import Array, Bool, Integer, PyTree
 from lineax import AbstractLinearOperator
 
 from splineax._profile import record_operation
@@ -99,3 +99,32 @@ def select_pytree(
                 return true_leaf
 
     return jtu.tree_map(select_leaf, on_true, on_false)
+
+
+def skip_unless(
+    predicate: Bool[Array, ""],
+    run: Callable[[], tuple[PyTree[Array], Integer[Array, ""]]],
+) -> tuple[PyTree[Array], Integer[Array, ""]]:
+    """Run `run` only where `predicate` is true, and return zeros elsewhere.
+
+    The branch that does not run returns zeros of the same structure.
+
+    Under `vmap` the predicate is reduced with any across the batch dimension, so the
+    cond stays a branch instead of becoming a select that runs `run` at every index. An
+    index where the predicate is false still gets zeros, as `run_masked` replaces its
+    output.
+    """
+
+    shapes = jax.eval_shape(run)
+    zeros = jtu.tree_map(lambda shape: jnp.zeros(shape.shape, shape.dtype), shapes)
+
+    def run_masked() -> tuple[PyTree[Array], Integer[Array, ""]]:
+        # The predicate is batched here when it is batched outside the cond, so the
+        # select below applies at each index of the batch dimension.
+        return jtu.tree_map(
+            lambda result, zero: jnp.where(predicate, result, zero),
+            run(),
+            zeros,
+        )
+
+    return jax.lax.cond(eqxi.unvmap_any(predicate), run_masked, lambda: zeros)
