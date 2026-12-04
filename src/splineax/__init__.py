@@ -10,9 +10,6 @@ from ._profile import (
 from ._profile import (
     profile_solves as profile_solves,
 )
-from ._stateful_transform import (
-    stateful_solve_transform as stateful_solve_transform,
-)
 from .operators import (
     BCOOLinearOperator as BCOOLinearOperator,
 )
@@ -105,4 +102,7 @@ from .solvers import (
 )
 from .solvers import (
     sparsity_pattern_tag as sparsity_pattern_tag,
+)
+from .transform import (
+    stateful_solve_transform as stateful_solve_transform,
 )
