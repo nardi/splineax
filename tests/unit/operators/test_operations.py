@@ -1,13 +1,4 @@
-"""Test suite shared by every sparse operator.
-
-The same behavioral checks must hold for `BCOOLinearOperator` and
-`BCSRLinearOperator` (the only differences between them are internal storage details).
-Rather than duplicating the suite per format, the `make_operator` fixture is
-parametrized over the two formats, so every test below runs once for each. Each test
-receives a factory that wraps a *dense* reference matrix in the operator under test;
-this keeps the tests format-agnostic and lets us compare against the dense matrix as
-the source of truth.
-"""
+"""Tests for the operations on sparse operators in `splineax.operators._operations`."""
 
 from typing import Protocol
 
@@ -18,7 +9,8 @@ import numpy as np
 import pytest
 from jax.experimental.sparse import BCOO, BCSR
 
-from splineax import BCOOLinearOperator, BCSRLinearOperator, sparse_indices_sorted
+from splineax import BCOOLinearOperator, BCSRLinearOperator
+from tests.unit.operators.conftest import SQUARE_MATRIX
 
 
 class OperatorFactory(Protocol):
@@ -29,30 +21,21 @@ class OperatorFactory(Protocol):
     ) -> lx.AbstractLinearOperator: ...
 
 
-# A non-symmetric square matrix whose tridiagonal band is fully populated *and* which
-# carries off-band entries (the `7.` and `9.`), so that diagonal/band extraction is
-# forced to filter rather than trivially return every stored value.
-SQUARE_MATRIX: jax.Array = jnp.array(
-    [
-        [1.0, 2.0, 0.0, 7.0],
-        [3.0, 4.0, 5.0, 0.0],
-        [0.0, 6.0, 8.0, 9.0],
-        [0.0, 0.0, 1.0, 2.0],
-    ]
-)
 # A non-square (wide) matrix, to exercise the asymmetry between input/output structures.
 WIDE_MATRIX: jax.Array = jnp.array([[1.0, 0.0, 2.0], [0.0, 3.0, 0.0]])
+
+
 # A complex matrix, to exercise conjugation and complex dtype handling.
 COMPLEX_MATRIX: jax.Array = jnp.array([[1.0 + 2.0j, 0.0], [4.0 - 1.0j, 3.0j]])
 
 
-def _make_bcoo_operator(
+def create_bcoo_operator(
     dense_matrix: jax.Array, tags: object = ()
 ) -> BCOOLinearOperator:
     return BCOOLinearOperator(BCOO.fromdense(dense_matrix), tags)
 
 
-def _make_bcsr_operator(
+def create_bcsr_operator(
     dense_matrix: jax.Array, tags: object = ()
 ) -> BCSRLinearOperator:
     return BCSRLinearOperator(BCSR.fromdense(dense_matrix), tags)
@@ -62,8 +45,8 @@ def _make_bcsr_operator(
 def make_operator(request: pytest.FixtureRequest) -> OperatorFactory:
     """Yields a factory that creates a sparse linear operator from a dense array."""
     return {
-        "bcoo": _make_bcoo_operator,
-        "bcsr": _make_bcsr_operator,
+        "bcoo": create_bcoo_operator,
+        "bcsr": create_bcsr_operator,
     }[request.param]
 
 
@@ -154,49 +137,6 @@ def test_tags_drive_property_predicates(make_operator: OperatorFactory) -> None:
     by which a caller asserts known structure)."""
     operator = make_operator(SQUARE_MATRIX, tags=lx.symmetric_tag)
     assert lx.is_symmetric(operator) is True
-
-
-def test_sorted_bcoo_gets_the_sorted_tag() -> None:
-    """A `BCOO` from `fromdense` is sorted, so the operator carries the
-    `sparse_indices_sorted` tag automatically, which lets a solver skip its sort."""
-    matrix = BCOO.fromdense(SQUARE_MATRIX)
-    assert matrix.indices_sorted is True
-    assert sparse_indices_sorted in BCOOLinearOperator(matrix).tags
-
-
-def test_sorted_bcsr_gets_the_sorted_tag() -> None:
-    """A `BCSR` flagged `indices_sorted` propagates the tag too. `fromdense` leaves the
-    flag unset, so the matrix is rebuilt with it here."""
-    plain = BCSR.fromdense(SQUARE_MATRIX)
-    matrix = BCSR(
-        (plain.data, plain.indices, plain.indptr),
-        shape=plain.shape,
-        indices_sorted=True,
-    )
-    assert sparse_indices_sorted in BCSRLinearOperator(matrix).tags
-
-
-def test_unsorted_matrix_omits_the_sorted_tag() -> None:
-    """A `BCOO` whose entries are not row-major sorted reports `indices_sorted` as
-    `False`, so the operator must not claim the sort was already done."""
-    sorted_matrix = BCOO.fromdense(SQUARE_MATRIX)
-    reversed_matrix = BCOO(
-        (sorted_matrix.data[::-1], sorted_matrix.indices[::-1]),
-        shape=sorted_matrix.shape,
-    )
-    assert reversed_matrix.indices_sorted is False
-    operator = BCOOLinearOperator(reversed_matrix)
-    assert sparse_indices_sorted not in operator.tags
-
-
-def test_integer_promotion_keeps_the_sorted_tag() -> None:
-    """Promoting an integer matrix to floating rebuilds the array, so the rebuild must
-    carry `indices_sorted` forward, keeping the tag."""
-    integer_matrix = BCOO.fromdense(jnp.array([[1, 2], [3, 4]], dtype=jnp.int32))
-    assert integer_matrix.indices_sorted is True
-    operator = BCOOLinearOperator(integer_matrix)
-    assert jnp.issubdtype(operator.as_matrix().dtype, jnp.floating)
-    assert sparse_indices_sorted in operator.tags
 
 
 def test_diagonal_extraction_matches_dense(make_operator: OperatorFactory) -> None:

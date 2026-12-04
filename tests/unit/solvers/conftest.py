@@ -1,181 +1,139 @@
-"""Shared fixtures and reference data for the sparse-solver test suites.
+"""Fixtures and helpers that more than one test module of `splineax.solvers` uses."""
 
-[test_solvers.py](test_solvers.py) runs the solver/format-agnostic suite (parametrized over both
-solvers and both operator formats); [test_klu.py](test_klu.py) holds the KLU-specific
-factorization tests. Both draw their operators and reference matrices from here.
-"""
-
-from functools import partial
-from typing import Protocol
+from __future__ import annotations
 
 import jax
+import jax.extend.core
 import jax.numpy as jnp
 import lineax as lx
 import numpy as np
 import pytest
-import scipy.sparse
-from jax.experimental.sparse import BCOO, BCSR
+from jax.experimental.sparse import BCOO
 
+import splineax as splx
 from splineax import (
     KLU,
-    AutoSparseLinearSolver,
     BCOOLinearOperator,
-    BCSRLinearOperator,
-    CuDSS,
+    HybridDirectIterative,
     Pardiso,
-    Spsolve,
+    SolverDiagnostics,
 )
 from splineax.solvers.direct._pardiso import is_pardiso_available
-
-
-class OperatorFactory(Protocol):
-    """Builds the operator under test from a dense reference matrix."""
-
-    def __call__(
-        self, dense_matrix: jax.Array, tags: object = ()
-    ) -> lx.AbstractLinearOperator: ...
-
-
-# A diagonally dominant (hence nonsingular, well-conditioned) square matrix, so the
-# direct solve is well posed and comparable against a dense reference solver.
-SQUARE_MATRIX: jax.Array = jnp.array(
-    [
-        [1.0, 2.0, 0.0, 7.0],
-        [3.0, 4.0, 5.0, 0.0],
-        [0.0, 6.0, 8.0, 9.0],
-        [0.0, 0.0, 1.0, 2.0],
-    ]
-) + 10.0 * jnp.eye(4)
-RIGHT_HAND_SIDE: jax.Array = jnp.array([1.0, 2.0, 3.0, 4.0])
-
-
-def _zero_diagonal_saddle_point(half: int, seed: int) -> np.ndarray:
-    """A well-conditioned `[[0, B], [B.T, -C]]` matrix with an all-zero leading diagonal.
-
-    Every other reference matrix here is diagonally dominant, which is the easiest case
-    a sparse direct solver ever sees. This one is the opposite: half its diagonal
-    entries are structurally zero, so the solver has to permute large entries onto the
-    diagonal to factor it stably rather than perturbing the tiny pivots it finds there.
-    A solver that gets that wrong still returns a solution and still reports success.
-    Only the residual gives it away, so this shape is worth pinning explicitly.
-    """
-    random_state = np.random.default_rng(seed)
-    block = scipy.sparse.random(
-        half, half, density=0.3, random_state=random_state, format="csr"
-    ).toarray()
-    assert np.linalg.matrix_rank(block) == half, "off-diagonal block is singular"
-    lower_right = np.diag(random_state.uniform(0.5, 1.5, size=half))
-    return np.block([[np.zeros((half, half)), block], [block.T, -lower_right]])
-
-
-# Kept as float64 NumPy arrays rather than `jax.Array`s like the constants above: this
-# module is imported before any test enables x64, so a `jnp.asarray` here would round
-# the matrix to float32 at import time and blunt the very distinction it exists to
-# draw. Tests convert them under the `enable_x64` fixture instead.
-ZERO_DIAGONAL_MATRIX: np.ndarray = _zero_diagonal_saddle_point(half=16, seed=0)
-ZERO_DIAGONAL_RIGHT_HAND_SIDE: np.ndarray = np.random.default_rng(1).uniform(
-    -1.0, 1.0, size=ZERO_DIAGONAL_MATRIX.shape[0]
+from tests.unit.conftest import (
+    RIGHT_HAND_SIDE,
+    SQUARE_MATRIX,
 )
-# A non-square (wide) matrix, to confirm the square-only contract is enforced.
-WIDE_MATRIX: jax.Array = jnp.array([[1.0, 0.0, 2.0], [0.0, 3.0, 0.0]])
-# A diagonally dominant complex matrix, to exercise the complex128 solve path.
-COMPLEX_MATRIX: jax.Array = jnp.array(
-    [
-        [10.0 + 2.0j, 1.0 + 0.0j, 0.0, 0.0],
-        [0.0, 8.0 - 1.0j, 2.0 + 0.0j, 0.0],
-        [0.0, 0.0, 9.0 + 0.0j, 1.0 + 1.0j],
-        [1.0 + 0.0j, 0.0, 0.0, 7.0 + 0.0j],
-    ]
-)
-COMPLEX_RIGHT_HAND_SIDE: jax.Array = jnp.array(
-    [1.0 + 1.0j, 2.0 + 0.0j, 3.0 - 1.0j, 2.0j]
+
+SINGULAR_MATRIX = np.block(
+    [[np.ones((2, 2)), np.zeros((2, 2))], [np.zeros((2, 2)), np.diag([3.0, 4.0])]]
 )
 
 
-def _make_bcoo_operator(
-    dense_matrix: jax.Array, tags: object = ()
-) -> BCOOLinearOperator:
-    return BCOOLinearOperator(BCOO.fromdense(dense_matrix), tags)
+def read_count(value: jax.Array | None) -> int:
+    assert value is not None
+    return int(value)
 
 
-def _make_bcsr_operator(
-    dense_matrix: jax.Array, tags: object = ()
-) -> BCSRLinearOperator:
-    # `BCSR.fromdense` builds its indices by converting from a `BCOO.fromdense`
-    # result, which is already row-then-column sorted, but it never sets
-    # `indices_sorted` on the `BCSR` it returns. Setting it here ourselves reflects
-    # what is actually true of this matrix and keeps the solver tests free of the
-    # `PerformanceWarning` that an (accurately) unsorted `BCSR` would raise.
-    unsorted = BCSR.fromdense(dense_matrix)
-    sorted_bcsr = BCSR(
-        (unsorted.data, unsorted.indices, unsorted.indptr),
-        shape=unsorted.shape,
-        indices_sorted=True,
+def has_no_diagnostics(diagnostics: SolverDiagnostics) -> bool:
+    return all(
+        value is None
+        for value in (
+            diagnostics.positive_definite,
+            diagnostics.positive,
+            diagnostics.negative,
+            diagnostics.perturbed_pivots,
+        )
     )
-    return BCSRLinearOperator(sorted_bcsr, tags)
 
 
-@pytest.fixture(params=["bcoo", "bcsr"])
-def make_operator(request: pytest.FixtureRequest) -> OperatorFactory:
-    """Yields a factory that creates a sparse linear operator from a dense array."""
-    return {
-        "bcoo": _make_bcoo_operator,
-        "bcsr": _make_bcsr_operator,
-    }[request.param]
+def create_diagnostics_right_hand_side(dense: np.ndarray) -> jax.Array:
+    return jnp.arange(1.0, len(dense) + 1.0)
 
 
-@pytest.fixture(
-    params=[
-        Spsolve,
-        pytest.param(KLU, marks=pytest.mark.cpu_only),
-        pytest.param(
-            Pardiso,
-            marks=[
-                pytest.mark.skipif(
-                    not is_pardiso_available(),
-                    reason="pardiso-mkl-jax is not installed",
-                ),
-                pytest.mark.cpu_only,
-            ],
-        ),
-        pytest.param(CuDSS, marks=pytest.mark.cudss_gpu),
-        AutoSparseLinearSolver,
-    ],
-    ids=["spsolve", "klu", "pardiso", "cudss", "auto"],
-)
-def solver(request: pytest.FixtureRequest, enable_x64: None) -> lx.AbstractLinearSolver:
-    """Yields an instance of each sparse direct solver under test.
+def compute_inertia(dense: np.ndarray) -> tuple[int, int]:
+    eigenvalues = np.linalg.eigvalsh(dense)
+    return int((eigenvalues > 0).sum()), int((eigenvalues < 0).sum())
 
-    `AutoSparseLinearSolver` dispatches to `Pardiso` (if installed) or `KLU` on the (CPU)
-    test platform when x64 is enabled, otherwise to `Spsolve`. `Pardiso` itself is
-    skipped when its optional dependency isn't installed, `CuDSS` when it isn't installed
-    or no CUDA GPU is visible, and both `KLU` and `Pardiso` when the default backend is
-    not CPU. Depends on `enable_x64` (from the top-level conftest) so every test using
-    this fixture runs with x64 enabled for its whole body, since `KLU`/`Pardiso` require
-    it but no longer enable it themselves. `CuDSS` has no such requirement, but running
-    under x64 does not hurt it either.
+
+@pytest.fixture
+def pardiso(enable_x64: None) -> Pardiso:
+    """A `Pardiso` solver, with x64 enabled, skipped when it is not installed."""
+    if not is_pardiso_available():
+        pytest.skip("The optional `pardiso-mkl-jax` dependency is not installed.")
+    return Pardiso()
+
+
+REFINEMENT_TOLERANCE = 1e-10
+
+
+def create_perturbed_operators(
+    scales: list[float], seed: int = 0
+) -> tuple[list[BCOOLinearOperator], list[np.ndarray]]:
+    """Operators with one sparsity pattern, whose values are perturbed by each scale.
+
+    A scale of `0.01` multiplies every nonzero by a random factor within one percent of
+    one, so the operator stays close to the unperturbed matrix.
     """
-    return request.param()
+    base_matrix = np.asarray(SQUARE_MATRIX, dtype=np.float64)
+    sparsity = BCOO.fromdense(jnp.asarray(base_matrix))
+    tag = splx.create_sparsity_pattern_tag(sparsity)
+    random_state = np.random.default_rng(seed)
+    operators, matrices = [], []
+    for scale in scales:
+        factors = 1.0 + scale * random_state.uniform(-1.0, 1.0, size=base_matrix.shape)
+        matrix = base_matrix * factors
+        operators.append(BCOOLinearOperator(BCOO.fromdense(matrix), tags=tag))
+        matrices.append(matrix)
+    return operators, matrices
 
 
-@pytest.fixture(
-    params=[
-        pytest.param(
-            Pardiso,
-            marks=[
-                pytest.mark.skipif(
-                    not is_pardiso_available(),
-                    reason="pardiso-mkl-jax is not installed",
-                ),
-                pytest.mark.cpu_only,
-            ],
-        ),
-        pytest.param(partial(CuDSS, diagnostics=True), marks=pytest.mark.cudss_gpu),
-    ],
-    ids=["pardiso", "cudss"],
+def create_float64_right_hand_side() -> np.ndarray:
+    return np.asarray(RIGHT_HAND_SIDE, dtype=np.float64)
+
+
+def compute_dense_relative_residual(matrix: np.ndarray, solution: jax.Array) -> float:
+    right_hand_side = create_float64_right_hand_side()
+    return float(
+        np.linalg.norm(right_hand_side - matrix @ np.asarray(solution))
+        / np.linalg.norm(right_hand_side)
+    )
+
+
+def solve_sequence(
+    solver: HybridDirectIterative, operators: list[BCOOLinearOperator]
+) -> list[lx.Solution]:
+    """Solve each operator in turn, threading the state through `linear_solve`."""
+    solutions = []
+    state = None
+    for operator in operators:
+        solution, state = splx.linear_solve(
+            operator, create_float64_right_hand_side(), solver, state=state
+        )
+        solutions.append(solution)
+    assert state is not None
+    state.release()
+    return solutions
+
+
+@pytest.fixture(params=["klu", "pardiso"])
+def direct(request: pytest.FixtureRequest, enable_x64: None) -> splx.SparseLinearSolver:
+    """The direct solver under test, with x64 enabled as `KLU` and `Pardiso` need."""
+    if request.param == "pardiso":
+        if not is_pardiso_available():
+            pytest.skip("The optional `pardiso-mkl-jax` dependency is not installed.")
+        return splx.Pardiso()
+    return KLU()
+
+
+EXPECTED_SOLUTION = jnp.linalg.solve(
+    np.asarray(SQUARE_MATRIX), np.asarray(RIGHT_HAND_SIDE)
 )
-def diagnostics_solver(
-    request: pytest.FixtureRequest, enable_x64: None
-) -> lx.AbstractLinearSolver:
-    """Yields each solver that reports the inertia of a symmetric matrix."""
-    return request.param()
+
+
+def create_shared_pattern_operators() -> tuple[BCOOLinearOperator, BCOOLinearOperator]:
+    """Two operators with the same sparsity pattern and different values."""
+    sparsity = BCOO.fromdense(SQUARE_MATRIX)
+    tag = splx.create_sparsity_pattern_tag(sparsity)
+    first = BCOOLinearOperator(sparsity, tags=tag)
+    second = BCOOLinearOperator(BCOO.fromdense(2.0 * SQUARE_MATRIX), tags=tag)
+    return first, second

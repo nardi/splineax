@@ -4,9 +4,8 @@
 is installed) or otherwise `KLU` on CPU when x64 is enabled, since both are double
 precision only. On a CUDA GPU it selects `CuDSS` if the optional cuDSS dependency is
 installed, and `Spsolve` otherwise. It exposes the same stateful API as
-`Pardiso`/`KLU`/`CuDSS` so it can be substituted verbatim. The generic solve suite lives
-in test_solvers.py and the shared reuse contract in test_factorization.py. This module
-covers Auto-specific dispatch and Protocol conformance.
+`Pardiso`, `KLU` and `CuDSS`, so it can replace them. This module tests the dispatch and
+the Protocol conformance. The tests in `test_linear_solve.py` cover the solves.
 
 The dispatch tests monkeypatch the availability checks in `splineax.solvers._auto`
 rather than relying on what is installed, so every branch is exercised
@@ -43,8 +42,18 @@ from splineax.solvers.direct._klu import KLUState
 from splineax.solvers.direct._pardiso import is_pardiso_available
 from splineax.solvers.direct.cudss._binding import is_cudss_available
 from splineax.solvers.hybrid._state import HybridState
-
-from .conftest import RIGHT_HAND_SIDE, SQUARE_MATRIX, OperatorFactory
+from tests.unit.conftest import (
+    INDEFINITE_MATRIX,
+    RIGHT_HAND_SIDE,
+    SQUARE_MATRIX,
+    OperatorFactory,
+    create_symmetric_operator,
+)
+from tests.unit.solvers.conftest import (
+    compute_inertia,
+    create_diagnostics_right_hand_side,
+    read_count,
+)
 
 
 @pytest.fixture
@@ -58,6 +67,20 @@ def pardiso_installed(monkeypatch: pytest.MonkeyPatch) -> None:
     """
     monkeypatch.setattr(_auto_module, "is_pardiso_available", lambda: True)
     monkeypatch.setattr(_pardiso_module, "is_pardiso_available", lambda: True)
+
+
+@pytest.mark.cpu_only
+def test_auto_passes_the_inner_diagnostics(pardiso: Pardiso) -> None:
+    """`AutoSparseLinearSolver` reports the diagnostics of the solver it picked."""
+    solution, state = splx.linear_solve(
+        create_symmetric_operator(INDEFINITE_MATRIX),
+        create_diagnostics_right_hand_side(INDEFINITE_MATRIX),
+        splx.AutoSparseLinearSolver(),
+    )
+    state.release()
+    positive, negative = compute_inertia(INDEFINITE_MATRIX)
+    assert read_count(solution.stats["diagnostics"].positive) == positive
+    assert read_count(solution.stats["diagnostics"].negative) == negative
 
 
 @pytest.mark.cpu_only
