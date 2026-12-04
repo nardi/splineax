@@ -127,5 +127,8 @@ class SparseLinearSolver(StatefulSolver[_StateT], Protocol[_StateT]):
     def init_symbolic(
         self, sparsity: SparsityPatternLike, options: SolverOptions = {}
     ) -> _StateT:
-        """Analyze a sparsity pattern into a state, reused by a later `update`."""
+        """Analyze a sparsity pattern into a state, reused by a later `update`.
+
+        The pattern is conservative, see [`splineax.create_sparsity_pattern_tag`][].
+        """
         ...

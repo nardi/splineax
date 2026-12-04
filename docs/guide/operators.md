@@ -170,6 +170,36 @@ assert jnp.allclose(function_jacobian.data, jacobian.data)
 `lineax.linearise` of a tagged Jacobian operator returns a function operator with the same
 tags, so it converts in the same way.
 
+### Conservative sparsity patterns
+
+A sparsity pattern in splineax is conservative. An entry in the pattern can be zero or
+nonzero, and an entry outside the pattern is always zero. A pattern with more entries
+than the nonzeros of the matrix gives correct results. The extra entries are stored and
+factorized as zeros, and a coloring of a larger pattern can need more colors.
+
+If the Jacobian of a tagged operator has a nonzero entry outside the pattern of the tag,
+its sparse matrix is incorrect. No error is raised. The JVP or VJP of one color sums the
+columns or rows of that color, so the value of an entry outside the pattern is added to
+an entry in the pattern.
+
+`BCOO.fromdense` keeps only the nonzero entries. If a value becomes zero, the matrix
+that `fromdense` creates has a smaller pattern and a different tag, so a solver cannot
+reuse its analysis. Read the values at fixed indices to keep each entry in the pattern:
+
+```{.python continuation}
+dense_values = jnp.eye(3) + jnp.eye(3, k=1)
+new_values = dense_values.at[0, 1].set(0.0)
+fixed_pattern = BCOO.fromdense(dense_values)
+fixed_tag = splx.create_sparsity_pattern_tag(fixed_pattern)
+
+# `fromdense` drops the new zero, so the tag changes.
+assert splx.create_sparsity_pattern_tag(BCOO.fromdense(new_values)) != fixed_tag
+
+rows, columns = fixed_pattern.indices.T
+kept = BCOO((new_values[rows, columns], fixed_pattern.indices), shape=(3, 3))
+assert splx.create_sparsity_pattern_tag(kept) == fixed_tag
+```
+
 ### Reuse across points
 
 The sparsity pattern depends on the computation graph of the function and not on the

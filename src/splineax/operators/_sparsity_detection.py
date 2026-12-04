@@ -95,7 +95,8 @@ def create_sparsity_coloring_tag(
     into a `BCOO` with one JVP or VJP per color. This tag computes the coloring now, so
     no solver has to compute it later. The tag compares equal to a
     [`splineax.create_sparsity_pattern_tag`][] of the same pattern, so operators with either
-    tag will share a factorization.
+    tag will share a factorization. The pattern is conservative, see
+    [`splineax.create_sparsity_pattern_tag`][].
 
     Coloring runs host-side on numpy data, so call this outside `jax.jit` and close over
     the tag or pass it in as a static value.

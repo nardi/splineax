@@ -313,3 +313,30 @@ def test_tags_drive_property_predicates() -> None:
         elementwise_function, EVALUATION_POINT, tags=lx.diagonal_tag
     )
     assert lx.is_diagonal(diagonal) is True
+
+
+def shifted_function(point: jax.Array, args: object) -> jax.Array:
+    """A diagonal term plus a cyclic shift, whose Jacobian has two nonzeros per row."""
+    del args
+    return 4.0 * point + jnp.roll(point, 1)
+
+
+def test_entry_outside_the_pattern_gives_an_incorrect_matrix() -> None:
+    """A Jacobian entry outside the pattern of the tag is added to an entry in it."""
+    point = jnp.ones(5)
+    tag = create_sparsity_pattern_tag(BCOO.fromdense(jnp.eye(5)))
+    operator = lx.JacobianLinearOperator(shifted_function, point, tags=tag)
+    matrix = materialise_as_bcoo(operator).matrix.todense()
+    # One color holds all columns, so the shifted entry is added to the diagonal.
+    np.testing.assert_allclose(matrix, 5.0 * np.eye(5))
+
+
+def test_pattern_with_extra_entries_gives_the_correct_matrix() -> None:
+    """A pattern with more entries than the Jacobian stores the extra entries as zeros."""
+    point = jnp.ones(5)
+    tag = create_sparsity_pattern_tag(BCOO.fromdense(jnp.ones((5, 5))))
+    operator = lx.JacobianLinearOperator(shifted_function, point, tags=tag)
+    matrix = materialise_as_bcoo(operator).matrix
+    assert matrix.nse == 25
+    expected = jax.jacfwd(shifted_function)(point, None)
+    np.testing.assert_allclose(matrix.todense(), expected)
