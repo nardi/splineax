@@ -15,6 +15,7 @@ from splineax import (
     KLU,
     BCOOLinearOperator,
     HybridDirectIterative,
+    NotReported,
     Pardiso,
     SolverDiagnostics,
 )
@@ -29,16 +30,17 @@ SINGULAR_MATRIX = np.block(
 )
 
 
-def read_count(value: jax.Array | None) -> int:
-    """Return a count of `SolverDiagnostics` as an `int`, and fail if it is `None`."""
-    assert value is not None
+def read_count(value: jax.Array | NotReported) -> int:
+    """Return a count of `SolverDiagnostics` as an `int`, and fail if it is
+    `NotReported`."""
+    assert not isinstance(value, NotReported)
     return int(value)
 
 
 def has_no_diagnostics(diagnostics: SolverDiagnostics) -> bool:
-    """Return whether each field of `diagnostics` is `None`."""
+    """Return whether each field of `diagnostics` is `NotReported`."""
     return all(
-        value is None
+        isinstance(value, NotReported)
         for value in (
             diagnostics.positive_definite,
             diagnostics.positive,

@@ -82,6 +82,9 @@ from .solvers import (
     IterativeRefinementSettings as IterativeRefinementSettings,
 )
 from .solvers import (
+    NotReported as NotReported,
+)
+from .solvers import (
     Pardiso as Pardiso,
 )
 from .solvers import (
