@@ -7,6 +7,7 @@ here changes the dtype of the values.
 """
 
 import warnings
+from typing import assert_never
 
 import jax
 import jax.numpy as jnp
@@ -78,6 +79,8 @@ def sort_to_bcsr(operator: SparseLinearOperator[BCOO | BCSR], solver_name: str) 
             if not sorted_asserted:
                 warn_if_unsorted(matrix, solver_name)
             return BCSR.from_bcoo(matrix)
+        case _:
+            assert_never(operator.matrix)
 
 
 def extract_csr_arrays(matrix: BCSR) -> CSRArrays:
@@ -107,6 +110,8 @@ def extract_coo_arrays(
             bcoo = matrix.to_bcoo()
         case BCOO() as matrix:
             bcoo = matrix
+        case _:
+            assert_never(operator.matrix)
     rows = bcoo.indices[:, 0].astype(jnp.int32)
     columns = bcoo.indices[:, 1].astype(jnp.int32)
     return (rows, columns, jax.lax.stop_gradient(bcoo.data)), bcoo.shape
@@ -140,6 +145,8 @@ def convert_sparsity_pattern_to_csr(
             pass
         case SparsityPatternCoordinates(rows=rows, columns=columns, shape=shape):
             values = jnp.ones(rows.shape[0], dtype=jnp.float64)
+        case unmatched:
+            assert_never(unmatched)
     return convert_coo_to_csr(rows, columns, values, shape), shape
 
 

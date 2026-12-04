@@ -10,7 +10,7 @@ import dataclasses
 import importlib.util
 from collections.abc import Callable
 from types import ModuleType
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, assert_never
 
 import equinox as eqx
 import equinox.internal as eqxi
@@ -203,12 +203,16 @@ def _read_factorization_inputs(
             triangle = _UpperTriangle(tag)
         case False:
             triangle = _FullMatrix()
+        case _:
+            assert_never(symmetry)
     match triangle:
         case _FullMatrix():
             return sparse, csr, shape, False
         case _UpperTriangle(tag=pattern_tag):
             upper_triangle = select_upper_triangle(pattern_tag)
             return sparse, gather_upper_triangle(csr, upper_triangle), shape, True
+        case _:
+            assert_never(triangle)
 
 
 def _read_diagnostics(
@@ -329,6 +333,8 @@ class PardisoState(eqx.Module):
                 )
                 factorization = dataclasses.replace(self.factorization, token=token)
                 return dataclasses.replace(self, factorization=factorization)
+            case _:
+                assert_never(self.factorization)
 
     def release(self) -> None:
         """Free the native factorization, ordered after any tracked solves."""
@@ -337,6 +343,8 @@ class PardisoState(eqx.Module):
                 return
             case PardisoNumericFactorization(token=token):
                 pass
+            case _:
+                assert_never(self.factorization)
         token = record_operation(token, "release")
         token = record_operation(token, "release", "Pardiso")
         import_pardiso_mkl_jax().primitive.release(token)
@@ -501,6 +509,8 @@ class Pardiso(AbstractLinearSolver[PardisoState]):
                 )
             case PardisoNumericFactorization():
                 reuse = check_symbolic_analysis_reuse(state.sparsity_tag, tag)
+            case _:
+                assert_never(state.factorization)
         match reuse:
             case SymbolicAnalysisReusable():
                 # Same pattern, new values. Refactor against the stored analysis.
@@ -508,6 +518,8 @@ class Pardiso(AbstractLinearSolver[PardisoState]):
                 return self._refactor(state, operator, tag)
             case SymbolicAnalysisNotReusable(reason=reason):
                 pass
+            case _:
+                assert_never(reuse)
         match compare_transposed_patterns(state.sparsity_tag, tag):
             case AlignedTranspose() | ReorderedTranspose() as transpose:
                 return update_state_for_transposed_operator(
@@ -515,6 +527,8 @@ class Pardiso(AbstractLinearSolver[PardisoState]):
                 )
             case NotTransposed():
                 pass
+            case unmatched:
+                assert_never(unmatched)
         # Cannot reuse the analysis, so analyze from scratch. Recorded as a rebuild,
         # with the reason, so the analyze below is attributed to it rather than read as
         # a first init.
@@ -652,6 +666,8 @@ class Pardiso(AbstractLinearSolver[PardisoState]):
                         factorization.packed_structures
                     ),
                 )
+            case _:
+                assert_never(factorization)
         transposed_state = dataclasses.replace(
             state,
             factorization=factorization,

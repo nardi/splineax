@@ -8,6 +8,7 @@ the matrix again.
 import dataclasses
 from collections.abc import Callable
 from enum import IntEnum
+from typing import assert_never
 
 import equinox as eqx
 from jax import custom_batching
@@ -217,6 +218,8 @@ class Spsolve(AbstractLinearSolver[SpsolveState]):
                 shape = None
             case SpsolveMatrix(matrix=matrix):
                 shape = matrix.shape
+            case _:
+                assert_never(state.factorization)
         if is_factorized_operator(state.factorization, operator):
             return record_unchanged_update(state, operator, shape)
         # `Spsolve` reuses nothing, so every changed operator is a full rebuild.

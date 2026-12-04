@@ -54,8 +54,9 @@ branch = true
 
 [tool.coverage.report]
 # Lines that only run with a real CUDA device carry this marker. The GPU coverage report
-# of the Colab notebook checks them.
-exclude_also = ["# pragma: gpu only"]
+# of the Colab notebook checks them. The `assert_never` case of an exhaustive `match`
+# cannot run, so it is excluded as well.
+exclude_also = ["# pragma: gpu only", "assert_never\\("]
 show_missing = true
 skip_covered = true
 

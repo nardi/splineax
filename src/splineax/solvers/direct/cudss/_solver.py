@@ -8,7 +8,7 @@ is in `_options.py`, and the execution order of the phases is in `_ordering.py`.
 import dataclasses
 from collections.abc import Callable
 from types import ModuleType
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, assert_never
 
 import equinox as eqx
 import jax.numpy as jnp
@@ -369,6 +369,8 @@ class CuDSS(AbstractLinearSolver[CuDSSState]):
                         record_operation_keeping_structure,
                     ),
                 )
+            case unmatched:
+                assert_never(unmatched)
 
     def _refactor(
         self, state: CuDSSState, operator: AbstractLinearOperator, tag: object
@@ -461,6 +463,8 @@ class CuDSS(AbstractLinearSolver[CuDSSState]):
                         factorization.packed_structures
                     ),
                 )
+            case _:
+                assert_never(factorization)
         token = state.token
         if token.mtype_id == 0:
             # General matrix: A^T needs a genuinely re-analyzed, re-factorized token,
