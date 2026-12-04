@@ -2,6 +2,7 @@
 
 import asdex
 import jax.numpy as jnp
+import lineax as lx
 import numpy as np
 from jax.experimental.sparse import BCSR
 
@@ -58,3 +59,19 @@ def test_sorted_bcsr_gets_the_sorted_tag() -> None:
         indices_sorted=True,
     )
     assert sparse_indices_sorted in BCSRLinearOperator(matrix).tags
+
+
+def test_conj_keeps_the_index_flags() -> None:
+    """`lineax.conj` of a `BCSRLinearOperator` keeps `indices_sorted` and
+    `unique_indices` of the matrix."""
+    plain = BCSR.fromdense(SQUARE_MATRIX)
+    matrix = BCSR(
+        (plain.data, plain.indices, plain.indptr),
+        shape=plain.shape,
+        indices_sorted=True,
+        unique_indices=True,
+    )
+    conjugated = lx.conj(BCSRLinearOperator(matrix))
+    assert isinstance(conjugated, BCSRLinearOperator)
+    assert conjugated.matrix.indices_sorted
+    assert conjugated.matrix.unique_indices

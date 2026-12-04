@@ -86,7 +86,10 @@ class BCOOLinearOperator(AbstractLinearOperator):
 
     def _conj(self) -> "BCOOLinearOperator":
         matrix = BCOO(
-            (self.matrix.data.conj(), self.matrix.indices), shape=self.matrix.shape
+            (self.matrix.data.conj(), self.matrix.indices),
+            shape=self.matrix.shape,
+            indices_sorted=self.matrix.indices_sorted,
+            unique_indices=self.matrix.unique_indices,
         )
         return BCOOLinearOperator(matrix, self.tags)
 

@@ -93,6 +93,8 @@ class BCSRLinearOperator(AbstractLinearOperator):
         matrix = BCSR(
             (self.matrix.data.conj(), self.matrix.indices, self.matrix.indptr),
             shape=self.matrix.shape,
+            indices_sorted=self.matrix.indices_sorted,
+            unique_indices=self.matrix.unique_indices,
         )
         return BCSRLinearOperator(matrix, self.tags)
 

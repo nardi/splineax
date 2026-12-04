@@ -1,6 +1,7 @@
 """Tests for `BCOOLinearOperator` in `splineax.operators._bcoo`."""
 
 import jax.numpy as jnp
+import lineax as lx
 from jax.experimental.sparse import BCOO
 
 from splineax import (
@@ -54,3 +55,13 @@ def test_integer_promotion_keeps_the_sorted_tag() -> None:
     operator = BCOOLinearOperator(integer_matrix)
     assert jnp.issubdtype(operator.as_matrix().dtype, jnp.floating)
     assert sparse_indices_sorted in operator.tags
+
+
+def test_conj_keeps_the_index_flags() -> None:
+    """`lineax.conj` of a `BCOOLinearOperator` keeps `indices_sorted` and
+    `unique_indices` of the matrix."""
+    matrix = BCOO.fromdense(SQUARE_MATRIX).sort_indices()
+    conjugated = lx.conj(BCOOLinearOperator(matrix))
+    assert isinstance(conjugated, BCOOLinearOperator)
+    assert conjugated.matrix.indices_sorted
+    assert conjugated.matrix.unique_indices
