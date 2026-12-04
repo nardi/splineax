@@ -5,6 +5,9 @@ coloring, a dense boolean mask, a tag or a tagged Lineax operator. This module r
 index array from each of them, creates the tag of a pattern and compares two patterns.
 Tag creation is here and not in `_sparsity_pattern_tags.py`, because it reads the pattern
 with the functions of this module, and these functions read the tag classes.
+
+A sparsity pattern is conservative, as the docstring of `create_sparsity_pattern_tag`
+defines.
 """
 
 import functools
@@ -182,7 +185,18 @@ def read_concrete_sparsity_pattern(
 def create_sparsity_pattern_tag(
     pattern: PatternSource | ContentSparsityPatternTag | TaggedOperator | None = None,
 ) -> SparsityPatternTag:
-    """Create a tag marking an operator's structural sparsity pattern.
+    """Create a tag that marks the sparsity pattern of an operator.
+
+    A sparsity pattern is conservative. An entry in the pattern can be zero or nonzero,
+    and an entry outside the pattern is always zero. A pattern with more entries than
+    the nonzeros of the matrix gives correct results. The extra entries are stored and
+    factorized as zeros, and a coloring of a larger pattern can need more colors.
+
+    If the Jacobian of a tagged `lineax.JacobianLinearOperator` or
+    `lineax.FunctionLinearOperator` has a nonzero entry outside the pattern, its sparse
+    matrix is incorrect. No error is raised. The JVP or VJP of one color sums the
+    columns or rows of that color, so the value of an entry outside the pattern is added
+    to an entry in the pattern.
 
     Attach the tag to operators through their `tags` argument. Two operators carrying
     equal tags are asserted to have exactly the same index arrays, in the same order, so
