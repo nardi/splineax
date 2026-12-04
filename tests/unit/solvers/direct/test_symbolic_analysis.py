@@ -8,11 +8,12 @@ from typing import Any
 
 import lineax as lx
 import numpy as np
-from jax.experimental.sparse import BCSR
+from jax.experimental.sparse import BCOO, BCSR
 
 import splineax as splx
 from splineax import BCOOLinearOperator, BCSRLinearOperator
 from splineax.operators._sparsity_pattern_tags import (
+    IdentitySparsityPatternTag,
     find_sparsity_pattern_tag,
 )
 from splineax.operators._sparsity_patterns import (
@@ -146,3 +147,24 @@ def test_a_transposed_state_is_updated_in_its_own_orientation() -> None:
     )
     assert updated_state.transposed
     assert len(solver.updates) == 1
+
+
+def test_identity_pattern_state_is_updated_with_the_transposed_matrix() -> None:
+    """A state with an identity pattern tag takes the transpose of the new operator's
+    matrix in its own orientation, since an identity pattern has no entry order."""
+    state_tag = IdentitySparsityPatternTag()
+    operator = BCOOLinearOperator(
+        BCOO.fromdense(NONSYMMETRIC_MATRIX),
+        tags=frozenset({state_tag.transpose()}),
+    )
+    state = StubState(
+        StubFactorization(create_tagged_operator(NONSYMMETRIC_MATRIX)),
+        False,
+        state_tag,
+        (4, 4),
+    )
+    solver = StubSolver()
+    updated_state = fold_in(solver, state, operator)
+    (received,) = solver.updates
+    np.testing.assert_allclose(received.as_matrix(), NONSYMMETRIC_MATRIX.T)
+    assert updated_state.transposed

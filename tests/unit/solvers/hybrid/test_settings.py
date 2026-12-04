@@ -19,10 +19,14 @@ from lineax._solution import RESULTS
 import splineax as splx
 from splineax import (
     KLU,
+    HybridDirectIterative,
+    HybridSettings,
     IterativeRefinement,
     Pardiso,
+    RichardsonOptions,
     Spsolve,
 )
+from splineax.solvers.hybrid._settings import create_hybrid_from_settings
 from splineax.solvers.hybrid._state import HybridState
 
 from ...conftest import (
@@ -310,3 +314,20 @@ def test_refinement_passes_the_inner_diagnostics(pardiso: Pardiso) -> None:
     for diagnostics in (state.diagnostics, solution.stats["diagnostics"]):
         assert read_count(diagnostics.positive) == positive
         assert read_count(diagnostics.negative) == negative
+
+
+@pytest.mark.cpu_only
+def test_hybrid_settings_bind_the_direct_solver(enable_x64: None) -> None:
+    """`create_hybrid_from_settings` binds `HybridSettings` to the direct solver, keeping
+    its `tol`, iterative options and reuse setting."""
+    solver = create_hybrid_from_settings(
+        KLU(),
+        HybridSettings(
+            iterative=RichardsonOptions(max_steps=7), reuse_direct=False, tol=1e-6
+        ),
+    )
+    assert isinstance(solver, HybridDirectIterative)
+    assert isinstance(solver.direct, KLU)
+    assert solver.tol == 1e-6
+    assert solver.iterative.max_steps == 7
+    assert solver.reuse_direct is False
