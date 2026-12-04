@@ -1,10 +1,10 @@
-"""Updates and selections that run only where a traced predicate is true.
+"""Contains the control flow functions that the solvers use for decisions at run time.
 
 A solver decides at run time whether it refactorizes, so the decision is a traced
-boolean. The functions here run a computation, or select a result, by that boolean.
-`conditional_update` keeps a batched predicate a branch under `jax.vmap`, so it does not
-run the update at every batch index. The module is about these conditional updates and
-not about control flow in general.
+boolean. The functions in this module run a computation, or select a result, by that
+boolean. Under `jax.vmap`, `jax.lax.cond` with a batched predicate runs both branches at
+each batch index. `conditional_update` and `skip_unless` reduce the predicate over the
+batch, so that the branch that is not taken does not run.
 """
 
 from collections.abc import Callable
@@ -36,22 +36,23 @@ def conditional_update(
     options: SolverOptions,
     refactor: Bool[Array, ""],
 ) -> _StateT:
-    """Run `update` only where the traced `refactor` is true, and keep `state`
-    elsewhere.
+    """Return the result of `update` if the traced `refactor` is true, and `state`
+    otherwise.
 
-    The cond covers the whole `update`, so the factorization work is skipped at runtime
-    when `refactor` is false. Both branches must return one pytree structure, which
-    holds when `operator` shares the sparsity pattern of the operator in `state`. One
-    record outside the branch carries the outcome.
+    `update` runs in a `jax.lax.cond`, so it does not run when `refactor` is false. Both
+    branches must return the same pytree structure. This is the case when `operator` has
+    the sparsity pattern of the operator in `state`. The outcome is recorded in one
+    profile record outside the `jax.lax.cond`.
 
-    Under `vmap` the predicate is reduced with any across the batch dimension, so the
-    cond stays a branch instead of becoming a select that runs `update` at every index.
-    A refactor needed at one index will then refresh the state for the whole batch,
-    which costs no more than that select would.
+    Under `jax.vmap`, `refactor` is reduced with a logical or over the batch dimension.
+    Thus if `refactor` is true at one batch index, `update` runs for the whole batch.
+    This costs no more than the `jax.lax.select` that `jax.vmap` makes of a
+    `jax.lax.cond` with a batched predicate.
     """
     refactor = eqxi.unvmap_any(refactor)
-    # Static fields, such as the shape, are not arrays. They come from the refreshed
-    # state and must equal the ones in `state`, which the matching pattern guarantees.
+    # The fields that are not arrays, such as the shape, cannot be outputs of
+    # `jax.lax.cond`. They are taken from the updated state. They are equal to the
+    # fields of `state`, because the sparsity patterns are equal.
     static_parts: list[_StateT] = []
 
     def refresh() -> _StateT:
@@ -87,11 +88,11 @@ def conditional_update(
 def select_pytree(
     predicate: Bool[Array, ""], on_true: _TreeT, on_false: _TreeT
 ) -> _TreeT:
-    """Choose `on_true` or `on_false` leaf by leaf, where `predicate` is a traced
-    boolean.
+    """Return `on_true` if the traced `predicate` is true, and `on_false` otherwise.
 
-    Both pytrees must share one structure. Leaves that are not arrays are taken from
-    `on_true`, since a static value cannot depend on a traced predicate.
+    The selection is made for each leaf with `jnp.where`, so both pytrees must have the
+    same structure. The leaves that are not arrays are taken from `on_true`, because a
+    value that is not an array cannot depend on a traced predicate.
     """
 
     def select_leaf(true_leaf: object, false_leaf: object) -> object:
@@ -108,22 +109,22 @@ def skip_unless(
     predicate: Bool[Array, ""],
     run: Callable[[], tuple[PyTree[Array], Integer[Array, ""]]],
 ) -> tuple[PyTree[Array], Integer[Array, ""]]:
-    """Run `run` only where `predicate` is true, and return zeros elsewhere.
+    """Return the result of `run` if the traced `predicate` is true, and zeros of the
+    same structure otherwise.
 
-    The branch that does not run returns zeros of the same structure.
-
-    Under `vmap` the predicate is reduced with any across the batch dimension, so the
-    cond stays a branch instead of becoming a select that runs `run` at every index. An
-    index where the predicate is false still gets zeros, as `run_masked` replaces its
-    output.
+    Under `jax.vmap`, `predicate` is reduced with a logical or over the batch dimension,
+    like in `conditional_update`. Thus `run` runs for the whole batch if `predicate` is
+    true at one batch index. The result at each batch index where `predicate` is false
+    is zeros.
     """
 
     shapes = jax.eval_shape(run)
     zeros = jtu.tree_map(lambda shape: jnp.zeros(shape.shape, shape.dtype), shapes)
 
     def run_masked() -> tuple[PyTree[Array], Integer[Array, ""]]:
-        # The predicate is batched here when it is batched outside the cond, so the
-        # select below applies at each index of the batch dimension.
+        # The predicate in this branch has the batch dimension of the predicate outside
+        # the `jax.lax.cond`. Thus `jnp.where` selects the zeros at each batch index
+        # where the predicate is false.
         return jtu.tree_map(
             lambda result, zero: jnp.where(predicate, result, zero),
             run(),

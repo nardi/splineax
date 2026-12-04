@@ -1,9 +1,10 @@
-"""Reuse of the symbolic analysis of a direct solver.
+"""Contains the functions that decide whether a direct solver can keep its symbolic
+analysis.
 
-A direct solver analyzes the sparsity pattern of a matrix once, and reuses the analysis
-for each matrix with the same pattern. It can also reuse it for the transpose of the
-matrix, through a transposed solve. The functions here decide whether an analysis can be
-reused, and update a state for a transposed operator.
+A direct solver analyzes the sparsity pattern of a matrix once, and keeps the analysis
+for each matrix with the same sparsity pattern. `KLU`, `Pardiso` and `CuDSS` can also
+keep it for the transpose of the matrix. The functions of this module are shared by
+these solvers.
 """
 
 from typing import Protocol, TypeVar
@@ -28,23 +29,26 @@ from splineax.solvers.direct._operation_records import collect_profile_inputs
 
 
 class SymbolicAnalysisReusable(eqx.Module):
-    """The symbolic analysis of a state can be reused for an operator."""
+    """The result of `check_symbolic_analysis_reuse` if the operator has the sparsity
+    pattern of the analysis."""
 
 
 class SymbolicAnalysisNotReusable(eqx.Module):
-    """The symbolic analysis of a state cannot be reused for an operator."""
+    """The result of `check_symbolic_analysis_reuse` if the operator can have another
+    sparsity pattern."""
 
     reason: str
-    """A short reason that a solve profile records for the new analysis."""
+    """The reason, which is recorded in a solve profile for the new analysis."""
 
 
 def check_symbolic_analysis_reuse(
     state_tag: object | None, operator_tag: object | None
 ) -> SymbolicAnalysisReusable | SymbolicAnalysisNotReusable:
-    """Check if the analysis of a state with `state_tag` applies to an operator.
+    """Return whether the analysis of a state with `state_tag` applies to an operator
+    with `tag`.
 
-    `update` reuses a symbolic analysis only when the state and the new operator have
-    the same sparsity pattern tag.
+    The analysis applies only if the state and the operator have the same sparsity
+    pattern tag.
     """
     if state_tag is None:
         return SymbolicAnalysisNotReusable("State has no sparsity tag")
@@ -56,21 +60,21 @@ def check_symbolic_analysis_reuse(
 
 
 class SymbolicAnalysisOnly(eqx.Module):
-    """The factorization of a state that has only a symbolic analysis.
+    """The value of the factorization field of a solver state that has no matrix values.
 
     A state from `init_symbolic` has the analysis of a sparsity pattern, but no matrix
-    values. It is not solvable until `update` gives it an operator. The class has no
-    fields, so like `None` it has no pytree leaves.
+    values. A solve needs an `update` with an operator first. The class has no fields,
+    so like `None` it has no pytree leaves.
     """
 
 
 class NumericFactorization(Protocol):
-    """The part of a solvable state that holds the operator of its factorization."""
+    """The factorization field of a solver state that has matrix values."""
 
     @property
     def operator(self) -> AbstractLinearOperator:
-        """The sparse operator of the factorization, compared by identity in
-        `update`."""
+        """The sparse operator of the factorization. `update` compares it with the new
+        operator by identity."""
         ...
 
 
@@ -78,7 +82,7 @@ def is_factorized_operator(
     factorization: SymbolicAnalysisOnly | NumericFactorization,
     operator: AbstractLinearOperator,
 ) -> bool:
-    """Whether `factorization` was built on `operator` itself."""
+    """Return whether `operator` is the operator object of `factorization`."""
     match factorization:
         case SymbolicAnalysisOnly():
             return False
@@ -106,11 +110,7 @@ _TransposableStateT = TypeVar("_TransposableStateT", bound=TransposableState)
 
 
 class TransposingSolver(Protocol[_TransposableStateT]):
-    """A solver whose `transpose` reuses the factorization of a state.
-
-    `options` is the solver options dictionary of lineax, whose values depend on the
-    solver.
-    """
+    """A solver whose `transpose` keeps the factorization of a state."""
 
     def transpose(
         self, state: _TransposableStateT, options: SolverOptions
@@ -133,13 +133,15 @@ def update_state_for_transposed_operator(
     options: SolverOptions,
     solver_name: str,
 ) -> _TransposableStateT:
-    """Update `state` for an operator whose pattern is the transpose of its analysis.
+    """Update `state` for an operator whose sparsity pattern is the transpose of the
+    analyzed sparsity pattern.
 
     `transpose` is the result of `compare_transposed_patterns` for the two tags. The
-    transposed operator is the matrix the state analyzed, so the state is updated with
-    that matrix through the solver's own `update` and then transposed. This reuses the
-    analysis and the pivot order. An operator built on the state's own values, such as
-    the transpose of the operator the state was built on, needs no update at all.
+    transpose of `operator` has the analyzed sparsity pattern. Thus `update` of the
+    solver gets the transpose of `operator`, and the result is transposed, which keeps
+    the analysis. If `operator` has the values of the factorization of `state`, for
+    example the transpose of the operator of `state`, the state is transposed without an
+    `update`.
     """
     operator_matrix = convert_to_sparse_operator(operator, solver_name)
     factorization = state.factorization
@@ -160,9 +162,10 @@ def update_state_for_transposed_operator(
         return state if state.transposed else solver.transpose(state, {})[0]
     state_tag = state.sparsity_tag
     if isinstance(state_tag, ContentSparsityPatternTag):
-        # Build the state's matrix from the operator's values, in the state's entry
-        # order and with the state's own tag. The tag knows whether its entries are
-        # sorted, which a double transpose of a `BCOO` would forget.
+        # The transpose of the operator is created from the sparsity pattern tag of the
+        # state and the values of the operator, in the entry order of the tag. The
+        # `BCOO` is marked as sorted if the entries of the tag are sorted, which a
+        # double transpose of a `BCOO` does not keep.
         matrix_values = operator_matrix.matrix.data
         if isinstance(transpose, ReorderedTranspose):
             matrix_values = matrix_values[jnp.asarray(transpose.entry_order)]
@@ -170,10 +173,11 @@ def update_state_for_transposed_operator(
             state_tag, matrix_values
         )
     else:
-        # A tag without indices only supports entries that are already aligned.
+        # A tag without indices is used only if the entries have the same order.
         analyzed_operator = operator_matrix.transpose()
-    # A transposed state solves the transpose of the matrix it factorized, so it is
-    # transposed back before the update with that matrix.
+    # A transposed state solves with the transpose of its factorized matrix. Thus it is
+    # transposed before the `update`, so that `update` gets the factorized matrix of the
+    # state.
     untransposed_state = solver.transpose(state, {})[0] if state.transposed else state
     updated_state = solver.update(untransposed_state, analyzed_operator, options)
     updated_state = record_operation(

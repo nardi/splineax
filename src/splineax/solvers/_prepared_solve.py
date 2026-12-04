@@ -1,8 +1,12 @@
-"""Solves against a solver state that already holds a factorization.
+"""Contains the functions that solve with a solver state that has a factorization for
+the operator.
 
-The direct solvers and `linear_solve` call `lineax.linear_solve` with a prepared state.
-These functions are separate from `_linear_solve.py`, because the solver modules import
-them and `_linear_solve.py` imports the solvers for its default solver.
+Each solve calls `lineax.linear_solve`, and not the `compute` method of the solver. The
+primitive of `lineax.linear_solve` has a transpose rule, which reverse mode needs for
+the tangent solve. It also has a batching rule for `jax.vmap`, and
+`splineax.thread_solver_state` finds the solves by this primitive. The functions are
+separate from `_linear_solve.py`, because the solver modules import them and
+`_linear_solve.py` imports the solvers for its default solver.
 """
 
 from typing import TypeVar, cast
@@ -17,19 +21,23 @@ from splineax.profiling._context import profiling_active
 from splineax.solvers._protocols import StatefulSolver
 
 SolverStateT = TypeVar("SolverStateT")
-"""The state type of the solver of a solve."""
+"""The type of the solver state."""
 
 
 class _ProfiledSolver(AbstractLinearSolver[SolverStateT]):
-    """A solver that calls the methods of another solver and has a type of its own.
+    """A solver that calls the methods of another solver, and is used while a profile is
+    active.
 
-    `lineax.linear_solve` caches the trace of a solve for each solver type and shape. A
-    trace that `lineax` made while no profile was active has no record callbacks. The
-    type of this wrapper gives the solves of a profile cache entries of their own.
+    `lineax.linear_solve` is an `equinox.filter_jit` function, so it caches one trace
+    for each solver type and operand shape. A trace that was made while no profile was
+    active has no profile records. A solve under a profile with the same solver type
+    would use that trace, and the profile would have no records of the solve.
+    `_ProfiledSolver` is a different type, so a solve under a profile has a separate
+    cached trace.
     """
 
     solver: StatefulSolver[SolverStateT]
-    """The solver that does the work."""
+    """The solver whose methods are called."""
 
     def init(
         self, operator: AbstractLinearOperator, options: SolverOptions
@@ -68,13 +76,10 @@ def solve_factorization(
     state: SolverStateT,
     throw: bool,
 ) -> Solution:
-    """Solve against a prepared `state`, without tracking the solution onto it.
+    """Solve with `state`, which must have a factorization for `operator`.
 
-    `linear_solve` and its JVP rule share this body. The rule passes the same operator
-    object it used for the primal solve, so `update` is an identity no-op and the
-    tangent solve reuses the primal's factorization.
-
-    While a profile is active, the solver is wrapped in `_ProfiledSolver`.
+    The solution is not tracked onto `state`. While a profile is active, the solve uses
+    a `_ProfiledSolver` that contains `solver`.
     """
     if profiling_active():
         lineax_solver = _ProfiledSolver(solver)
@@ -94,12 +99,12 @@ def solve_prepared_tangent(
     options: SolverOptions,
     state: SolverStateT,
 ) -> Solution:
-    """Solve for a tangent vector against the factorization in `state`.
+    """Update `state` for `operator`, then solve for the tangent `vector`.
 
     The solve is linear in `vector`, so it calls `lineax.linear_solve` without the
-    `custom_jvp` of `linear_solve`. The returned `Solution` has the state after `update`
-    and before any `track`. The solve has no error check, because the primal solve that
-    it follows has been checked already.
+    custom JVP rule of `linear_solve`. The returned `Solution` has the updated state,
+    and the solution is not tracked onto it. The result code is not checked, because the
+    primal solve has checked it already.
     """
     updated_state = solver.update(state, operator, options)
     return solve_factorization(
@@ -114,10 +119,11 @@ def update_then_compute(
     vector: PyTree[ArrayLike],
     options: SolverOptions,
 ) -> tuple[PyTree[Array], RESULTS, SolveStatistics, SolverStateT]:
-    """Update `state` for `operator`, then solve through `lineax.linear_solve`.
+    """Update `state` for `operator`, then solve for `vector` with
+    `lineax.linear_solve`.
 
-    This is the `update_and_compute` of a solver that has nothing to decide after the
-    solve. It never raises on a failed result. The caller checks the result code.
+    This is the `update_and_compute` of each solver that makes no decision after the
+    solve. A failed solve does not raise, because the caller checks the result code.
     """
     updated_state = solver.update(state, operator, options)
     solution = solve_factorization(

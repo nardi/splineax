@@ -1,6 +1,10 @@
-"""Tag objects for sparse operators.
+"""Defines the tag classes for sparse operators.
 
-These mark a property a solver may rely on, matching lineax's own repr-identified tags.
+`sparse_indices_sorted` states that the indices of a matrix are sorted. A sparsity
+pattern tag states that operators have the same sparsity pattern, and contains the
+pattern and its Jacobian coloring. The module also registers the transpose rule of the
+pattern tags with Lineax. It does not read patterns from other inputs, so that
+`_sparsity_patterns.py` can import the tag classes.
 """
 
 import secrets
@@ -24,7 +28,7 @@ from ._protocols import OperatorWithTags
 
 
 class _HasRepr:
-    """A tag object whose only content is its repr, matching lineax's own tags."""
+    """A tag object whose only content is its repr, like the tags of Lineax."""
 
     def __init__(self, string: str) -> None:
         self.string = string
@@ -34,24 +38,25 @@ class _HasRepr:
 
 
 sparse_indices_sorted = _HasRepr("sparse_indices_sorted")
-"""One global assertion that an operator's indices are already row-major sorted, so
-`Pardiso` and `Spsolve` may skip the sort they would otherwise do in `init`.
+"""A tag that asserts that the indices of an operator are row-major sorted.
 
-`BCOOLinearOperator` and `BCSRLinearOperator` add this automatically when the matrix
-they wrap already carries `indices_sorted`.
+`Pardiso`, `Spsolve` and `CuDSS` do not sort the matrix of an operator with this tag.
+`BCOOLinearOperator` and `BCSRLinearOperator` add the tag when their matrix has
+`indices_sorted`.
 """
 
 
 class ContentSparsityPatternTag:
     """A sparsity-pattern tag identified by the content of its index arrays.
 
-    Two tags are equal when their indices match exactly, so operators built with the
-    same pattern reuse each other's factorization even when tagged separately. This
-    follows asdex's `_HashableEntries`, which carries concrete index arrays as hashable
-    static aux data.
+    Two tags are equal when their indices match exactly. Thus a solver can reuse its
+    analysis for two operators with the same pattern, also when they were tagged
+    separately. asdex uses the same method in `_HashableEntries`, which stores concrete
+    index arrays as hashable static data.
 
-    The tag also carries the Jacobian coloring that a solver needs to turn a tagged
-    `lineax.JacobianLinearOperator` or `lineax.FunctionLinearOperator` into a `BCOO`.
+    The tag also contains the Jacobian coloring that a solver needs to materialize a
+    tagged `lineax.JacobianLinearOperator` or `lineax.FunctionLinearOperator` as a
+    `BCOO`.
     The coloring is either given up front or computed on first use and cached. It is
     not part of equality, so a colored tag and an uncolored tag of one pattern compare
     equal.
@@ -71,7 +76,7 @@ class ContentSparsityPatternTag:
         self.shape = shape
         """The shape of the matrix the pattern belongs to."""
         self.coloring = coloring
-        """A coloring fixed up front, which every conversion will use. Its entries are
+        """A precomputed coloring, which every materialization uses. Its entries are
         in the same order as `indices`."""
         self._hash: int | None = None
         self._colorings: dict[JacobianDirection | None, ColoredPattern] = {}
@@ -87,10 +92,11 @@ class ContentSparsityPatternTag:
     ) -> ColoredPattern:
         """Return a Jacobian coloring of the pattern.
 
-        A coloring fixed up front wins, and then `jac` is ignored. Otherwise the pattern
-        is colored for `jac` on first use and the result is cached on the tag. With
-        `jac` set to None, asdex picks the direction. The coloring keeps the entry order
-        of `indices`, so a `BCOO` built from it has its entries in that order too.
+        If the tag has a precomputed coloring, it is returned and `jac` is ignored.
+        Otherwise the pattern is colored for `jac` on first use and the result is cached
+        on the tag. With `jac` set to None, asdex selects the direction. The coloring
+        keeps the entry order of `indices`, so a `BCOO` built from it has its entries in
+        that order too.
         """
         if self.coloring is not None:
             return self.coloring
@@ -121,8 +127,8 @@ class ContentSparsityPatternTag:
         """Return the tag of the transposed pattern.
 
         The two index columns swap places and the entries keep their order. `BCOO.T`
-        transposes the same way, so the new tag still lines up with the transposed
-        matrix's values.
+        transposes the same way, so the entries of the new tag are in the order of the
+        values of the transposed matrix.
         """
         transposed_indices = np.ascontiguousarray(self.indices[:, ::-1])
         transposed_coloring = (
@@ -131,7 +137,7 @@ class ContentSparsityPatternTag:
         transposed = ContentSparsityPatternTag(
             transposed_indices, self.shape[::-1], transposed_coloring
         )
-        # Lazily computed colorings carry over as well, with their direction swapped.
+        # A cached coloring is transposed as well, with its direction swapped.
         for jac, coloring in self._colorings.items():
             transposed_cached = transpose_coloring(coloring)
             if transposed_cached is not None:
@@ -142,7 +148,7 @@ class ContentSparsityPatternTag:
         """Return the tag with its entries sorted by row, then by column.
 
         A `BCSR` matrix always stores its entries in this order, so a `BCSR` operator
-        uses this to keep its tag in line with its own entries.
+        uses this method to put the entries of its tag in the order of its own entries.
         """
         order = np.lexsort((self.indices[:, 1], self.indices[:, 0]))
         sorted_indices = self.indices[order]
@@ -159,10 +165,10 @@ class ContentSparsityPatternTag:
 class IdentitySparsityPatternTag:
     """A sparsity-pattern tag identified by a random id, for use under jit.
 
-    A traced index array cannot be hashed, so this stands in for the content tag. Two
-    instances differ, and the same instance threaded onto several operators marks them
-    as sharing a pattern. The random id keeps the tag hashable and stable across pytree
-    flatten and unflatten, where a bare `object()` identity would not survive.
+    A traced index array cannot be hashed, so this tag replaces the content tag under
+    jit. Two instances are not equal, and operators that have the same instance share a
+    pattern. The random id keeps the tag hashable, and equal after pytree flattening and
+    unflattening, which the identity of a plain `object()` does not guarantee.
     """
 
     __slots__ = ("_id", "transposed")
@@ -195,7 +201,7 @@ SparsityPatternTag = ContentSparsityPatternTag | IdentitySparsityPatternTag
 def select_sparsity_pattern_tag(tags: frozenset[object]) -> SparsityPatternTag | None:
     """Return the sparsity-pattern tag among `tags`, or None if there is none.
 
-    An operator carries at most one pattern tag, so the first one found is the only one.
+    An operator has at most one pattern tag, so the first one found is the only one.
     """
     for tag in tags:
         if isinstance(tag, (ContentSparsityPatternTag, IdentitySparsityPatternTag)):
@@ -208,8 +214,8 @@ def _transpose_sparsity_pattern_tag(
 ) -> SparsityPatternTag | None:
     """Transpose rule for `lineax.transpose_tags`, which drops tags no rule matches.
 
-    With this rule a transposed operator carries the tag of the transposed pattern. That
-    holds for `lineax.JacobianLinearOperator`, `lineax.FunctionLinearOperator`,
+    With this rule a transposed operator has the tag of the transposed pattern. This
+    applies to `lineax.JacobianLinearOperator`, `lineax.FunctionLinearOperator`,
     `lineax.TaggedLinearOperator` and the sparse operators in this package.
     """
     tag = select_sparsity_pattern_tag(tags)
@@ -222,7 +228,7 @@ lx.transpose_tags_rules.append(_transpose_sparsity_pattern_tag)
 
 
 def create_tag_from_coloring(coloring: ColoredPattern) -> ContentSparsityPatternTag:
-    """Build a content pattern tag that holds `coloring` and takes its entry order."""
+    """Build a content pattern tag that contains `coloring` and has its entry order."""
     indices, shape = read_coloring_indices(coloring)
     return ContentSparsityPatternTag(indices, shape, coloring)
 

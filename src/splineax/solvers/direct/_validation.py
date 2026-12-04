@@ -1,8 +1,8 @@
-"""The checks of the inputs and states that each direct solver accepts.
+"""Contains the checks of the operators and solver states of the direct solvers.
 
-Each direct solver factors a square matrix, so each one checks its input in `init` and
-in `init_symbolic`. Each one also needs matrix values to solve. The checks are here so
-that all solvers raise the same error message.
+Each direct solver factorizes a square matrix, so it checks its input in `init` and
+`init_symbolic`. Each one also needs matrix values to solve. The checks are in a shared
+module, so that all direct solvers raise the same error messages.
 """
 
 from typing import TypeVar
@@ -12,7 +12,7 @@ from lineax import AbstractLinearOperator
 from splineax.solvers.direct._symbolic_analysis import SymbolicAnalysisOnly
 
 FactorizationT = TypeVar("FactorizationT")
-"""The numeric factorization of a solvable state of the solver."""
+"""The type of the numeric factorization of a solver state."""
 
 
 def check_square_operator(operator: AbstractLinearOperator, solver_name: str) -> None:
@@ -35,9 +35,9 @@ def check_square_sparsity_pattern(shape: tuple[int, ...], solver_name: str) -> N
 def check_numeric_factorization(
     factorization: SymbolicAnalysisOnly | FactorizationT | None, solver_name: str
 ) -> FactorizationT:
-    """Return `factorization`, or raise `ValueError` for a state without matrix values.
+    """Return `factorization`, or raise `ValueError` if the state has no matrix values.
 
-    `None` is the symbolic-only operator of a `HybridState`.
+    `None` is the operator of a `HybridState` without matrix values.
     """
     match factorization:
         case SymbolicAnalysisOnly() | None:

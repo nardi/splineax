@@ -1,8 +1,8 @@
-"""The `Spsolve` solver, which wraps `jax.experimental.sparse.linalg.spsolve`.
+"""Contains the `Spsolve` solver, which calls `jax.experimental.sparse.linalg.spsolve`.
 
-`spsolve` needs no other library and runs on each backend, but it has no separate
-factorization phase. The state contains the sorted CSR matrix, and each solve factorizes
-the matrix again.
+`spsolve` is part of JAX and runs on each platform, but it has no separate factorization
+step. The solver state contains the CSR matrix with sorted indices, and each solve
+factorizes the matrix again.
 """
 
 import dataclasses
@@ -55,37 +55,39 @@ from splineax.solvers.direct._validation import (
 
 
 class SpsolveMatrix(eqx.Module):
-    """The matrix of a solvable Spsolve state."""
+    """The matrix of a Spsolve solver state."""
 
     operator: AbstractLinearOperator
-    """The sparse operator of the state, so that the state holds only arrays. A tagged
-    lineax operator is stored as the sparse matrix it materializes to."""
+    """The sparse operator of the state. A tagged Lineax operator is stored as the
+    sparse operator that it materializes to, so that the state contains only arrays and
+    no functions."""
     matrix: BCSR
-    """The sorted CSR matrix to solve."""
+    """The matrix in CSR format with sorted indices."""
     packed_structures: PackedStructures
-    """The lineax structure for ravel and unravel."""
+    """The input and output structures of the operator, for the ravel and unravel of
+    vectors."""
 
 
 class SpsolveState(eqx.Module):
-    """A Spsolve state.
+    """The solver state of `Spsolve`.
 
-    `spsolve` has no separate factorization phase, so the stateful API is a set of
-    no-ops. A state from `init_symbolic` has no matrix, so it is not solvable until
-    `update` gives it an operator.
+    `spsolve` has no separate factorization step, so the state contains only the matrix.
+    A state from `init_symbolic` has no matrix, so a solve needs an `update` with an
+    operator first.
     """
 
     factorization: SymbolicAnalysisOnly | SpsolveMatrix
-    """The matrix to solve, or `SymbolicAnalysisOnly` before any values are known."""
+    """The matrix, or `SymbolicAnalysisOnly` if the state has no matrix values."""
     diagnostics: SolverDiagnostics = eqx.field(default_factory=SolverDiagnostics)
-    """Always empty, since `spsolve` reports nothing about its factorization."""
+    """Always empty, because `spsolve` reports nothing about its factorization."""
 
     def track(self, solution: PyTree[Array]) -> "SpsolveState":
-        """No-op, since a Spsolve state owns no memory to order a release after."""
+        """Return the state unchanged, because it has no memory to release."""
         del solution
         return self
 
     def release(self) -> None:
-        """No-op, since a Spsolve state owns nothing to free."""
+        """Do nothing, because the state has no memory to release."""
 
 
 class SpsolveReordering(IntEnum):
@@ -114,13 +116,13 @@ def _spsolve(
     tol: float,
     reorder: "SpsolveReordering",
 ) -> Inexact[Array, " size"]:
-    """`spsolve` augmented with the sequential `vmap` rule it does not provide natively.
+    """Call `spsolve` with a batching rule that solves each batch index in a loop.
 
-    `jax.experimental.sparse.linalg.spsolve` has no batching rule, so `jax.vmap` over it
-    (and hence `jax.jacfwd`/`jax.jacrev`) would otherwise raise. `sequential_vmap` adds
-    a rule that loops over the batch via `lax.map`. `tol`/`reorder` are closed over
-    rather than passed through the `custom_vmap` boundary, where they would become
-    tracers that `spsolve` rejects as non-static parameters.
+    `jax.experimental.sparse.linalg.spsolve` has no batching rule, so `jax.vmap`,
+    `jax.jacfwd` and `jax.jacrev` of it raise an error. `sequential_vmap` adds a
+    batching rule that calls `jax.lax.map`. `tol` and `reorder` are not arguments of the
+    function with the batching rule, because its arguments are traced and `spsolve`
+    requires static values for them.
     """
 
     @custom_batching.sequential_vmap
@@ -138,7 +140,7 @@ def _spsolve(
 class Spsolve(AbstractLinearSolver[SpsolveState]):
     """A sparse direct solver that calls `jax.experimental.sparse.linalg.spsolve`.
 
-    The solver keeps the operator in CSR storage and does not convert it to a dense
+    The solver reads the operator in CSR format and does not convert it to a dense
     matrix. It is for the sparse operators of this package, `BCOOLinearOperator` and
     `BCSRLinearOperator`. On CUDA, `spsolve` computes a sparse QR factorization. On CPU,
     it calls `scipy.sparse.linalg.spsolve` through a host callback.
@@ -147,7 +149,7 @@ class Spsolve(AbstractLinearSolver[SpsolveState]):
     again. The stateful API (`init_symbolic`, `update` and the `release` of the state)
     exists so that `Spsolve` can replace `KLU` or `Pardiso`, but it does not save work.
 
-    This solver can only handle square nonsingular operators.
+    This solver can only solve with square nonsingular operators.
     """
 
     tol: float = eqx.field(default=1e-6, static=True)
@@ -170,12 +172,12 @@ class Spsolve(AbstractLinearSolver[SpsolveState]):
         options: SolverOptions,
         record_boundary: Callable[[BCSR], BCSR],
     ) -> SpsolveState:
-        """Sort `operator` into a solvable CSR state, no factorization.
+        """Return a solver state with the matrix of `operator` in CSR format with sorted
+        indices.
 
-        Shared by `init` and `update`'s rebuild path. Each of them passes the function
-        that records its own generic operation, so a rebuild does not record an `init`
-        boundary. `Spsolve` factors and solves in one fused call, so there is no analyze
-        or factor to record here.
+        `init` and `update` call this method. Each of them passes the function that
+        records its own operation, so a new state in `update` is not recorded as an
+        `init`.
         """
         check_square_operator(operator, "Spsolve")
 
@@ -194,10 +196,10 @@ class Spsolve(AbstractLinearSolver[SpsolveState]):
     def init_symbolic(
         self, sparsity: SparsityPatternLike, options: SolverOptions = {}
     ) -> SpsolveState:
-        """No-op symbolic init, for parity with `KLU`.
+        """Return a solver state without a matrix, which `update` fills.
 
-        `Spsolve` cannot pre-analyze a sparsity pattern, so this returns an empty state
-        that `update` fills with the first real operator.
+        `spsolve` cannot analyze a sparsity pattern before the solve. The method is in
+        the API of `Spsolve`, so that `Spsolve` can replace the other direct solvers.
         """
         del sparsity, options
         record_event(EventRecord("init_symbolic", outputs={"note": "no-op"}))
@@ -209,9 +211,9 @@ class Spsolve(AbstractLinearSolver[SpsolveState]):
         operator: AbstractLinearOperator,
         options: SolverOptions = {},
     ) -> SpsolveState:
-        """Rebuild the state from `operator`, since `Spsolve` reuses no factorization.
+        """Return a new solver state for `operator`.
 
-        Repeated calls with the same operator object are a no-op.
+        If `operator` is the operator object of `state`, `state` is returned unchanged.
         """
         match state.factorization:
             case SymbolicAnalysisOnly():
@@ -222,7 +224,7 @@ class Spsolve(AbstractLinearSolver[SpsolveState]):
                 assert_never(state.factorization)
         if is_factorized_operator(state.factorization, operator):
             return record_unchanged_update(state, operator, shape)
-        # `Spsolve` reuses nothing, so every changed operator is a full rebuild.
+        # `Spsolve` keeps no factorization, so each other operator gets a new state.
         return self._build(
             operator,
             options,
@@ -254,9 +256,9 @@ class Spsolve(AbstractLinearSolver[SpsolveState]):
             matrix = factorization.matrix
             packed_structures = factorization.packed_structures
             vector = ravel_vector(vector, packed_structures)
-            # `spsolve` requires the right-hand side to share the matrix dtype.
+            # `spsolve` requires the dtype of the matrix for the right-hand side.
             vector = vector.astype(matrix.dtype)
-            # Fused analyze+factor+solve, so no separate factorization is reused.
+            # `spsolve` analyzes, factorizes and solves in one call.
             data, indices, indptr, vector = record_operation(
                 (matrix.data, matrix.indices, matrix.indptr, vector),
                 "spsolve",

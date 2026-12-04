@@ -1,19 +1,23 @@
-"""Hybrid direct and iterative solving for sparse systems.
+"""Contains `HybridDirectIterative`, which combines a direct solver with an iterative
+solver.
 
-A direct solver factors a matrix once and then solves cheaply, but a new matrix needs a
-new factorization. When the matrix changes slowly, the factorization of an earlier
-matrix is still a good approximation of the inverse. `HybridDirectIterative` uses that
-factorization as the preconditioner of an iterative solver, and only factors again when
-the iterative solve cannot reach the tolerance within a small number of steps.
+A direct solver factorizes a matrix once, and then each solve with the factorization is
+fast. A new matrix needs a new factorization. If the matrix changes slowly, the
+factorization of an earlier matrix is an approximation of the inverse of the new matrix.
+`HybridDirectIterative` uses that factorization as the preconditioner of an iterative
+solver. It factorizes the new matrix only if the iterative solve does not reach the
+tolerance in a small number of steps.
 
-The iterative solver is one of the options in `IterativeOptions`. `RichardsonOptions`
-repeats the direct solve on the residual, which is iterative refinement. The Krylov
-options (`GMRESOptions`) use the same factorization as their preconditioner.
+The iterative solver is selected by one of the classes in `IterativeOptions`. With
+`RichardsonOptions`, each step solves with the factorization for the residual, which is
+iterative refinement. The Krylov solvers, such as `GMRESOptions`, use the factorization
+as their preconditioner.
 
-Every result is checked against the true residual `||b - A x||`. A solution that passes
-the check is returned as it is. One that fails, after a fresh factorization of the
-current matrix, is returned as NaN with a failed result. So the hybrid reaches the
-tolerance whenever a direct solve followed by refinement would.
+Each result is checked with the true residual `||b - A x||`. A solution that passes the
+check is returned unchanged. If a solution fails the check after a new factorization of
+the current matrix, it is returned as NaN with a failed result code. Thus
+`HybridDirectIterative` reaches the tolerance in each case in which a direct solve with
+iterative refinement reaches it.
 """
 
 import dataclasses
@@ -71,27 +75,27 @@ from splineax.solvers.iterative._residual import (
 
 
 class HybridDirectIterative(AbstractLinearSolver[HybridState[DirectStateT]]):
-    """A direct solver and an iterative solver that share one factorization.
+    """A combination of a direct solver and an iterative solver, which uses the
+    factorization of the direct solver as the preconditioner of the iterative solver.
 
-    The direct solver factors the matrix, and the iterative solver uses that
-    factorization as its preconditioner. When a solve gets a new operator and
-    `reuse_direct` is on, the factorization of the previous operator is tried first. The
-    iterative solve runs with a low step cap (`max_steps_stale`). If its true residual
-    reaches the tolerance, the old factorization stays. Otherwise the factorization is
-    made again for the new operator, and the iterative solve runs with the high step cap
+    If a solve gets a new operator and `reuse_direct` is enabled, the solve first tries
+    the factorization of the previous operator. The iterative solve then runs with a
+    small maximum number of steps (`max_steps_stale`). If the true residual reaches the
+    tolerance, the previous factorization is kept. Otherwise the new operator is
+    factorized, and the iterative solve runs with a larger maximum number of steps
     (`max_steps`).
 
-    The factorization is only reused when the operators share a sparsity pattern tag
-    (see `find_sparsity_pattern_tag`), and only through `update_and_compute`, which
-    `linear_solve` uses. Plain `update` always makes a new factorization. Reuse covers
-    solves that are not differentiated. A derivative solve updates the factorization
-    first.
+    The factorization is only kept if the operators have the same sparsity pattern tag
+    (see `find_sparsity_pattern_tag`), and only in `update_and_compute`, which
+    `linear_solve` calls. `update` always makes a new factorization. Only a solve that
+    is not differentiated keeps a stale factorization. A derivative solve updates the
+    factorization first.
 
-    A solution that never reaches the tolerance is returned as NaN with the result
-    `max_steps_reached`. Reuse never causes this, because the check after a new
-    factorization is the same as without reuse.
+    A solution that does not reach the tolerance is returned as NaN with the result
+    `max_steps_reached`. The reuse of a factorization does not cause this result,
+    because the check after a new factorization is the same as without reuse.
 
-    The wrapped solver must be square and nonsingular.
+    The operator must be square and nonsingular.
     """
 
     direct: SparseLinearSolver[DirectStateT]
@@ -99,24 +103,24 @@ class HybridDirectIterative(AbstractLinearSolver[HybridState[DirectStateT]]):
     iterative: SupportedIterativeOptions = GMRESOptions()
     """The iterative solver, with the options that are specific to it."""
     reuse_direct: bool | FactorizationReuseOptions = True
-    """Whether to try the factorization of the previous operator first. `False` makes a
-    new factorization for each new operator."""
+    """Whether a solve tries the factorization of the previous operator first. With
+    `False`, each new operator is factorized."""
     tol: float = eqx.field(default=1e-10, static=True)
     """The target relative residual, `||b - A x|| <= tol * ||b||`."""
 
     @cached_property
     def _stale_solver(self) -> AbstractLinearSolver[PyTree]:
-        """The iterative solver for a factorization of an earlier operator."""
+        """The iterative solver for the factorization of an earlier operator."""
         return self.iterative.build(self.tol, self.iterative.max_steps_stale)
 
     @cached_property
     def _fresh_solver(self) -> AbstractLinearSolver[PyTree]:
-        """The iterative solver for a factorization of the current operator."""
+        """The iterative solver for the factorization of the current operator."""
         return self.iterative.build(self.tol, self.iterative.max_steps)
 
     @cached_property
     def _reuse_options(self) -> FactorizationReuseDisabled | FactorizationReuseOptions:
-        """The options for reuse, read from `reuse_direct`."""
+        """The reuse setting for `reuse_direct`."""
         return select_reuse_options(self.reuse_direct)
 
     def init(
@@ -129,10 +133,11 @@ class HybridDirectIterative(AbstractLinearSolver[HybridState[DirectStateT]]):
     def init_symbolic(
         self, sparsity: SparsityPatternLike, options: SolverOptions = {}
     ) -> HybridState[DirectStateT]:
-        """Analyze a sparsity pattern through the direct solver.
+        """Return a solver state with the analysis of `sparsity` from the direct solver.
 
-        The state has no operator, so `update` must give it one before a solve. This
-        raises `AttributeError` if the direct solver has no symbolic phase.
+        The state has no operator, so a solve needs an `update` with an operator first.
+        If the direct solver has no `init_symbolic` method, this method raises
+        `AttributeError`.
         """
         return create_initial_hybrid_state(
             self.direct.init_symbolic(sparsity, options), None
@@ -144,11 +149,12 @@ class HybridDirectIterative(AbstractLinearSolver[HybridState[DirectStateT]]):
         operator: AbstractLinearOperator,
         options: SolverOptions = {},
     ) -> HybridState[DirectStateT]:
-        """Fold a new operator into `state` through the direct solver.
+        """Return `state` updated for `operator` with the `update` method of the direct
+        solver.
 
-        This makes a new factorization, so the returned state is not stale. It returns
-        the same state object when the direct solver did, so an unchanged operator is a
-        no-op.
+        The returned state has a factorization for `operator`, so it is not stale. If
+        the direct solver returns its state object unchanged, this method also returns
+        `state` unchanged.
         """
         inner_state = self.direct.update(state.inner_state, operator, options)
         if inner_state is state.inner_state:
@@ -162,15 +168,15 @@ class HybridDirectIterative(AbstractLinearSolver[HybridState[DirectStateT]]):
         vector: PyTree[Array],
         options: SolverOptions,
     ) -> tuple[PyTree[Array], RESULTS, SolveStatistics, HybridState[DirectStateT]]:
-        """Fold `operator` into `state` and solve, keeping the factorization if it
-        suffices.
+        """Update `state` for `operator` and solve for `vector`, and keep a stale
+        factorization if the solve with it is accurate enough.
 
-        When reuse applies, the factorization stays and the iterative solve decides
-        whether it is good enough. Otherwise this is `update` followed by `compute`.
+        If reuse applies, the iterative solve decides whether the stale factorization is
+        kept. Otherwise this method calls `update` and then `compute`.
         """
         previous = state.operator
-        # `update` makes a new factorization before the solve, which `_solve` does not
-        # see.
+        # `_solve` does not know about a new factorization from `update`, so the stats
+        # are set below.
         factored_by_update = False
         if operator is previous:
             updated_state = state
@@ -178,8 +184,7 @@ class HybridDirectIterative(AbstractLinearSolver[HybridState[DirectStateT]]):
             updated_state = self.update(state, operator, options)
             factored_by_update = True
         else:
-            # The factorization stays as it is until the solve shows that it is too far
-            # off, see `_solve`.
+            # The factorization is kept unless the solve with it fails, see `_solve`.
             updated_state = dataclasses.replace(
                 state,
                 operator=prepare_solver_state_operator(operator),
@@ -199,10 +204,11 @@ class HybridDirectIterative(AbstractLinearSolver[HybridState[DirectStateT]]):
         vector: PyTree[Array],
         options: SolverOptions,
     ) -> tuple[PyTree[Array], RESULTS, SolveStatistics]:
-        """Solve against `state`.
+        """Solve for `vector` with `state`.
 
-        A stale factorization that fails to reach the tolerance is made again for this
-        solve only. Use `update_and_compute` to keep the new factorization.
+        If the solve with a stale factorization does not reach the tolerance, the matrix
+        is factorized again for this solve only. To keep the new factorization, use
+        `update_and_compute`.
         """
         with compute_scope(vector, after=state) as vector:
             solution, result, stats, _ = self._solve(state, vector, options)
@@ -214,16 +220,17 @@ class HybridDirectIterative(AbstractLinearSolver[HybridState[DirectStateT]]):
         vector: PyTree[Array],
         options: SolverOptions,
     ) -> tuple[PyTree[Array], RESULTS, SolveStatistics, HybridState[DirectStateT]]:
-        """Solve against `state` and return the solution, result, statistics and new
-        state.
+        """Solve for `vector` with `state`, and return the solution, the result code,
+        the statistics and the new state.
 
-        With reuse off, this is one iterative solve against the current factorization.
-        With reuse on, it first tries the stale factorization with the low step cap, and
-        then makes a new factorization wherever that attempt failed.
+        If reuse is disabled, this is one iterative solve with the current
+        factorization. If reuse is enabled, the solve first tries the stale
+        factorization with `max_steps_stale`. If that solve fails, the matrix is
+        factorized again and solved with `max_steps`.
         """
         operator = check_numeric_factorization(state.operator, "HybridDirectIterative")
-        # The solvers in `lineax` expect JAX arrays, as `lineax.linear_solve` converts
-        # them.
+        # The Lineax solvers expect JAX arrays, because `lineax.linear_solve` converts
+        # the vector to arrays.
         vector = jtu.tree_map(inexact_asarray, vector)
         check_vector_structure(operator, vector)
         threshold = compute_convergence_threshold(operator, vector, self.tol)
@@ -287,9 +294,9 @@ class HybridDirectIterative(AbstractLinearSolver[HybridState[DirectStateT]]):
             condition=attempt,
         )
 
-        # Reduced across the batch dimension under `vmap`, so the flags below describe
-        # the refactor that `conditional_update` runs for the whole batch (see its
-        # docstring).
+        # The flag is reduced over the batch dimension of `jax.vmap`, so the flags below
+        # describe the refactorization that `conditional_update` runs for the whole
+        # batch.
         refactor = eqxi.unvmap_any(state.stale & ~accepted_stale)
         inner_state = conditional_update(
             self.direct.update, state.inner_state, operator, options, refactor
@@ -352,8 +359,9 @@ class HybridDirectIterative(AbstractLinearSolver[HybridState[DirectStateT]]):
         inner_state = state.inner_state
         operator = state.operator
         if operator is not None:
-            # Transposing a state fixes its factorization to one orientation, so a stale
-            # factorization is made again first, where it is stale.
+            # A transposed state solves only with the factorization of the transposed
+            # operator. Thus a stale factorization is updated for the current operator
+            # before the transpose.
             inner_state = conditional_update(
                 self.direct.update, inner_state, operator, options, state.stale
             )
@@ -387,15 +395,15 @@ class HybridDirectIterative(AbstractLinearSolver[HybridState[DirectStateT]]):
 
 HybridDirectIterative.__init__.__doc__ = """**Arguments:**
 
-- `direct`: the stateful direct solver. It supplies the factorization and must be square
-    and nonsingular.
+- `direct`: the direct solver, which computes the factorization. The operator must be
+    square and nonsingular.
 - `iterative`: the iterative solver and its options (see `IterativeOptions`). Defaults
     to `GMRESOptions()`.
-- `reuse_direct`: whether to try the factorization of the previous operator before
-    making a new one. `True` uses the default `FactorizationReuseOptions`, `False`
-    always makes a new factorization, and a `FactorizationReuseOptions` sets the limits.
-    Defaults to `True`.
-- `tol`: the target relative residual, `||b - A x|| <= tol * ||b||`. The threshold is
-    floored at machine precision, so a tolerance tighter than the working precision can
-    reach still succeeds. Defaults to `1e-10`.
+- `reuse_direct`: whether a solve tries the factorization of the previous operator
+    before it makes a new one. `True` uses the default `FactorizationReuseOptions`, and
+    `False` makes a new factorization for each new operator. A
+    `FactorizationReuseOptions` sets the limits. Defaults to `True`.
+- `tol`: the target relative residual, `||b - A x|| <= tol * ||b||`. The tolerance has
+    a lower limit of a multiple of the machine epsilon, so a solve with a smaller
+    tolerance than the precision allows can still succeed. Defaults to `1e-10`.
 """

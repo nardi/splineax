@@ -1,5 +1,5 @@
-"""Reading sparsity patterns from the inputs that the solvers and the tag functions
-accept.
+"""Contains the functions that read sparsity patterns from the inputs of the solvers and
+the tag functions.
 
 A sparsity pattern can come from a sparse matrix, a sparse operator, an asdex pattern or
 coloring, a dense boolean mask, a tag or a tagged Lineax operator. This module reads the
@@ -43,7 +43,7 @@ PatternSource = (
 TaggedOperator = (
     lx.JacobianLinearOperator | lx.FunctionLinearOperator | lx.TaggedLinearOperator
 )
-"""The lineax operators that a solver accepts when they carry a sparsity-pattern tag."""
+"""The lineax operators that a solver accepts when they have a sparsity-pattern tag."""
 
 SparsityPatternLike = (
     BCOO
@@ -100,7 +100,7 @@ def read_sparsity_pattern(
 
     A `BCOO`, a `BCSR` and their operators give `SparseMatrixCoordinates`, and the other
     forms give `SparsityPatternCoordinates`. A tag, a tagged Lineax operator and an
-    `asdex.ColoredPattern` hold the pattern as host-side data, so nothing is
+    `asdex.ColoredPattern` contain the pattern as host-side data, so nothing is
     materialized. Their entry order is the order in which a later solve pairs values
     with the indices. An unsupported input, or a tagged operator without concrete
     indices, raises a `TypeError` that names `solver_name`.
@@ -147,7 +147,7 @@ def read_concrete_sparsity_pattern(
     """Read a pattern's COO index array and shape as concrete numpy data.
 
     Returns `(None, None)` when the indices are traced, for a tagged lineax operator
-    whose tag carries no indices, and for any other lineax operator. A dense boolean
+    whose tag has no indices, and for any other lineax operator. A dense boolean
     mask lists its entries in row-major order, the same order asdex uses for it.
     """
     match pattern:
@@ -199,22 +199,23 @@ def create_sparsity_pattern_tag(
     columns or rows of that color, so the value of an entry outside the pattern is added
     to an entry in the pattern.
 
-    Attach the tag to operators through their `tags` argument. Two operators carrying
+    Attach the tag to operators through their `tags` argument. Two operators that have
     equal tags are asserted to have exactly the same index arrays, in the same order, so
-    a solver may reuse one operator's factorization for the other.
+    a solver can reuse the symbolic analysis of one operator for the other.
 
     Given a concrete `pattern`, the tag is content-hashed, so independently tagged
     operators with the same indices get equal tags. With no argument, or a pattern whose
-    indices are traced under jit, the tag instead carries a random id. Thread that one
-    tag object onto every operator sharing the pattern to mark them as equal.
+    indices are traced under jit, the tag contains a random id instead. Attach this tag
+    object to each operator that has the pattern.
 
-    A content-hashed tag also lets a solver turn a tagged
-    `lineax.JacobianLinearOperator` or `lineax.FunctionLinearOperator` into a `BCOO`.
-    The Jacobian coloring this needs is computed on first use and cached on the tag. A
-    pattern that already holds a coloring (an `asdex.ColoredPattern`) keeps it. Use
+    With a content-hashed tag, a solver can also materialize a tagged
+    `lineax.JacobianLinearOperator` or `lineax.FunctionLinearOperator` as a `BCOO`. The
+    Jacobian coloring that this needs is computed on first use and cached on the tag. If
+    the pattern already contains a coloring (an `asdex.ColoredPattern`), the tag keeps
+    it. Use
     [`splineax.create_sparsity_coloring_tag`][] to compute the coloring up front.
 
-    Given a tag, or a lineax operator that carries one, that tag is returned.
+    Given a tag, or a Lineax operator that has one, that tag is returned.
     """
     match pattern:
         case None:
@@ -259,8 +260,8 @@ def select_upper_triangle(tag: ContentSparsityPatternTag) -> UpperTriangleSelect
     The symmetric Pardiso matrix types read only the upper triangle in CSR form, and
     they need every diagonal entry stored, even a zero one. A matrix is first sorted
     into CSR order, which is row-major with sorted columns, so the selection is made in
-    that order. A diagonal entry that the pattern does not hold is added and points at a
-    zero value.
+    that order. A diagonal entry that the pattern does not contain is added, and its
+    position refers to a zero value.
 
     This reads the tag on the host, so it costs nothing per solve, and it is cached per
     tag.
@@ -296,8 +297,8 @@ def select_upper_triangle(tag: ContentSparsityPatternTag) -> UpperTriangleSelect
 def _match_transposed_entries(
     state_tag: ContentSparsityPatternTag, operator_tag: ContentSparsityPatternTag
 ) -> Integer[np.ndarray, " nse"] | None:
-    """Find which operator entry holds each entry of the state's matrix, if the operator
-    is its transpose.
+    """Find the operator entry that matches each entry of the matrix of the state, if
+    the operator is its transpose.
 
     Returns `entry_order` with `operator_values[entry_order]` listing the operator's
     values in the state's entry order, or None when the two patterns are not transposes

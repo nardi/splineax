@@ -1,4 +1,5 @@
-"""Conversion of the operators that the solvers accept into the operators they read.
+"""Contains the conversion of the operators that the solvers accept into sparse
+operators.
 
 A direct solver accepts a `BCOOLinearOperator`, a `BCSRLinearOperator`, or a Lineax
 operator with a sparsity-pattern tag. The functions here convert such an operator into a
@@ -57,14 +58,14 @@ def convert_to_sparse_operator(
 def prepare_solver_state_operator(
     operator: AbstractLinearOperator,
 ) -> AbstractLinearOperator:
-    """Return the operator that a solver state stores, which holds only arrays.
+    """Return the operator that a solver state stores, which has only array leaves.
 
-    A state can be carried through a `jax.lax.scan`, `jax.lax.while_loop` or
-    `jax.lax.cond`, which needs every leaf of it to be an array. A tagged
-    `lineax.JacobianLinearOperator` holds its function, which is a leaf that is not an
-    array. It is stored as the sparse matrix it materializes to instead, so
-    matrix-vector products with the stored operator are sparse products. An operator
-    that already holds only arrays, or that carries no sparsity-pattern tag to
+    A state can be the carry of a `jax.lax.scan` or `jax.lax.while_loop`, or an output
+    of `jax.lax.cond`, which needs every leaf of it to be an array. A tagged
+    `lineax.JacobianLinearOperator` contains its function, which is a leaf that is not
+    an array. Thus the state stores the sparse matrix that the operator materializes to,
+    and matrix-vector products with the stored operator are sparse products. An
+    operator that already has only array leaves, or that has no sparsity-pattern tag to
     materialize with, is stored as it is.
     """
     if all(eqx.is_array(leaf) for leaf in jax.tree.leaves(operator)):
@@ -79,10 +80,10 @@ def prepare_solver_state_operator(
 def shares_values(
     operator: AbstractLinearOperator, other: AbstractLinearOperator
 ) -> bool:
-    """Whether two sparse operators are built on the same array of values.
+    """Return whether two sparse operators contain the same array object of values.
 
-    This is a trace-time identity check, so it holds for an operator and its transpose,
-    and it does not hold for two operators that merely have equal values.
+    This is a trace-time identity check, so it is true for an operator and its
+    transpose, and false for two operators that only have equal values.
     """
     match operator, other:
         case (
@@ -99,9 +100,10 @@ def create_operator_from_sparsity_pattern(
 ) -> BCOOLinearOperator:
     """Build the operator that has the pattern of `tag` and the values `values`.
 
-    The values are in the entry order of the tag, and the operator carries the tag. The
-    `BCOO` is marked as sorted when the entries of the tag are in row-major order. A
-    transpose of a `BCOO` loses this mark, but the tag keeps the order of its entries.
+    The values are in the entry order of the tag, and the operator has the tag. The
+    `BCOO` is marked as sorted when the entries of the tag are in row-major order. The
+    transpose of a `BCOO` does not have this mark, but the tag of the transpose still
+    has the order of its entries.
     """
     indices = np.asarray(tag.indices, dtype=np.int64)
     entry_keys = indices[:, 0] * tag.shape[1] + indices[:, 1]

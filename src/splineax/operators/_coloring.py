@@ -1,4 +1,4 @@
-"""Jacobian colorings of sparsity patterns, in the direction names of Lineax.
+"""Contains the conversion of Jacobian colorings to the direction names of Lineax.
 
 asdex computes the colorings, and names their directions `"fwd"` and `"rev"`. Lineax
 names them `"fwd"` and `"bwd"`. This module converts between the two names, and moves a
@@ -26,7 +26,7 @@ AsdexMode = Literal["fwd", "rev"]
 def convert_direction_to_asdex_mode(
     jac: JacobianDirection | None,
 ) -> AsdexMode | None:
-    """Translate a Lineax direction into the mode name asdex uses."""
+    """Convert a Lineax direction into the mode name that asdex uses."""
     match jac:
         case "bwd":
             return "rev"
@@ -37,7 +37,7 @@ def convert_direction_to_asdex_mode(
 
 
 def convert_asdex_mode_to_direction(mode: str) -> JacobianDirection:
-    """Translate an asdex mode name into the Lineax direction."""
+    """Convert an asdex mode name into the Lineax direction."""
     match mode:
         case "fwd":
             return "fwd"
@@ -119,10 +119,10 @@ def find_reusable_mode(coloring: ColoredPattern) -> AsdexMode | None:
 def transpose_coloring(coloring: ColoredPattern) -> ColoredPattern | None:
     """Return a coloring of the transposed pattern, or None if it cannot be reused.
 
-    A column coloring of a matrix is a row coloring of its transpose, so the colors
-    carry over with the mode swapped. A symmetric (star) coloring has extra structure
-    that does not carry over this way, so the result is None and the transposed tag will
-    recolor.
+    A column coloring of a matrix is a row coloring of its transpose, so the colors stay
+    valid when the mode is swapped. A symmetric (star) coloring has extra structure that
+    is not valid for the transpose, so the result is None and the transposed tag is
+    colored again.
     """
     mode = find_reusable_mode(coloring)
     if mode is None:

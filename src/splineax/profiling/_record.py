@@ -1,4 +1,4 @@
-"""The record of one profiled operation.
+"""Defines `ProfileRecord`, the record of one profiled operation.
 
 It is a module of its own, so that `_render` and `_solve_profile` both use it and do not
 import each other.
@@ -24,10 +24,10 @@ class ProfileRecord:
 
     `operation` is the operation name. A **generic** operation (`init`, `init_symbolic`,
     `update`, `compute`, `track`, `release`) has `solver` None. A **solver-specific**
-    operation has `solver` set to the solver type (`KLU`, `Pardiso`, `Spsolve`,
-    `IterativeRefinement`) and `operation` set to the library function it ran
-    (`analyze`, `factor`, `solve_with_numeric`, ...). `inputs` and `outputs` hold the
-    fields rendered as `operation[inputs] => (outputs)`.
+    operation has `solver` set to the solver type, such as `KLU` or `Pardiso`, and
+    `operation` set to the library function it ran (`analyze`, `factor`,
+    `solve_with_numeric`, ...). `inputs` and `outputs` contain the fields rendered as
+    `operation[inputs] => (outputs)`.
     """
 
     operation: str

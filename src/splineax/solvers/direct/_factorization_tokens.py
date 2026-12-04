@@ -1,9 +1,9 @@
-"""The solution count of the factorization tokens of `KLU`, `Pardiso` and `CuDSS`.
+"""Contains the functions that order the release of a factorization after its solves.
 
-A native factorization must stay in memory until each solve that reads it has run.
-`track` of a state adds the solution to the count of its token, and orders the token
-after the solution. The `release` of the state uses the token, so it runs after the
-tracked solves.
+A native factorization must stay in memory until each solve that reads it has run. The
+`track` method of the `KLU`, `Pardiso` and `CuDSS` solver states calls
+`add_solution_dependency`, which makes the factorization token depend on the solution.
+The `release` method reads the token, so it runs after the tracked solves.
 """
 
 from collections.abc import Callable
@@ -35,10 +35,11 @@ def create_solution_witness(
     solution: Solution | PyTree[Array],
     record: Callable[[PyTree[Array], str], PyTree[Array]] = record_operation,
 ) -> PyTree[Array]:
-    """Return the values of `solution` as a witness for an execution order.
+    """Return the solution values, with their gradient stopped, for
+    `add_solution_dependency`.
 
-    `solution` is a Lineax `Solution` or a bare value pytree. The witness has no
-    gradient, so a tracked state stays usable inside `jax.grad` of the solve. `record`
+    `solution` is a Lineax `Solution` or a pytree of solution values. The gradient is
+    stopped, so that a tracked solver state has no tangent inside `jax.grad`. `record`
     records the `track` operation in an active profile.
     """
     value = solution.value if isinstance(solution, Solution) else solution
@@ -49,9 +50,10 @@ def create_solution_witness(
 def add_solution_dependency(
     token: CountedTokenT, witness: PyTree[Array]
 ) -> CountedTokenT:
-    """Return `token` with one more dependent solution, ordered after `witness`.
+    """Return `token` with one more dependent solution, and with a data dependency on
+    `witness`.
 
-    An operation that uses the returned token, such as a release, runs after the
+    An operation that reads the returned token, such as a release, runs after the
     computation of `witness`.
     """
     counted = token.n_dependent_solutions + jnp.int32(1)

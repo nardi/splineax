@@ -1,8 +1,9 @@
-"""The lazy import of the optional `spineax.cudss` binding.
+"""Contains the import and the availability check of the optional `spineax.cudss`
+module.
 
-The binding calls `jax.devices()` and loads the CUDA extension when it is imported, so
-the import is deferred until a solve runs. The state and the solver modules both call
-the binding, so these functions are in a module that neither of them owns.
+An import of `spineax.cudss` calls `jax.devices()` and loads the CUDA extension, so the
+import waits until a solve runs. `_state.py` and `_solver.py` both call `spineax.cudss`,
+so these functions are in a separate module.
 """
 
 import importlib.util
@@ -10,7 +11,8 @@ from types import ModuleType
 
 
 def is_cudss_available() -> bool:
-    """Return whether the optional cuDSS binding can be imported, without the import.
+    """Return whether `spineax.cudss` can be imported, without the import of
+    `spineax.cudss`.
 
     `importlib.util.find_spec` imports only the top-level `spineax` package and not its
     `cudss` submodule. The `cudss` submodule calls `jax.devices()` and loads the CUDA

@@ -1,10 +1,11 @@
-"""The interpreter that threads a solver state through the solves of a jaxpr.
+"""Contains `StateThreadingInterpreter`, the jaxpr interpreter that threads a solver
+state through the solves of a jaxpr.
 
-`StateThreadingInterpreter` evaluates the equations of a jaxpr in order. It sends a
-selected solve to the handlers in `primitives._linear_solve`, and each primitive in the
-handler table of `primitives` to its handler. It binds each other equation again without
-a change. The handlers receive the interpreter through the `NestedInterpreter` protocol,
-so they do not import this module.
+The interpreter evaluates the equations of a jaxpr in order. It passes a selected solve
+to the handlers in `primitives._linear_solve`, and each primitive in the handler table
+of `primitives` to its handler. It binds each other equation again without a change. The
+handlers get the interpreter through the `NestedInterpreter` protocol, so they do not
+import this module.
 """
 
 from collections.abc import Sequence
@@ -40,15 +41,15 @@ from splineax.transform.primitives import (
 _INLINE_PRIMITIVES = frozenset({"pjit", "jit", "closed_call", "core_call"})
 """The higher-order primitives whose body the interpreter inlines.
 
-Each is a pure staging boundary, so running its body in place computes the same values.
-`lineax` wraps every solve in one of these, so inlining is required, not an
-optimization.
+These primitives only stage their body, so the evaluation of the body in place gives the
+same values. `lineax` calls each solve inside one of these primitives, so the
+interpreter must inline them to find the solves.
 """
 
 
 class StateThreadingInterpreter:
-    """Walks a jaxpr like `eval_jaxpr`, threading one solver state through the
-    solves."""
+    """A jaxpr interpreter like `jax.core.eval_jaxpr`, which threads one solver state
+    through the solves."""
 
     threaded_state: ThreadedSolverState
     """The solve filter and the solver state threaded so far."""
@@ -59,11 +60,12 @@ class StateThreadingInterpreter:
     def create_child(
         self, solver_state: NoSolverState | PyTree
     ) -> "StateThreadingInterpreter":
-        """Return an interpreter for a nested body that starts from `solver_state`.
+        """Return an interpreter for a nested body, with `solver_state` as its initial
+        solver state.
 
-        The child has the same solve filter. Its solver state is separate, so the parent
-        does not see what the child threads until it adopts the solver state of the
-        child.
+        The child has the same solve filter and a separate `ThreadedSolverState`. The
+        parent gets the solver state of the child only if it calls
+        `adopt_nested_solver_state`.
         """
         return StateThreadingInterpreter(
             ThreadedSolverState(self.threaded_state.solver_filter, solver_state)
@@ -76,12 +78,12 @@ class StateThreadingInterpreter:
         args: Sequence[JaxprValue],
         tangent_args: Sequence[bool] = (),
     ) -> list[JaxprValue]:
-        """Evaluate the jaxpr against these argument values, returning its output
+        """Evaluate `jaxpr` with the argument values `args`, and return its output
         values.
 
-        `tangent_args` flags the arguments that carry tangents. A solve that depends on
-        one of them runs with the threaded state, and the state stays a function of the
-        primal values alone, see `thread_linear_solve`.
+        `tangent_args` marks the arguments that are tangents. A solve that depends on
+        one of them uses the threaded state, but the threaded state does not depend on
+        the tangent, see `thread_linear_solve`.
         """
         environment = JaxprEnvironment(jaxpr, consts, args, tangent_args)
         for eqn in jaxpr.eqns:
@@ -100,14 +102,15 @@ class StateThreadingInterpreter:
         environment: JaxprEnvironment,
         operand_is_tangent: Sequence[bool] = (),
     ) -> list[JaxprValue]:
-        """Produce one equation's output values, threading the state through a matched
-        solve.
+        """Return the output values of `eqn`, and thread the solver state through a
+        selected solve.
 
-        A matched `linear_solve_p` is threaded, and so is a matched solve that
-        `jax.vmap` batched if only its vector is batched. An inline primitive has its
-        body interpreted in place, a higher-order primitive that nests a matched solve
-        raises, and everything else is rebound as `jax.core.eval_jaxpr` would. A
-        threaded solve may rewrite `environment`, see `thread_linear_solve`.
+        A selected `linear_solve_p` is threaded, and so is a selected solve that
+        `jax.vmap` batched if only its vector is batched. The body of an inline
+        primitive is interpreted in place. A higher-order primitive without a handler
+        that contains a selected solve raises an error. Each other equation is bound
+        again, as in `jax.core.eval_jaxpr`. A threaded solve can change `environment`,
+        see `thread_linear_solve`.
         """
         primitive: Primitive = eqn.primitive
         solver_filter = self.threaded_state.solver_filter
@@ -164,13 +167,13 @@ class StateThreadingInterpreter:
         state_treedef: jax.tree_util.PyTreeDef,
         tangent_args: Sequence[bool] = (),
     ) -> tuple[list[JaxprValue], list[JaxprValue], jax.tree_util.PyTreeDef]:
-        """Interpret a nested body seeded with the carried state, returning its outputs.
+        """Interpret a nested body with the solver state from `state_leaves`, and take
+        the solver state of the body.
 
-        Runs a child interpreter over the body, threading the state rebuilt from
-        `state_leaves`, and adopts the solver state of the child. Returns the body's own
-        outputs, the threaded state's leaves, and that state's structure. The outgoing
-        structure may differ from the incoming one when a first solve creates the state,
-        which is why it is returned rather than assumed.
+        A child interpreter threads the solver state through the body. Returns the
+        outputs of the body, the leaves of the threaded state and the structure of the
+        threaded state. If the first solve in the body creates the state, the returned
+        structure is different from the structure of the input state.
         """
         child = self.create_child(
             jax.tree_util.tree_unflatten(state_treedef, state_leaves)

@@ -1,9 +1,10 @@
-"""Sparse materialization of tagged lineax operators.
+"""Contains `materialise_as_bcoo`, which materializes a tagged Lineax operator as a
+`BCOO`.
 
-A `lineax.JacobianLinearOperator` or `lineax.FunctionLinearOperator` that carries a
-content sparsity-pattern tag can be turned into a `BCOO` with asdex. The tag holds the
-pattern and a Jacobian coloring of it, so the conversion costs one JVP or VJP per color
-instead of one per column or row.
+A `lineax.JacobianLinearOperator` or `lineax.FunctionLinearOperator` that has a content
+sparsity-pattern tag can be materialized as a `BCOO` with asdex. The tag contains the
+pattern and a Jacobian coloring of it, so the materialization costs one JVP or VJP per
+color instead of one per column or row.
 
 A `lineax.FunctionLinearOperator` is treated as a linear function, so its matrix is the
 Jacobian of its `mv`. A `FunctionLinearOperator` of `jax.jvp(f, (x,), (v,))` therefore
@@ -37,15 +38,15 @@ def materialise_as_bcoo(operator: lx.AbstractLinearOperator) -> BCOOLinearOperat
 
     A `BCOOLinearOperator` is returned as it is, and a `BCSRLinearOperator` is
     converted. A `lineax.JacobianLinearOperator` or `lineax.FunctionLinearOperator` must
-    carry a tag from [`splineax.create_sparsity_pattern_tag`][] or
+    have a tag from [`splineax.create_sparsity_pattern_tag`][] or
     [`splineax.create_sparsity_coloring_tag`][] built from concrete indices. Its matrix
     is then computed with asdex, one JVP or VJP per color of the tag's coloring. The
     entries of the result are in the order of the tag's indices. A
     `lineax.TaggedLinearOperator` around either of them adds its own tags.
 
-    The direction of a tag's coloring is fixed if the tag holds one. Otherwise it is the
-    `jac` of a `lineax.JacobianLinearOperator`, and asdex picks it when `jac` is None or
-    for a `lineax.FunctionLinearOperator`.
+    If the tag contains a coloring, the direction of this coloring is used. Otherwise
+    the direction is the `jac` of a `lineax.JacobianLinearOperator`, and asdex selects
+    it when `jac` is None or for a `lineax.FunctionLinearOperator`.
 
     Inputs and outputs may be pytrees, which are raveled in leaf order. Only real dtypes
     are supported.
@@ -75,7 +76,8 @@ def _materialise_with_tags(
             # The same function lineax differentiates in `mv`.
             function = _NoAuxIn(fn, args)
         case lx.FunctionLinearOperator():
-            # A linear function has the same Jacobian everywhere, so zero will do.
+            # A linear function has the same Jacobian at each point, so the point is
+            # zero.
             function = operator.mv
             point = create_example_point(operator.in_structure())
             jac = None
@@ -104,7 +106,7 @@ def _checked_pattern_tag(
 ) -> ContentSparsityPatternTag:
     """Return the content pattern tag among `tags`, checking it fits `operator`.
 
-    Raises if there is no tag, if the tag carries no indices, if its shape does not
+    Raises if there is no tag, if the tag has no indices, if its shape does not
     match the operator, or if the operator has a complex dtype.
     """
     operator_name = type(operator).__name__

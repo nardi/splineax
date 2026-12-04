@@ -1,9 +1,9 @@
-"""Helpers for the symbolic zero tangents in custom JVP rules.
+"""Contains the functions that create, check and replace symbolic zero tangents.
 
-A custom JVP rule with `symbolic_zeros=True` receives `SymbolicZero` leaves for the
-inputs without a tangent. These helpers create such zeros, test for them and replace
-them. The rule of `linear_solve` uses them to skip a tangent solve when no input has a
-tangent. The transform uses them to rebuild a `custom_jvp` rule that expects arrays.
+A custom JVP rule with `symbolic_zeros=True` gets a `SymbolicZero` leaf for each input
+that has no tangent. The custom JVP rule of `linear_solve` uses these functions to skip
+the tangent solve if no input has a tangent. `splineax.thread_solver_state` uses them to
+call a custom JVP rule that expects arrays.
 """
 
 import equinox as eqx
@@ -16,18 +16,15 @@ from jaxtyping import Array, PyTree
 
 
 def create_symbolic_zero_tangents(primal: PyTree) -> PyTree:
-    """The all-zero tangent pytree matching `primal`, one `SymbolicZero` per leaf.
+    """Return a tangent pytree for `primal` with a `SymbolicZero` for each array leaf.
 
-    A custom JVP rule must return tangent outputs with the same container structure as
-    the primal outputs, and a solve returns a rich pytree: the solution value, the
-    RESULTS code, the stats, and the solver state. `SymbolicZero` leaves keep both
-    structures equal (unlike `Zero`, which is itself a pytree node and would change the
-    structure) while telling JAX no tangent flows there. Only the solution value carries
-    a real tangent.
+    A custom JVP rule must return tangent outputs with the pytree structure of the
+    primal outputs. A `SymbolicZero` is a pytree leaf, so it keeps this structure. A
+    `Zero` is a pytree node, so it changes the structure.
 
-    A leaf that is not an array, such as the function inside a stored
-    `lineax.JacobianLinearOperator`, gets `None`. `_StaticOutputs` drops those leaves
-    from the primal outputs too, so both structures still match.
+    A leaf that is not an array, such as the function of a
+    `lineax.JacobianLinearOperator`, gets `None`. `_StaticOutputs` in `_linear_solve.py`
+    removes these leaves from the primal outputs, so both structures stay equal.
     """
     return jtu.tree_map(
         lambda x: (
@@ -38,16 +35,16 @@ def create_symbolic_zero_tangents(primal: PyTree) -> PyTree:
 
 
 def has_tangent(tangent: PyTree) -> bool:
-    """Whether a tangent pytree holds any leaf that is not a symbolic zero."""
+    """Return whether `tangent` has a leaf that is not a symbolic zero."""
     return any(type(t) is not SymbolicZero for t in jtu.tree_leaves(tangent))
 
 
 def check_zero_tangent(tangent: PyTree, name: str) -> None:
-    """Raise if a tangent pytree holds any leaf that is not a symbolic zero.
+    """Raise an error if `tangent` has a leaf that is not a symbolic zero.
 
-    The solver, the options, and the state are constants of the differentiation: the
-    factorization does not depend differentiably on anything, so a tangent on them
-    means the caller differentiated something the solve cannot thread through.
+    The solve cannot differentiate with respect to the solver, the options or the solver
+    state. A tangent on one of them is an error, and `name` identifies the argument in
+    the error message.
     """
     if has_tangent(tangent):
         raise ValueError(
@@ -68,7 +65,8 @@ def create_zero_tangent_array(zero: SymbolicZero) -> Array | np.ndarray:
 
 
 def instantiate_tangent(primal: PyTree, tangent: PyTree) -> PyTree:
-    """Replace symbolic-zero leaves with concrete zero arrays, keeping real tangents."""
+    """Replace each symbolic zero in `tangent` with an array of zeros of its shape and
+    dtype."""
     return jtu.tree_map(
         lambda _, t: create_zero_tangent_array(t) if type(t) is SymbolicZero else t,
         primal,
@@ -77,5 +75,6 @@ def instantiate_tangent(primal: PyTree, tangent: PyTree) -> PyTree:
 
 
 def replace_symbolic_zeros_with_none(tangent: PyTree) -> PyTree:
-    """Replace symbolic-zero leaves with `None`, as equinox's filter JVP expects."""
+    """Replace each symbolic zero in `tangent` with `None`, which is how Equinox marks a
+    leaf without a tangent."""
     return jtu.tree_map(lambda t: None if type(t) is SymbolicZero else t, tangent)

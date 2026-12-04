@@ -1,8 +1,10 @@
-"""The profiles that are entered on each thread, and the lookup of the active profile.
+"""Contains the profiles that are entered on each thread, and the lookup of the active
+profile.
 
 A record callback looks up its profile when it fires, and a solver checks if a profile
-is active when it traces. Both read the state in this module. `SolveProfile` changes it
-when it is entered and exited.
+is active when it traces. Both read the state in this module. `SolveProfile` changes the
+state when it is entered and exited. The state is in a module of its own, because
+`_recording.py` and `_solve_profile.py` both use it.
 """
 
 import threading
@@ -55,14 +57,15 @@ def find_active_profile() -> "SolveProfile | None":
 
 
 def find_callback_profile() -> "SolveProfile | None":
-    """The profile a firing callback appends into, or None when no profile is open.
+    """Return the profile that a firing callback appends to, or None when no profile is
+    open.
 
     A callback fires on the thread that runs the compiled program. That is the thread
     that entered the profile for a small program, but XLA can run a larger one on a
-    thread of its own, where no profile is entered. This prefers the profile entered on
-    the current thread and otherwise falls back to the most recently entered one that is
-    still open. With several threads holding profiles at once, a callback on an XLA
-    thread cannot tell which of them it belongs to, so it picks the latest.
+    thread of its own, where no profile is entered. The function returns the profile
+    entered on the current thread, and otherwise the most recently entered profile that
+    is still open. If several threads have entered profiles at the same time, a callback
+    on an XLA thread cannot tell which of them it belongs to, so it uses the latest.
     """
     profile = find_active_profile()
     if profile is not None:
@@ -72,5 +75,5 @@ def find_callback_profile() -> "SolveProfile | None":
 
 
 def profiling_active() -> bool:
-    """Whether a `SolveProfile` is currently entered on this thread."""
+    """Return whether a `SolveProfile` is entered on this thread."""
     return bool(_read_profile_stack())

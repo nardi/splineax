@@ -1,9 +1,9 @@
 """Sparse linear solvers and sparse linear operators for JAX and Lineax.
 
-The solvers keep a state that holds a factorization. A later solve with a matrix of the
-same sparsity pattern can reuse the symbolic analysis or the factorization of the state.
-The top-level namespace contains the public names of the subpackages `solvers`,
-`operators`, `transform` and `profiling`.
+The splineax solvers have a state that contains a factorization. A later solve with a
+matrix that has the same sparsity pattern can reuse the symbolic analysis or the
+factorization in the state. The top-level namespace re-exports the public names of the
+subpackages `solvers`, `operators`, `transform` and `profiling`.
 
 The names that were renamed in 0.4.3 can still be imported under their old names, with a
 `DeprecationWarning`.

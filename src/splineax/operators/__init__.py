@@ -1,10 +1,11 @@
-"""Sparse linear operators, and the sparsity pattern tags that the solvers read.
+"""Contains the sparse linear operators and the sparsity pattern tags.
 
-`BCOOLinearOperator` and `BCSRLinearOperator` are Lineax operators for the sparse arrays
-of `jax.experimental.sparse`. A tag from `create_sparsity_pattern_tag` or
-`create_sparsity_coloring_tag` gives a dense or matrix-free Lineax operator a sparsity
-pattern, so that a sparse solver can factorize it. The package does not import
-`splineax.solvers`, so each solver module can import it.
+`BCOOLinearOperator` and `BCSRLinearOperator` are Lineax operators that contain a sparse
+matrix from `jax.experimental.sparse`. A tag from `create_sparsity_pattern_tag` or
+`create_sparsity_coloring_tag` gives a `lineax.JacobianLinearOperator` or
+`lineax.FunctionLinearOperator` a sparsity pattern, so that a sparse solver can
+materialize and factorize it. The package does not import `splineax.solvers`, so each
+solver module can import it.
 """
 
 import typing

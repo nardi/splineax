@@ -1,9 +1,10 @@
-"""Conversions between the sparse formats that the native solver libraries read.
+"""Contains the conversions between the sparse formats that the native solver libraries
+read.
 
-klujax reads COO arrays, and pardiso_mkl_jax, spineax and `jax.experimental.sparse`
-read sorted CSR arrays. The functions here read these arrays from a sparse operator,
-sort them and transpose them. Each solver keeps its own dtype policy, so no function
-here changes the dtype of the values.
+klujax reads COO arrays, and pardiso_mkl_jax, spineax and `jax.experimental.sparse` read
+sorted CSR arrays. The functions here read these arrays from a sparse operator, sort
+them and transpose them. Each solver has its own dtype policy, so no function here
+changes the dtype of the values.
 """
 
 import warnings
@@ -36,15 +37,14 @@ COOArrays = tuple[
 
 
 class PerformanceWarning(UserWarning):
-    """Raised when a sparse solver has to do work that a differently prepared input
-    would have avoided.
+    """Emitted when a sparse solver does work that it can skip for an input in another
+    form.
 
-    Currently only used by `Spsolve`, `Pardiso` and `CuDSS`, when their `init` sorts an
-    unsorted `BCOO` or `BCSR` operator before solving. All three need row-major sorted
-    indices and will silently sort them for you, but doing so on every `init` is
-    wasted work if the same operator is solved more than once. Passing an
-    already-sorted matrix (for a `BCOO`, call `.sort_indices()` once yourself)
-    avoids the warning and the repeated cost.
+    `Spsolve`, `Pardiso` and `CuDSS` emit it when they sort an unsorted `BCOO` or `BCSR`
+    matrix. All three need row-major sorted indices, and sort the matrix if it is not
+    sorted. If the same operator is solved more than once, the sort is repeated for
+    each solve. Pass an already-sorted matrix (for a `BCOO`, call `.sort_indices()`
+    once) to avoid the warning and the repeated cost.
     """
 
 
@@ -87,8 +87,8 @@ def extract_csr_arrays(matrix: BCSR) -> CSRArrays:
     """Read the CSR arrays of `matrix`, with int32 indices.
 
     The gradient of the values is stopped, because the native analysis and factorization
-    have no differentiation rule. The gradient with respect to the matrix goes through
-    the operator that Lineax carries, and the factorization is a constant.
+    have no differentiation rule. Lineax computes the gradient with respect to the
+    matrix with the operator, and the factorization is a constant.
     """
     return (
         matrix.indptr.astype(jnp.int32),

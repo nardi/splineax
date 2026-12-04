@@ -1,8 +1,8 @@
-"""The handlers for `remat`, `custom_jvp_call` and `custom_vjp_call`.
+"""Contains the handlers for `remat`, `custom_jvp_call` and `custom_vjp_call`.
 
-These primitives change how JAX differentiates a function. Each handler rebuilds the
-wrapped function so that it also takes and returns the leaves of the solver state, and
-keeps the differentiation behavior of the original.
+These primitives change how JAX differentiates a function. Each handler creates the
+function again, so that it also takes and returns the leaves of the solver state. The
+new function is differentiated in the same way as the original function.
 """
 
 from collections.abc import Callable
@@ -29,14 +29,13 @@ from splineax.transform._protocols import NestedInterpreter
 def thread_remat(
     interpreter: NestedInterpreter, eqn: JaxprEqn, operands: list[JaxprValue]
 ) -> list[JaxprValue]:
-    """Thread the state through a `remat` whose body holds a matched solve.
+    """Thread the solver state through a `remat` whose body contains a selected solve.
 
-    `remat` is not inlined, since that would drop the rematerialization it exists for.
-    Its body instead takes the state's leaves as extra operands and returns the threaded
-    state's leaves as extra outputs, and the wrapper is rebound so the checkpointing is
-    kept. Unlike a loop, a `remat` runs once and imposes no fixed carry, so a first
-    solve inside it may create the state, and the incoming and outgoing states may
-    differ in structure.
+    `remat` is not inlined, because then the rematerialization would be lost. The new
+    body takes the leaves of the solver state as additional operands, and returns the
+    leaves of the threaded state as additional outputs. `remat` is bound again with the
+    new body. Unlike a loop, a `remat` runs once and has no carry, so the first solve
+    can be inside it. Then the input and output solver states have different structures.
     """
     body = cast(Jaxpr, eqn.params["jaxpr"])
     state_leaves, state_treedef = jax.tree_util.tree_flatten(
@@ -46,7 +45,8 @@ def thread_remat(
     output_state_treedef = state_treedef
 
     def new_body(*args: JaxprValue) -> list[JaxprValue]:
-        """Run the checkpointed body, threading the state alongside its operands."""
+        """Interpret the body of `remat`, with the solver state from the additional
+        operands."""
         nonlocal output_state_treedef
         outputs, out_leaves, output_state_treedef = interpreter.interpret_nested_body(
             body,
@@ -72,19 +72,19 @@ def thread_remat(
 def thread_custom_jvp_call(
     interpreter: NestedInterpreter, eqn: JaxprEqn, operands: list[Array]
 ) -> list[Array]:
-    """Thread the state through a `custom_jvp` call whose function holds a matched
-    solve.
+    """Thread the solver state through a `custom_jvp` call whose function contains a
+    selected solve.
 
-    The function is rebuilt as a `custom_jvp` that takes the state's leaves as extra
-    arguments and returns the threaded state's leaves as extra outputs. Its primal runs
-    the original function under the interpreter, so its solves thread the state. Its
-    differentiation rule runs the jaxpr of the original rule under the interpreter in
-    the same way, so a solve in the rule threads the state as well. The state leaves get
-    zero tangents, since a state is not a differentiable quantity.
+    The new `custom_jvp` function takes the leaves of the solver state as additional
+    arguments, and returns the leaves of the threaded state as additional outputs. Its
+    primal function interprets the original function, so its solves use the threaded
+    state. Its JVP rule interprets the jaxpr of the original rule in the same way. The
+    tangents of the solver state leaves are zero, because the solver state is not
+    differentiable.
 
-    Like `remat` and unlike a loop, a custom-derivative call runs once and imposes no
-    fixed carry, so a first solve inside it may create the state, and the incoming and
-    outgoing states may differ in structure.
+    Like `remat`, a `custom_jvp` call runs once and has no carry. Thus the first solve
+    can be inside it, and then the input and output solver states have different
+    structures.
     """
     call_jaxpr = cast(ClosedJaxpr, eqn.params["call_jaxpr"])
     num_consts = cast(int, eqn.params["num_consts"])
@@ -97,7 +97,7 @@ def thread_custom_jvp_call(
     output_state_treedef = state_treedef
 
     def threaded_primal(*arguments: Array) -> list[Array]:
-        """Interpret the original function, threading the state alongside its
+        """Interpret the original function, with the solver state from the additional
         arguments."""
         nonlocal output_state_treedef
         outputs, out_leaves, output_state_treedef = interpreter.interpret_nested_body(
@@ -114,19 +114,19 @@ def thread_custom_jvp_call(
     def threaded_jvp_rule(
         primals: tuple[Array, ...], tangents: tuple[Array | SymbolicZero, ...]
     ) -> tuple[list[Array], list[Array | SymbolicZero]]:
-        """Interpret the jaxpr of the original rule with the state threaded through
-        it."""
+        """Interpret the jaxpr of the original rule with the threaded solver state."""
         operand_primals = list(primals[:num_operands])
         operand_tangents = list(tangents[:num_operands])[num_consts:]
         if not original_symbolic_zeros:
-            # A rule that did not ask for symbolic zeros gets arrays, as JAX would give.
+            # A rule without `symbolic_zeros=True` gets arrays of zeros, as in JAX.
             operand_tangents = [
                 create_zero_tangent_array(tangent)
                 if type(tangent) is SymbolicZero
                 else tangent
                 for tangent in operand_tangents
             ]
-        # The rule takes the primals after the constants, and only the nonzero tangents.
+        # The rule takes the primal values after the constants, and only the tangents
+        # that are not symbolic zeros.
         tangent_is_zero = [
             type(tangent) is SymbolicZero for tangent in operand_tangents
         ]
@@ -140,8 +140,8 @@ def thread_custom_jvp_call(
         num_rule_arguments = num_primals + len(nonzero_tangents)
 
         def interpret_rule(*flat_arguments: Array) -> list[Array]:
-            """Interpret the rule's jaxpr, returning its outputs then the state
-            leaves."""
+            """Interpret the jaxpr of the rule, and return its outputs and then the
+            leaves of the solver state."""
             outputs, out_leaves, _ = interpreter.interpret_nested_body(
                 rule_jaxpr,
                 rule_consts,
@@ -152,9 +152,10 @@ def thread_custom_jvp_call(
             )
             return [*outputs, *out_leaves]
 
-        # Staging the rule keeps its primal values traced. Run eagerly, a concrete
-        # scalar would reach a rebuilt operator as a Python scalar, which equinox treats
-        # as static, so a closure-converted function would reject it.
+        # The rule is staged, so that its primal values stay traced. Without staging, a
+        # concrete scalar would be a Python scalar in a reconstructed operator. Equinox
+        # makes a Python scalar static, and a closure-converted function then raises an
+        # error for it.
         flat_results = jax.jit(interpret_rule)(
             *operand_primals[num_consts:],
             *nonzero_tangents,
@@ -176,7 +177,7 @@ def thread_custom_jvp_call(
         ]
         return [*out_primals, *out_leaves], [*out_tangents, *state_tangents]
 
-    # The type stubs of JAX leave symbolic zeros out of the tangent type of a rule.
+    # The type stubs of JAX do not include symbolic zeros in the tangent type of a rule.
     threaded_function.defjvp(
         cast(Callable[..., tuple[list[Array], list[Array]]], threaded_jvp_rule),
         symbolic_zeros=True,
@@ -192,16 +193,17 @@ def thread_custom_jvp_call(
 def thread_custom_vjp_call(
     interpreter: NestedInterpreter, eqn: JaxprEqn, operands: list[Array]
 ) -> list[Array]:
-    """Thread the state through a `custom_vjp` call whose function holds a matched
-    solve.
+    """Thread the solver state through a `custom_vjp` call whose function contains a
+    selected solve.
 
-    The function is rebuilt as a `custom_vjp` that takes the state's leaves as extra
-    arguments and returns the threaded state's leaves as extra outputs. Its primal and
-    its forward function run the original ones under the interpreter, so their solves
-    thread the state. The forward function also saves the state as a residual. Its
-    backward function is the original one, traced to a jaxpr and interpreted with that
-    state, so its solves reuse the forward factorization. The state leaves get no
-    cotangent, since a state is not a differentiable quantity.
+    The new `custom_vjp` function takes the leaves of the solver state as additional
+    arguments, and returns the leaves of the threaded state as additional outputs. Its
+    primal function and its forward function interpret the original functions, so their
+    solves use the threaded state. The forward function also returns the solver state as
+    a residual. The backward function traces the original backward function to a jaxpr
+    and interprets it with this solver state, so its solves use the factorization of the
+    forward function. The solver state leaves have no cotangent, because the solver
+    state is not differentiable.
     """
     call_jaxpr = cast(ClosedJaxpr, eqn.params["call_jaxpr"])
     num_consts = cast(int, eqn.params["num_consts"])
@@ -217,7 +219,7 @@ def thread_custom_vjp_call(
     num_original_residuals = 0
 
     def threaded_primal(*arguments: Array) -> list[Array]:
-        """Interpret the original function, threading the state alongside its
+        """Interpret the original function, with the solver state from the additional
         arguments."""
         nonlocal output_state_treedef
         outputs, out_leaves, output_state_treedef = interpreter.interpret_nested_body(
@@ -234,14 +236,15 @@ def thread_custom_vjp_call(
     def threaded_forward(
         *arguments: Array | CustomVJPPrimal,
     ) -> tuple[list[Array], list[Array]]:
-        """Interpret the original forward function, which returns the outputs and
+        """Interpret the original forward function, which returns the outputs and the
         residuals.
 
-        The state it returns is a residual too, for the backward function to use.
+        The returned solver state is also a residual, which the backward function uses.
         """
         nonlocal output_state_treedef, num_original_residuals
         if symbolic_zeros:
-            # The rule sees each argument as a value with a flag for a nonzero tangent.
+            # The forward function gets each argument as a value and a flag that says
+            # whether it has a tangent.
             operand_values = [cast(CustomVJPPrimal, a).value for a in arguments]
             nonzero_flags = [cast(CustomVJPPrimal, a).perturbed for a in arguments]
         else:
@@ -257,9 +260,9 @@ def thread_custom_vjp_call(
             operand_values[num_operands:],
             state_treedef,
         )
-        # The forward jaxpr returns the residuals first and leaves out the ones that are
-        # also an operand, which the original backward function expects in place. The
-        # indices count the constants, too.
+        # The forward jaxpr returns the residuals first. It does not return a residual
+        # that is also an operand, but the original backward function expects it at its
+        # place. The indices include the constants.
         num_residuals = len(results) - num_outputs
         pruned_residuals = iter(results[:num_residuals])
         _, _, input_forwards = eqn.params["out_trees"]()
@@ -273,11 +276,12 @@ def thread_custom_vjp_call(
     def threaded_backward(
         residuals: list[Array], cotangents: list[Array | SymbolicZero]
     ) -> tuple[Array | None, ...]:
-        """Interpret the original backward function, threading the state it was given.
+        """Interpret the original backward function with the solver state from the
+        residuals.
 
-        The backward function is traced to a jaxpr, so its solves are found and run
-        under an interpreter seeded with the state that the forward function returned. A
-        solve of a cotangent reads that state without replacing it.
+        The backward function is traced to a jaxpr, and an interpreter with the solver
+        state from the forward function interprets it. A solve of a cotangent reads this
+        solver state and does not replace it.
         """
         original_residuals = residuals[:num_original_residuals]
         state_residuals = residuals[num_original_residuals:]
@@ -288,14 +292,15 @@ def thread_custom_vjp_call(
             if type(cotangent) is not SymbolicZero
         ]
         result_is_zero: list[bool] = []
-        # A residual that is a concrete value stays one while the function is traced,
-        # since a backward function may branch on it in Python.
+        # A residual with a concrete value stays concrete while the function is traced,
+        # because a backward function can use it in a Python condition.
         residual_is_traced = [
             isinstance(residual, jax.core.Tracer) for residual in original_residuals
         ]
 
         def call_backward(*flat_arguments: Array) -> list[Array]:
-            """Call the original backward function, leaving out its zero cotangents."""
+            """Call the original backward function, without the cotangents that are
+            symbolic zeros."""
             dynamic_values = iter(flat_arguments)
             full_residuals = [
                 next(dynamic_values) if is_traced else residual
@@ -324,9 +329,11 @@ def thread_custom_vjp_call(
             num_arguments = len(backward_arguments)
 
             def interpret_backward(*flat_arguments: Array) -> list[Array]:
-                """Interpret the traced backward function with the state seeded."""
-                # The parent does not adopt the solver state of this child, since a
-                # solve of a cotangent reads the forward state without replacing it.
+                """Interpret the traced backward function with the solver state from the
+                residuals."""
+                # The parent does not take the solver state of this child, because a
+                # solve of a cotangent does not replace the solver state of the forward
+                # function.
                 backward_interpreter = interpreter.create_child(
                     jax.tree_util.tree_unflatten(
                         output_state_treedef,
@@ -341,8 +348,8 @@ def thread_custom_vjp_call(
                     + [True] * len(live_cotangents),
                 )
 
-            # Staging the interpreted function lets the `init` that `lineax` built for
-            # each solve, which the threaded state replaces, be pruned as dead.
+            # The interpreted function is staged, so that `prune_dead_equations` can
+            # remove the `init` equations that `lineax` created for each solve.
             staged_backward = prune_dead_equations(
                 make_jaxpr(interpret_backward)(*backward_arguments, *state_residuals)
             )
@@ -367,7 +374,8 @@ def thread_custom_vjp_call(
         threaded_forward, threaded_backward, symbolic_zeros=symbolic_zeros
     )
     threaded_results = threaded_function(*operands, *state_leaves)
-    # The state is not differentiable, so later equations see it as having no tangent.
+    # The solver state is not differentiable, so its variables are not marked as
+    # tangents.
     interpreter.threaded_state.solver_state = jax.tree_util.tree_unflatten(
         output_state_treedef,
         [jax.lax.stop_gradient(leaf) for leaf in threaded_results[num_outputs:]],

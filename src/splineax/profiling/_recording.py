@@ -1,4 +1,4 @@
-"""The functions that record solver operations into the active profile.
+"""Contains the functions that record solver operations into the active profile.
 
 The solvers call these functions while JAX traces them. Each function adds a host
 callback to the traced program only when a profile is active, so profiling costs nothing
@@ -29,10 +29,12 @@ _COMPUTE_DEPTH = threading.local()
 
 
 def hash_sparsity_pattern(tag: object | None) -> str | None:
-    """A short hex digest of a sparsity-pattern tag, or None when there is no tag.
+    """Return a short hex digest of a sparsity-pattern tag, or None when there is no
+    tag.
 
-    Reuses the tag's own hash, so two operators the solver treats as one pattern (equal
-    tags) get the same digest. Consistent within a run, but not stable across runs.
+    The digest is computed from the hash of the tag, so two operators that a solver
+    treats as one pattern (equal tags) get the same digest. The digest is the same
+    within a run, but it can change between runs.
     """
     if tag is None:
         return None
@@ -45,13 +47,14 @@ _CarrierT = TypeVar("_CarrierT", bound=PyTree)
 
 @contextlib.contextmanager
 def compute_scope(carrier: _CarrierT, after: PyTree = ()) -> Iterator[_CarrierT]:
-    """Emit the generic `compute` boundary once, at the outermost solver's `compute`.
+    """Record the generic `compute` operation once, for the outermost of nested solvers.
 
-    A wrapping solver's `compute` (e.g. `HybridDirectIterative`) calls an inner solver's
-    `compute`, and this suppresses the inner boundary so one user solve is one generic
-    `compute`, with every solver-specific operation nested under it. The block receives
-    `carrier` with the boundary record entangled, as `record_operation` returns it. Pass
-    the solver state as `after`, so that the boundary fires after the state is ready.
+    The `compute` of a solver that contains another solver, such as
+    `HybridDirectIterative`, calls the `compute` of the inner solver. Only the outermost
+    call records a `compute`, so one solve is one generic `compute`, and every
+    solver-specific operation is nested under it. The block receives `carrier` entangled
+    with the record, as `record_operation` returns it. Pass the solver state as `after`,
+    so that the record fires after the state is ready.
     """
     depth = getattr(_COMPUTE_DEPTH, "depth", 0)
     if depth == 0:
@@ -72,7 +75,7 @@ class _RecordCallback:
     """
 
     operation: str
-    """The operation name the record carries."""
+    """The name of the operation of the record."""
 
     solver: str | None
     """The solver type for a solver-specific operation, or None for a generic one."""
@@ -84,7 +87,8 @@ class _RecordCallback:
     """The output fields known at trace time, used when `outputs_fn` is None."""
 
     outputs_fn: Callable[[ProfileFields], ProfileFields] | None
-    """Builds the output fields from the converted runtime values, or None."""
+    """The function that builds the output fields from the converted runtime values, or
+    None."""
 
     value_ndims: dict[str, int]
     """The number of dimensions of each runtime value, without the dimensions of
@@ -159,8 +163,8 @@ class _RecordCallback:
 
 
 def _to_python(value: np.ndarray) -> ProfileValue:
-    """Convert a runtime array handed to the callback into a plain Python
-    scalar/list."""
+    """Convert a runtime array of the callback into a Python scalar, or into a list if
+    it has more than one element."""
     array = np.asarray(value)
     if array.size == 1:
         return array.reshape(()).item()
@@ -183,7 +187,7 @@ class EventRecord(NamedTuple):
     """The fields of one record that `record_event` writes."""
 
     operation: str
-    """The operation name the record carries."""
+    """The name of the operation of the record."""
 
     solver: str | None = None
     """The solver type for a solver-specific operation, or None for a generic one."""
@@ -247,7 +251,7 @@ def record_operation(
     of `carrier` are entangled and the other leaves are returned as they are.
 
     `solver` is None for a generic operation, or the solver type for a solver-specific
-    one. `inputs` and `outputs` are fields known at profile time. `dynamic` holds
+    one. `inputs` and `outputs` are fields known at profile time. `dynamic` contains
     runtime output arrays (rcond, residual norms, step, ...) that are read on the host
     and merged into the outputs. `inputs` may be a callable, evaluated only when a
     profile is active, so a caller can defer work (like reading index arrays) that would
@@ -265,8 +269,8 @@ def record_operation(
     refinement, is recorded only when it runs, and the callback is not in a `lax.cond`.
 
     Under `jax.vmap`, the callback fires one time and appends one record for each batch
-    element. With no profile active this returns `carrier` before emitting anything, so
-    the traced program is left untouched and profiling stays free when it is off. Which
+    element. With no profile active this returns `carrier` before it adds a callback, so
+    the traced program does not change and profiling costs nothing when it is off. Which
     profile a firing appends into is decided when it fires, by looking up the active
     profile inside the callback, so a call to an already-compiled function made outside
     any `with` block records nothing.
@@ -279,10 +283,10 @@ def record_operation(
         return carrier
     witnesses = leaves + jtu.tree_leaves(eqx.filter(after, eqx.is_array))
     input_fields = _input_fields(inputs)
-    # Split `outputs` into its two shapes up front, so `_RecordCallback` holds each in a
-    # field of its own type. Checked against `Mapping` rather than `callable`, since a
-    # `Mapping` could itself implement `__call__` and `callable` alone would not rule
-    # that branch out.
+    # Split `outputs` into its two forms before the callback is built, so
+    # `_RecordCallback` has each in a field of its own type. Checked against `Mapping`
+    # rather than `callable`, since a `Mapping` could itself implement `__call__` and
+    # `callable` alone would not rule that branch out.
     if outputs is None or isinstance(outputs, Mapping):
         outputs_fn = None
         static_outputs = dict(outputs or {})
@@ -303,7 +307,7 @@ def record_operation(
         outputs_fn=outputs_fn,
         value_ndims={key: value.ndim for key, value in dynamic_values.items()},
     )
-    # A witness only orders the callback and carries no gradient. The callback is pure,
+    # A witness only orders the callback and has no gradient. The callback is pure,
     # so when XLA removes the operation, the record is removed as well.
     token = entangle(jnp.zeros((), jnp.int32), *map(jax.lax.stop_gradient, witnesses))
     witness = jax.pure_callback(

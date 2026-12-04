@@ -1,7 +1,8 @@
-"""The hybrid solver, which combines a direct solver and an iterative solver.
+"""Contains `HybridDirectIterative`, which combines a direct solver with an iterative
+solver, and its settings.
 
-The package is a sibling of `direct` and `iterative`, because the hybrid solver uses
-one solver of each kind.
+`HybridDirectIterative` contains one solver of each kind, so this package imports from
+`direct` and `iterative`, and is not part of either.
 """
 
 from ._factorization_reuse import FactorizationReuseOptions as FactorizationReuseOptions
