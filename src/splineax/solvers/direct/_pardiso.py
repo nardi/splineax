@@ -34,7 +34,11 @@ from splineax.operators._sparsity_pattern_tags import (
     operator_pattern_tag,
 )
 from splineax.operators._sparsity_patterns import (
+    AlignedTranspose,
+    NotTransposed,
+    ReorderedTranspose,
     SparsityPatternLike,
+    compare_transposed_patterns,
     read_sparsity_pattern,
     select_upper_triangle,
     sparsity_pattern_tag,
@@ -53,7 +57,9 @@ from splineax.solvers.direct._operation_records import (
     record_unchanged_update,
 )
 from splineax.solvers.direct._symbolic_analysis import (
+    SymbolicAnalysisNotReusable,
     SymbolicAnalysisOnly,
+    SymbolicAnalysisReusable,
     check_symbolic_analysis_reuse,
     is_factorized_operator,
     update_state_for_transposed_operator,
@@ -447,27 +453,31 @@ class Pardiso(AbstractLinearSolver[PardisoState]):
             case SymbolicAnalysisOnly():
                 # A symbolic-only state from `init_symbolic` deferred the analysis, so the
                 # first update must analyze from scratch regardless of the tag.
-                reuse_block: str | None = "Symbolic-only state"
+                reuse: SymbolicAnalysisReusable | SymbolicAnalysisNotReusable = (
+                    SymbolicAnalysisNotReusable("Symbolic-only state")
+                )
             case PardisoNumericFactorization():
-                reuse_block = check_symbolic_analysis_reuse(state.sparsity_tag, tag)
-        if reuse_block is not None:
-            transposed_state = update_state_for_transposed_operator(
-                self, state, operator, tag, options, "Pardiso"
-            )
-            if transposed_state is not None:
-                return transposed_state
-        if reuse_block is None:
-            # Same pattern, new values. Refactor against the stored analysis.
-            state = record_reused_update(state, operator, tag, state.shape)
-            return self._refactor(state, operator, tag)
+                reuse = check_symbolic_analysis_reuse(state.sparsity_tag, tag)
+        match reuse:
+            case SymbolicAnalysisReusable():
+                # Same pattern, new values. Refactor against the stored analysis.
+                state = record_reused_update(state, operator, tag, state.shape)
+                return self._refactor(state, operator, tag)
+            case SymbolicAnalysisNotReusable(reason=reason):
+                pass
+        match compare_transposed_patterns(state.sparsity_tag, tag):
+            case AlignedTranspose() | ReorderedTranspose() as transpose:
+                return update_state_for_transposed_operator(
+                    self, state, operator, tag, transpose, options, "Pardiso"
+                )
+            case NotTransposed():
+                pass
         # Cannot reuse the analysis, so analyze from scratch. Recorded as a rebuild, with the
         # reason, so the analyze below is attributed to it rather than read as a first init.
         return self._analyze_and_factor(
             operator,
             tag,
-            lambda csr: record_rebuilt_update(
-                csr, operator, tag, state.shape, reuse_block
-            ),
+            lambda csr: record_rebuilt_update(csr, operator, tag, state.shape, reason),
         )
 
     def _refactor(

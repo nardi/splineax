@@ -1,9 +1,9 @@
 """Tests for the shared update of a solver state with a transposed operator.
 
-A solver that can solve `A^T` through its factorization of `A` reports it with
-`transposes_cheaply`. `update_state_for_transposed_operator` then folds an operator with the
-transposed pattern into the state through the solver's own `update` and `transpose`. These
-tests use a stub solver, so they check that logic apart from any backend.
+`compare_transposed_patterns` finds an operator whose pattern is the transpose of the
+pattern of a state. `update_state_for_transposed_operator` then updates the state with
+such an operator through the solver's own `update` and `transpose`. These tests use a stub
+solver, so they check that logic apart from any backend.
 """
 
 from __future__ import annotations
@@ -15,7 +15,6 @@ import jax
 import jax.numpy as jnp
 import lineax as lx
 import numpy as np
-import pytest
 from jax.experimental.sparse import BCOO, BCSR
 
 import splineax as splx
@@ -25,7 +24,12 @@ from splineax.operators._sparsity_pattern_tags import (
     operator_pattern_tag,
     select_sparsity_pattern_tag,
 )
-from splineax.operators._sparsity_patterns import compare_transposed_patterns
+from splineax.operators._sparsity_patterns import (
+    AlignedTranspose,
+    NotTransposed,
+    ReorderedTranspose,
+    compare_transposed_patterns,
+)
 from splineax.solvers.direct._symbolic_analysis import (
     SymbolicAnalysisOnly,
     update_state_for_transposed_operator,
@@ -65,13 +69,8 @@ class StubState:
 class StubSolver:
     """A solver that records the operators its `update` receives and flips `transposed`."""
 
-    def __init__(self, reports_cheap_transpose: bool) -> None:
-        self.reports_cheap_transpose = reports_cheap_transpose
+    def __init__(self) -> None:
         self.updates: list[lx.AbstractLinearOperator] = []
-
-    def transposes_cheaply(self, state: StubState) -> bool:
-        del state
-        return self.reports_cheap_transpose
 
     def transpose(
         self, state: StubState, options: dict[str, Any]
@@ -104,10 +103,12 @@ def state_built_on(operator: BCOOLinearOperator) -> StubState:
 
 def fold_in(
     solver: StubSolver, state: StubState, operator: lx.AbstractLinearOperator
-) -> StubState | None:
+) -> StubState:
     tag = operator_pattern_tag(operator)
+    transpose = compare_transposed_patterns(state.sparsity_tag, tag)
+    assert isinstance(transpose, (AlignedTranspose, ReorderedTranspose))
     return update_state_for_transposed_operator(
-        solver, state, operator, tag, {}, "Stub"
+        solver, state, operator, tag, transpose, {}, "Stub"
     )
 
 
@@ -118,14 +119,16 @@ def tagged_operator(matrix: jax.Array) -> BCOOLinearOperator:
 
 def test_a_tag_and_its_transpose_have_aligned_entries() -> None:
     tag = content_tag_of(tagged_operator(MATRIX))
-    assert compare_transposed_patterns(tag, tag.transpose()) == (True, None)
+    assert isinstance(
+        compare_transposed_patterns(tag, tag.transpose()), AlignedTranspose
+    )
 
 
 def test_a_tag_is_not_its_own_transpose_pattern() -> None:
     tag = content_tag_of(tagged_operator(MATRIX))
-    assert compare_transposed_patterns(tag, tag) == (False, None)
-    assert compare_transposed_patterns(None, tag) == (False, None)
-    assert compare_transposed_patterns(tag, None) == (False, None)
+    assert isinstance(compare_transposed_patterns(tag, tag), NotTransposed)
+    assert isinstance(compare_transposed_patterns(None, tag), NotTransposed)
+    assert isinstance(compare_transposed_patterns(tag, None), NotTransposed)
 
 
 def test_entries_in_another_order_are_matched_by_position() -> None:
@@ -134,9 +137,9 @@ def test_entries_in_another_order_are_matched_by_position() -> None:
     state_tag = content_tag_of(tagged_operator(MATRIX))
     stored = BCSR.fromdense(MATRIX.T)
     operator_tag = splx.sparsity_pattern_tag(stored)
-    is_transpose, entry_order = compare_transposed_patterns(state_tag, operator_tag)
-    assert is_transpose and entry_order is not None
-    values = np.asarray(stored.data)[entry_order]
+    transpose = compare_transposed_patterns(state_tag, operator_tag)
+    assert isinstance(transpose, ReorderedTranspose)
+    values = np.asarray(stored.data)[transpose.entry_order]
     rows, columns = np.asarray(state_tag.indices).T
     np.testing.assert_allclose(values, np.asarray(MATRIX)[rows, columns])
 
@@ -144,15 +147,9 @@ def test_entries_in_another_order_are_matched_by_position() -> None:
 def test_unrelated_patterns_do_not_match() -> None:
     state_tag = content_tag_of(tagged_operator(MATRIX))
     unrelated_tag = content_tag_of(tagged_operator(TRIANGULAR_MATRIX))
-    assert compare_transposed_patterns(state_tag, unrelated_tag) == (False, None)
-
-
-def test_a_solver_without_a_cheap_transpose_gets_no_shared_update() -> None:
-    operator = tagged_operator(MATRIX)
-    solver = StubSolver(reports_cheap_transpose=False)
-    state = state_built_on(operator)
-    assert fold_in(solver, state, operator.transpose()) is None
-    assert not solver.updates
+    assert isinstance(
+        compare_transposed_patterns(state_tag, unrelated_tag), NotTransposed
+    )
 
 
 def test_the_state_is_updated_with_the_transposed_matrix_and_then_transposed() -> None:
@@ -160,11 +157,10 @@ def test_the_state_is_updated_with_the_transposed_matrix_and_then_transposed() -
     operator's values, and the result is a transposed state."""
     operator = tagged_operator(MATRIX)
     other_operator = tagged_operator(1.5 * MATRIX)
-    solver = StubSolver(reports_cheap_transpose=True)
+    solver = StubSolver()
     updated_state = fold_in(
         solver, state_built_on(operator), other_operator.transpose()
     )
-    assert updated_state is not None
     (received,) = solver.updates
     np.testing.assert_allclose(received.as_matrix(), 1.5 * MATRIX)
     assert updated_state.transposed
@@ -176,9 +172,8 @@ def test_values_in_another_order_reach_the_update_in_the_state_order() -> None:
     transposed_operator = BCSRLinearOperator(
         stored, tags=splx.sparsity_pattern_tag(stored)
     )
-    solver = StubSolver(reports_cheap_transpose=True)
+    solver = StubSolver()
     updated_state = fold_in(solver, state_built_on(operator), transposed_operator)
-    assert updated_state is not None
     (received,) = solver.updates
     np.testing.assert_allclose(received.as_matrix(), 2.0 * MATRIX)
     assert operator_pattern_tag(received) == operator_pattern_tag(operator)
@@ -187,9 +182,8 @@ def test_values_in_another_order_reach_the_update_in_the_state_order() -> None:
 
 def test_the_transpose_of_the_state_operator_needs_no_update() -> None:
     operator = tagged_operator(MATRIX)
-    solver = StubSolver(reports_cheap_transpose=True)
+    solver = StubSolver()
     updated_state = fold_in(solver, state_built_on(operator), operator.transpose())
-    assert updated_state is not None
     assert not solver.updates
     assert updated_state.transposed
     # A state that is transposed already is returned as it is.
@@ -200,28 +194,10 @@ def test_a_transposed_state_is_updated_in_its_own_orientation() -> None:
     """A transposed state is flipped back before its update, since the operator to fold in
     is the matrix it factorized."""
     operator = tagged_operator(MATRIX)
-    solver = StubSolver(reports_cheap_transpose=True)
+    solver = StubSolver()
     transposed_state = dataclasses.replace(state_built_on(operator), transposed=True)
     updated_state = fold_in(
         solver, transposed_state, tagged_operator(2.0 * MATRIX).transpose()
     )
-    assert updated_state is not None
     assert updated_state.transposed
     assert len(solver.updates) == 1
-
-
-def test_a_pattern_that_is_not_a_transpose_is_left_to_the_solver() -> None:
-    operator = tagged_operator(MATRIX)
-    unrelated_operator = tagged_operator(TRIANGULAR_MATRIX)
-    solver = StubSolver(reports_cheap_transpose=True)
-    assert fold_in(solver, state_built_on(operator), unrelated_operator) is None
-
-
-@pytest.mark.parametrize("reports_cheap_transpose", [True, False])
-def test_the_solver_capability_is_read_for_every_state(
-    reports_cheap_transpose: bool,
-) -> None:
-    operator = tagged_operator(MATRIX)
-    solver = StubSolver(reports_cheap_transpose=reports_cheap_transpose)
-    result = fold_in(solver, state_built_on(operator), operator.transpose())
-    assert (result is not None) == reports_cheap_transpose
