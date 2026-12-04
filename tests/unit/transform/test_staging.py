@@ -23,7 +23,7 @@ pytestmark = pytest.mark.usefixtures("enable_x64")
 
 
 def _static_argument_fn():
-    """A function that takes its tag, solver, and two other static values as arguments."""
+    """A function with its tag, solver and two other static values as arguments."""
     indices = create_sparse_indices()
     traces: list[bool] = []
 
@@ -39,7 +39,7 @@ def _static_argument_fn():
 
 
 class _UnhashableSetting:
-    """A static argument leaf that is not hashable and that equals each other instance."""
+    """A static leaf that is not hashable and is equal to each other instance."""
 
     __hash__ = None
 
@@ -49,8 +49,7 @@ class _UnhashableSetting:
 
 @pytest.mark.cpu_only
 def test_caches_the_staged_jaxpr_per_signature() -> None:
-    """Repeated calls with one signature stage the interpreter once; a new signature stages
-    again."""
+    """Calls with one signature stage once, and a new signature stages again."""
     tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
     indices = create_sparse_indices()
     traces: list[bool] = []
@@ -76,7 +75,7 @@ def test_caches_the_staged_jaxpr_per_signature() -> None:
 
 
 def test_accepts_static_argument_leaves(sparse_solver: SparseSolverCase) -> None:
-    """A tag, a solver, a string, and a callable are valid arguments, also under `jit`."""
+    """A tag, a solver, a string and a callable are valid arguments under `jit`."""
     tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
     function, _ = _static_argument_fn()
     run = splx.thread_solver_state(function)
@@ -105,7 +104,7 @@ def test_accepts_static_argument_leaves(sparse_solver: SparseSolverCase) -> None
 def test_caches_the_staged_jaxpr_per_static_argument(
     sparse_solver: SparseSolverCase,
 ) -> None:
-    """Equal static leaves share one staged jaxpr, and a new static value stages again."""
+    """Equal static leaves share a staged jaxpr. A new static value stages again."""
     tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
     function, traces = _static_argument_fn()
     run = splx.thread_solver_state(function)

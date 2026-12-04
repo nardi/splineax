@@ -40,9 +40,10 @@ from tests.unit.conftest import (
 def _spy(function_name: str) -> Generator[list[bool], None, None]:
     """Record every call to a named function on the `klujax` module.
 
-    `KLU` reaches its klujax functions through `import_klujax()` (the module) at call time, so
-    replacing a module attribute intercepts both eager and profiled paths. A `list[bool]`
-    keeps the log truthful under jit, where each trace-time call appends one entry.
+    `KLU` reaches its klujax functions through `import_klujax()` (the module) at call
+    time, so replacing a module attribute intercepts both eager and profiled paths. A
+    `list[bool]` keeps the log truthful under jit, where each trace-time call appends
+    one entry.
     """
     import klujax as klu
 
@@ -81,8 +82,8 @@ def _transposed_solution(matrix: jax.Array) -> jax.Array:
 def test_klu_nests_native_operations_in_order(
     make_operator: OperatorFactory, enable_x64: None
 ) -> None:
-    """`KLU`'s analyze, factor, and triangular solve are recorded as `KLU.*` operations, in
-    that order."""
+    """`KLU`'s analyze, factor, and triangular solve are recorded as `KLU.*` operations,
+    in that order."""
     operator = make_operator(SQUARE_MATRIX)
     profile = splx.create_solve_profile()
     with profile:
@@ -227,8 +228,8 @@ def test_conj_real_is_a_no_op() -> None:
 @pytest.mark.usefixtures("enable_x64")
 @pytest.mark.cpu_only
 def test_conj_complex_reuses_symbol_creates_new_numeric() -> None:
-    """For a complex matrix, `conj` reuses the symbolic token (same sparsity) and builds a
-    fresh numeric token for conj(A)."""
+    """For a complex matrix, `conj` reuses the symbolic token (same sparsity) and builds
+    a fresh numeric token for conj(A)."""
     operator = BCOOLinearOperator(BCOO.fromdense(COMPLEX_MATRIX))
     solver = KLU()
     state = solver.init(operator, {})
@@ -273,8 +274,8 @@ def test_track_keeps_every_field() -> None:
 @pytest.mark.usefixtures("enable_x64")
 @pytest.mark.cpu_only
 def test_init_symbolic_defers_numeric() -> None:
-    """`init_symbolic` analyzes only, so the state carries a symbolic token but no numeric
-    one until `update` folds in an operator."""
+    """`init_symbolic` analyzes only, so the state carries a symbolic token but no
+    numeric one until `update` folds in an operator."""
     solver = KLU()
     state = solver.init_symbolic(BCOO.fromdense(SQUARE_MATRIX))
     assert isinstance(state.factorization, SymbolicAnalysisOnly)
@@ -421,8 +422,8 @@ def test_transposed_operator_with_its_own_entry_order_reuses_the_analysis(
     storage: str,
 ) -> None:
     """A transpose stored in its own order, as a `BCSR` or a freshly built `BCOO`, holds
-    the state's entries in another order. The values are gathered into the state's order,
-    and the analysis is reused."""
+    the state's entries in another order. The values are gathered into the state's
+    order, and the analysis is reused."""
     tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(SQUARE_MATRIX))
     first = BCOOLinearOperator(BCOO.fromdense(SQUARE_MATRIX), tags=tag)
     other_matrix = 1.5 * SQUARE_MATRIX

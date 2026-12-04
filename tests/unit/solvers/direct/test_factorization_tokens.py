@@ -1,3 +1,6 @@
+"""Tests for the solution dependencies in
+`splineax.solvers.direct._factorization_tokens`."""
+
 import equinox as eqx
 import jax
 import jax.numpy as jnp
@@ -11,6 +14,8 @@ from splineax.solvers.direct._factorization_tokens import (
 
 
 class CountingToken(eqx.Module):
+    """A token with only the count of dependent solutions."""
+
     n_dependent_solutions: Integer[Array, ""]
 
 

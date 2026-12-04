@@ -49,8 +49,7 @@ def test_is_cuda_backend_available_is_false_without_a_cuda_backend(
 def test_is_cuda_backend_available_is_true_with_a_cuda_device(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """`is_cuda_backend_available` returns True when `jax.devices("cuda")` lists a
-    device."""
+    """`is_cuda_backend_available` is true if `jax.devices("cuda")` lists a device."""
     is_cuda_backend_available.cache_clear()
     monkeypatch.setattr(_devices_module.jax, "devices", lambda backend: ["device"])
     try:

@@ -42,7 +42,7 @@ def _remat_fn(tag: object):
 
 
 def _function_calling_solve_twice(solve):
-    """A function that calls a `custom_jvp` solve twice, on two scalings of its matrix."""
+    """A function that calls a `custom_jvp` solve on two scalings of its matrix."""
 
     def fn(data: jax.Array, right_hand_side: jax.Array) -> jax.Array:
         return solve(data, right_hand_side) + solve(1.1 * data, right_hand_side)
@@ -53,7 +53,8 @@ def _function_calling_solve_twice(solve):
 def _custom_vjp_solve(tag: object, symbolic_zeros: bool):
     """A `custom_vjp` function that solves `A x = b` for the values of `A`.
 
-    The backward function solves the transposed system `A^T y = ct` with the same solver.
+    The backward function solves the transposed system `A^T y = ct` with the same
+    solver.
     """
     indices = create_sparse_indices()
 
@@ -90,7 +91,7 @@ def _analysis_count(function, *arguments) -> int:
 
 @pytest.mark.cpu_only
 def test_remat_without_a_solve_passes_through() -> None:
-    """`remat` is not inlined, so a `remat` with no matched solve rebinds and stays intact."""
+    """A `remat` without a matched solve is bound again without a change."""
     tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
     indices = create_sparse_indices()
 
@@ -134,8 +135,8 @@ def test_threads_a_solve_inside_remat() -> None:
 
 @pytest.mark.cpu_only
 def test_remat_threads_a_first_solve_without_prior_state() -> None:
-    """A `remat` runs once, so a first solve inside it may create the state, unlike a loop.
-    With no prior solve the output still matches the untransformed function."""
+    """A `remat` runs once, so a first solve inside it may create the state, unlike a
+    loop. With no prior solve the output still matches the untransformed function."""
     indices = create_sparse_indices()
 
     def fn(data, b):

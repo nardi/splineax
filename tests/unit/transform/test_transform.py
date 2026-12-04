@@ -39,8 +39,8 @@ from tests.unit.transform.conftest import (
 def _check_gradient_of_root(make_solver) -> None:
     """Check the reverse derivative of a root solve with `make_solver` for both solves.
 
-    The solver is the linear solver of Newton and of the implicit adjoint. The function is
-    linear, so the gradient of the sum of the root is the sum of the columns of the
+    The solver is the linear solver of Newton and of the implicit adjoint. The function
+    is linear, so the gradient of the sum of the root is the sum of the columns of the
     inverse of the matrix.
     """
     optx = pytest.importorskip("optimistix")
@@ -70,7 +70,7 @@ def _check_gradient_of_root(make_solver) -> None:
 @pytest.mark.usefixtures("enable_x64")
 @pytest.mark.cpu_only
 def test_output_matches_untransformed() -> None:
-    """The transform reproduces the function's output, with no state in or out by default."""
+    """The transform returns the output of the function, with no state by default."""
     fn = create_two_solve_function(
         splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
     )
@@ -92,7 +92,7 @@ def test_output_matches_untransformed() -> None:
 @pytest.mark.usefixtures("enable_x64")
 @pytest.mark.cpu_only
 def test_composes_with_jit_vmap_and_diff() -> None:
-    """`jit`, `vmap`, `jacfwd`, and `jacrev` of the wrapped function match the plain one."""
+    """`jit`, `vmap`, `jacfwd` and `jacrev` of the transform match the function."""
     tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
     fn = create_two_solve_function(tag)
     run = splx.thread_solver_state(fn)
@@ -132,7 +132,7 @@ def test_composes_with_jit_vmap_and_diff() -> None:
 @pytest.mark.usefixtures("enable_x64")
 @pytest.mark.cpu_only
 def test_differentiates_through_the_matrix() -> None:
-    """A gradient with respect to the matrix values matches the untransformed function."""
+    """A gradient with respect to the matrix values matches the plain function."""
     tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
     fn = create_two_solve_function(tag)
     run = splx.thread_solver_state(fn)
@@ -153,7 +153,7 @@ def test_differentiates_through_the_matrix() -> None:
 @pytest.mark.usefixtures("enable_x64")
 @pytest.mark.cpu_only
 def test_vmap_over_operators_agrees_both_ways() -> None:
-    """Transforming a vmap and vmapping a transform agree, threading one non-batched state."""
+    """A transform of a `vmap` and a `vmap` of a transform give the same result."""
     tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
     indices = create_sparse_indices()
 
@@ -403,9 +403,9 @@ def test_jacrev_inside_the_transform_records_one_state(
 ) -> None:
     """The profile of a root find below `jax.jacrev` has one `init`.
 
-    The backward pass of `jax.jacrev` holds the `init` of the adjoint solve in a different
-    jaxpr than the solve. The transform replaces that `init`, so nothing uses its result
-    and the compiler removes its records.
+    The backward pass of `jax.jacrev` holds the `init` of the adjoint solve in a
+    different jaxpr than the solve. The transform replaces that `init`, so nothing uses
+    its result and the compiler removes its records.
     """
     optx = pytest.importorskip("optimistix")
     size = 5

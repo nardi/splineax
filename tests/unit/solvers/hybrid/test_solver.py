@@ -276,7 +276,7 @@ def test_transposed_stale_state_solves_the_transposed_system(
 
 @pytest.mark.cpu_only
 def test_gradient_through_a_stale_state(direct: splx.SparseLinearSolver) -> None:
-    """Differentiating a solve against a state that kept an old factorization is correct."""
+    """A derivative is correct with a state that has an old factorization."""
     operators, _ = create_perturbed_operators([0.0, 1e-3, 2e-3])
     solver = HybridDirectIterative(direct, RichardsonOptions(max_steps_stale=8))
     state = solver.init(operators[0], {})

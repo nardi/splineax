@@ -48,6 +48,7 @@ def _dense_from_token(state: CuDSSState) -> jax.Array:
 
 
 def _expected(dense: jax.Array, b: jax.Array = RIGHT_HAND_SIDE) -> jax.Array:
+    """Return the dense NumPy solution for `dense` and `b`."""
     return jnp.linalg.solve(np.asarray(dense), np.asarray(b))
 
 
@@ -137,8 +138,8 @@ def test_cudss_update_reuses_or_rebuilds_the_analysis() -> None:
 
 @pytest.mark.cudss_gpu
 def test_cudss_records_under_jit() -> None:
-    """Profiling a jitted `CuDSS` solve records every operation in program order, and the
-    `release` traced inside `jit` is recorded as skipped.
+    """Profiling a jitted `CuDSS` solve records every operation in program order, and
+    the `release` traced inside `jit` is recorded as skipped.
 
     The `release` records are events without an order relative to the other records. The
     `track` record is in the profile because the function returns the state.
@@ -175,9 +176,8 @@ def test_cudss_records_under_jit() -> None:
 
 
 def test_cudss_unavailable_raises(monkeypatch: pytest.MonkeyPatch) -> None:
-    """`CuDSS()` must raise `ImportError` with the `splineax[cudss]` install hint when the
-    optional dependency isn't importable, regardless of whether it happens to be installed
-    in this environment."""
+    """`CuDSS()` raises `ImportError` with the `splineax[cudss]` install hint if the
+    optional dependency is not available."""
     monkeypatch.setattr(_binding_module, "is_cudss_available", lambda: False)
     with pytest.raises(ImportError, match="splineax\\[cudss\\]"):
         CuDSS()
@@ -250,6 +250,7 @@ def test_init_materializes_tagged_jacobian(fake_cudss: FakeCuDSS) -> None:
 
 
 def test_init_rejects_non_square(fake_cudss: FakeCuDSS) -> None:
+    """`init` raises `ValueError` for an operator that is not square."""
     wide = jnp.ones((2, 3))
     operator = BCOOLinearOperator(BCOO.fromdense(wide))
     with pytest.raises(ValueError, match="square"):
@@ -257,6 +258,7 @@ def test_init_rejects_non_square(fake_cudss: FakeCuDSS) -> None:
 
 
 def test_init_rejects_unsupported_operator(fake_cudss: FakeCuDSS) -> None:
+    """`init` raises `TypeError` for a `MatrixLinearOperator`."""
     operator = lx.MatrixLinearOperator(SQUARE_MATRIX)
     with pytest.raises(TypeError, match="CuDSS"):
         CuDSS().init(operator, {})
@@ -265,7 +267,7 @@ def test_init_rejects_unsupported_operator(fake_cudss: FakeCuDSS) -> None:
 def test_init_analyzes_and_factorizes_once(
     make_operator: OperatorFactory, fake_cudss: FakeCuDSS
 ) -> None:
-    """`init` analyzes and factorizes once; `compute` then only solves, and `release`
+    """`init` analyzes and factorizes once. Then `compute` only solves, and `release`
     frees the token."""
     operator = make_operator(SQUARE_MATRIX)
     solver = CuDSS()
@@ -330,11 +332,13 @@ def test_update_with_a_transposed_pattern_analyzes_again(
 def test_update_reuses_analysis_across_shared_pattern(
     fake_cudss: FakeCuDSS,
 ) -> None:
-    """Two operators sharing a tag from `create_sparsity_pattern_tag` let `update` reuse the analysis: one
-    analyze, a fresh factorize per operator, and correct solves for both.
+    """Two operators sharing a tag from `create_sparsity_pattern_tag` let `update` reuse
+    the analysis: one analyze, a fresh factorize per operator, and correct solves for
+    both.
 
-    This is the threading the stateful API buys on cuDSS: `factorize` renames the token's
-    registry entry rather than dropping the analysis, so no re-analysis is needed."""
+    This is the threading the stateful API buys on cuDSS: `factorize` renames the
+    token's registry entry rather than dropping the analysis, so no re-analysis is
+    needed."""
     solver = CuDSS()
     sparsity = BCOO.fromdense(SQUARE_MATRIX)
     tag = splx.create_sparsity_pattern_tag(sparsity)
@@ -373,8 +377,8 @@ def test_update_new_pattern_reanalyzes(
 def test_init_symbolic_then_update_reuses_analysis(
     make_operator: OperatorFactory, fake_cudss: FakeCuDSS
 ) -> None:
-    """`init_symbolic` analyzes once; a later `update` folds in an operator sharing the
-    pattern and factorizes without re-analyzing."""
+    """`init_symbolic` analyzes once. A later `update` with an operator of the same
+    pattern factorizes without a new analysis."""
     solver = CuDSS()
     sparsity = BCOO.fromdense(SQUARE_MATRIX)
     tag = splx.create_sparsity_pattern_tag(sparsity)
@@ -585,6 +589,7 @@ def test_transpose_general_refactorizes(fake_cudss: FakeCuDSS) -> None:
 
 
 def test_conj_real_is_noop(fake_cudss: FakeCuDSS) -> None:
+    """`conj` returns the same state for a real operator."""
     operator = BCOOLinearOperator(BCOO.fromdense(SQUARE_MATRIX))
     solver = CuDSS()
     state = solver.init(operator, {})
@@ -593,8 +598,8 @@ def test_conj_real_is_noop(fake_cudss: FakeCuDSS) -> None:
 
 
 def test_conj_complex_refactorizes(fake_cudss: FakeCuDSS) -> None:
-    """For a complex matrix, `conj` reuses the pivots via `refactorize` (same magnitudes,
-    so the existing pivoting stays valid) and solves correctly."""
+    """For a complex matrix, `conj` reuses the pivots via `refactorize` (same
+    magnitudes, so the existing pivoting stays valid) and solves correctly."""
     operator = BCOOLinearOperator(BCOO.fromdense(COMPLEX_MATRIX))
     solver = CuDSS()
     b = jnp.array([1.0 + 1.0j, 2.0 + 0.0j, 3.0 - 1.0j, 2.0j])
@@ -639,13 +644,13 @@ def test_gpu_state_reuses_factorization_without_rebuilds(
 def test_gpu_threading_a_state_avoids_rebuilds(
     make_operator: OperatorFactory,
 ) -> None:
-    """Threading the state through `update` for several matrices sharing one pattern costs
-    no rebuilds at all.
+    """Threading the state through `update` for several matrices sharing one pattern
+    costs no rebuilds at all.
 
     A numeric phase renames its registry entry (`BatchTokenRegistry::rekey` in spineax's
     solver.cpp) rather than destroying it, so the analysis survives and only the old id
-    stops resolving. This is the premise the whole stateful reuse API rests on for cuDSS,
-    so it is worth pinning down on real hardware.
+    stops resolving. This is the premise the whole stateful reuse API rests on for
+    cuDSS, so it is worth pinning down on real hardware.
     """
     from spineax import cudss as spineax_cudss
 
@@ -677,8 +682,8 @@ def test_gpu_linear_solve_from_symbolic_state_keeps_one_registry_entry() -> None
     through `splineax.linear_solve` for several matrices sharing one pattern, never
     rebuilds and holds a single registry entry, which `release` then retires.
 
-    Unlike the test above, this goes through `splineax.linear_solve`, so every solve also
-    runs `track`, and the state starts from an analysis with no values."""
+    Unlike the test above, this goes through `splineax.linear_solve`, so every solve
+    also runs `track`, and the state starts from an analysis with no values."""
     from spineax import cudss as spineax_cudss
 
     solver = CuDSS()
@@ -761,6 +766,7 @@ def test_gpu_solves_in_every_supported_dtype(
 
 @pytest.mark.cudss_gpu
 def test_gpu_general_transpose_solves_correctly(make_operator: OperatorFactory) -> None:
+    """On a GPU, a transposed state solves the transposed system."""
     operator = make_operator(SQUARE_MATRIX)
     solver = CuDSS()
     expected = jnp.linalg.solve(
@@ -778,6 +784,9 @@ def test_gpu_general_transpose_solves_correctly(make_operator: OperatorFactory) 
 
 @pytest.mark.cudss_gpu
 def test_gpu_gradients_match_dense_reference(make_operator: OperatorFactory) -> None:
+    """On a GPU, the gradient of a solve with respect to the matrix values matches a
+    dense solve.
+    """
     dense = np.asarray(SQUARE_MATRIX)
     b = np.asarray(RIGHT_HAND_SIDE)
 

@@ -23,8 +23,8 @@ pytestmark = pytest.mark.usefixtures("enable_x64")
 
 @pytest.mark.cpu_only
 def test_transform_leaves_a_jitted_function_unchanged() -> None:
-    """Transforming a call of a jitted loop does not rewrite the loop the jit has cached, so
-    calling the jitted function afterwards still gives the plain result."""
+    """Transforming a call of a jitted loop does not rewrite the loop the jit has
+    cached, so calling the jitted function afterwards still gives the plain result."""
     tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
     fn = create_loop_only_while_function(tag)
     jitted = jax.jit(fn)
@@ -44,7 +44,7 @@ def test_transform_leaves_a_jitted_function_unchanged() -> None:
 def test_keeps_the_records_of_a_solve_that_the_filter_rejects(
     sparse_solver: SparseSolverCase,
 ) -> None:
-    """A solve that the transform does not thread keeps the records of its own `init`."""
+    """A solve that the transform does not thread keeps the records of its `init`."""
     dense, tag = create_fresh_system(6)
     solver = sparse_solver.make_solver()
     indices = BCOO.fromdense(dense).indices

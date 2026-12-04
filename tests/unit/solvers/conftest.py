@@ -30,11 +30,13 @@ SINGULAR_MATRIX = np.block(
 
 
 def read_count(value: jax.Array | None) -> int:
+    """Return a count of `SolverDiagnostics` as an `int`, and fail if it is `None`."""
     assert value is not None
     return int(value)
 
 
 def has_no_diagnostics(diagnostics: SolverDiagnostics) -> bool:
+    """Return whether each field of `diagnostics` is `None`."""
     return all(
         value is None
         for value in (
@@ -47,10 +49,12 @@ def has_no_diagnostics(diagnostics: SolverDiagnostics) -> bool:
 
 
 def create_diagnostics_right_hand_side(dense: np.ndarray) -> jax.Array:
+    """Create the right-hand side `[1, 2, ..., n]` for a matrix of size `n`."""
     return jnp.arange(1.0, len(dense) + 1.0)
 
 
 def compute_inertia(dense: np.ndarray) -> tuple[int, int]:
+    """Return the numbers of positive and negative eigenvalues of a symmetric matrix."""
     eigenvalues = np.linalg.eigvalsh(dense)
     return int((eigenvalues > 0).sum()), int((eigenvalues < 0).sum())
 
@@ -88,10 +92,15 @@ def create_perturbed_operators(
 
 
 def create_float64_right_hand_side() -> np.ndarray:
+    """Return `RIGHT_HAND_SIDE` as a float64 NumPy array."""
     return np.asarray(RIGHT_HAND_SIDE, dtype=np.float64)
 
 
 def compute_dense_relative_residual(matrix: np.ndarray, solution: jax.Array) -> float:
+    """Return the relative residual of `solution` for `matrix` and `RIGHT_HAND_SIDE`.
+
+    The residual is computed with NumPy in float64.
+    """
     right_hand_side = create_float64_right_hand_side()
     return float(
         np.linalg.norm(right_hand_side - matrix @ np.asarray(solution))

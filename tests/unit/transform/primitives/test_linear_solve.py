@@ -1,4 +1,5 @@
-"""Tests for the linear solve handlers in `splineax.transform.primitives._linear_solve`."""
+"""Tests for the linear solve handlers in
+`splineax.transform.primitives._linear_solve`."""
 
 from __future__ import annotations
 
@@ -28,7 +29,7 @@ pytestmark = pytest.mark.usefixtures("enable_x64")
 
 @pytest.mark.cpu_only
 def test_reuses_factorization_across_solves() -> None:
-    """Two solves sharing a pattern analyze once, so the pruned jaxpr holds one analysis."""
+    """Two solves with one pattern give one analysis in the pruned jaxpr."""
     tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
     fn = create_two_solve_function(tag)
     run = splx.thread_solver_state(fn)
@@ -69,8 +70,8 @@ def test_returned_solution_state_is_the_threaded_state() -> None:
 
 @pytest.mark.cpu_only
 def test_filter_primitive_round_trip() -> None:
-    """Reconstructing and rebinding a `linear_solve_p` equation reproduces the solve, so a
-    change in equinox's private encoding is caught here."""
+    """Reconstructing and rebinding a `linear_solve_p` equation reproduces the solve, so
+    a change in equinox's private encoding is caught here."""
     from lineax._solve import linear_solve_p
 
     from splineax.transform._equations import reconstruct_solve_arguments
@@ -85,8 +86,8 @@ def test_filter_primitive_round_trip() -> None:
 
     closed = make_jaxpr(solve)(create_sparse_data(), create_first_right_hand_side())
 
-    # Running the interpreter reconstructs and rebinds the solve, so a matching output is the
-    # round-trip through equinox's encoding.
+    # Running the interpreter reconstructs and rebinds the solve, so a matching output
+    # is the round-trip through equinox's encoding.
     interpreter = StateThreadingInterpreter(
         ThreadedSolverState(lambda _: False, NoSolverState())
     )
@@ -101,7 +102,8 @@ def test_filter_primitive_round_trip() -> None:
         atol=1e-8,
     )
 
-    # The reconstruction also recovers the solver, which is static, from a solve equation.
+    # The reconstruction also recovers the solver, which is static, from a solve
+    # equation.
     solve_eqns = [
         eqn
         for eqn in closed.jaxpr.eqns[0].params["jaxpr"].jaxpr.eqns
@@ -116,8 +118,8 @@ def test_filter_primitive_round_trip() -> None:
 def test_threads_a_solve_that_vmap_batched(sparse_solver: SparseSolverCase) -> None:
     """A solve with a batched vector uses the factorization of an earlier solve.
 
-    Under `jax.vmap` the solve is a batched form of `linear_solve_p`. The transform runs it
-    against the threaded state, so the function analyzes one time.
+    Under `jax.vmap` the solve is a batched form of `linear_solve_p`. The transform runs
+    it against the threaded state, so the function analyzes one time.
     """
     tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
     solver = sparse_solver.make_solver()
@@ -156,12 +158,12 @@ def test_threads_a_solve_that_vmap_batched(sparse_solver: SparseSolverCase) -> N
 
 @pytest.mark.cpu_only
 def test_explicit_state_is_replaced_for_a_matched_solve() -> None:
-    """A `state=` the function passes to `lineax.linear_solve` is discarded for a threaded
-    solve, and the transform substitutes its own state built from the operator.
+    """A `state=` the function passes to `lineax.linear_solve` is discarded for a
+    threaded solve, and the transform substitutes its own state built from the operator.
 
-    The function seeds a stale state factored from matrix `a`, then solves matrix `b`. The
-    untransformed run reuses that stale factorization and returns `a`'s solution. The
-    transform ignores the stale state, updates to `b`, and returns `b`'s solution.
+    The function seeds a stale state factored from matrix `a`, then solves matrix `b`.
+    The untransformed run reuses that stale factorization and returns `a`'s solution.
+    The transform ignores the stale state, updates to `b`, and returns `b`'s solution.
     """
     indices = create_sparse_indices()
     tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
@@ -195,7 +197,8 @@ def test_explicit_state_survives_an_unthreaded_solve() -> None:
     """A `state=` on a solve the filter skips passes through untouched, so the transform
     leaves a stale dense factorization in place and returns the same as the plain run.
 
-    This is the counterpart to a threaded solve, where the same stale state is discarded.
+    This is the counterpart to a threaded solve, where the same stale state is
+    discarded.
     """
     matrix_a = np.asarray(DENSE_MATRIX)
     matrix_b = 2.0 * matrix_a

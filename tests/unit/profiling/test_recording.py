@@ -28,8 +28,8 @@ from tests.unit.conftest import (
 def test_records_generic_operations(
     make_operator: OperatorFactory, solver: lx.AbstractLinearSolver
 ) -> None:
-    """A solve inside the context opens with a generic `init`, runs a `compute`, and lands in
-    a single state-sequence, for every backend."""
+    """A solve inside the context opens with a generic `init`, runs a `compute`, and
+    lands in a single state-sequence, for every backend."""
     operator = make_operator(SQUARE_MATRIX)
     profile = splx.create_solve_profile()
     with profile:
@@ -177,10 +177,10 @@ def test_generic_operations_in_program_order_under_transforms(
     expected_ops: list[str],
     fixed_order: bool,
 ) -> None:
-    """Under `jit`, `vmap`, `jacfwd`, and `grad`, the log has the generic operations of two
-    chained solves. The primal operations are in the order of their dependencies. The
-    derivative solves have no dependency on later operations, so the test compares only
-    the operations of those logs."""
+    """Under `jit`, `vmap`, `jacfwd`, and `grad`, the log has the generic operations of
+    two chained solves. The primal operations are in the order of their dependencies.
+    The derivative solves have no dependency on later operations, so the test compares
+    only the operations of those logs."""
     sparsity = BCOO.fromdense(SQUARE_MATRIX)
     chained_solves = create_chained_solves(sparsity)
     rhs = (

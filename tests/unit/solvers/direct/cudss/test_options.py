@@ -35,7 +35,8 @@ def test_cudss_psd_tag_is_factored_as_ldlt_to_report(
     dense: np.ndarray, definite: bool, fake_cudss: FakeCuDSS
 ) -> None:
     """Cholesky hides a singular matrix, so a positive semidefinite tag gets LDL^T when
-    diagnostics are on, and reports the counts and definiteness like any symmetric one."""
+    diagnostics are on, and reports the counts and definiteness like any symmetric
+    one."""
     tags = frozenset({lx.symmetric_tag, lx.positive_semidefinite_tag})
     state = create_cudss_state(dense, tags)
     state.release()
@@ -47,7 +48,7 @@ def test_cudss_psd_tag_is_factored_as_ldlt_to_report(
 def test_cudss_psd_tag_still_uses_cholesky_without_diagnostics(
     fake_cudss: FakeCuDSS,
 ) -> None:
-    """With the flag off, a positive semidefinite tag keeps its cheaper Cholesky type."""
+    """With the flag off, a positive semidefinite tag keeps the Cholesky type."""
     tags = frozenset({lx.symmetric_tag, lx.positive_semidefinite_tag})
     state = CuDSS().init(create_symmetric_operator(DEFINITE_MATRIX, tags=tags), {})
     state.release()
@@ -82,17 +83,24 @@ def test_cudss_matrix_type_overrides_the_tags(fake_cudss: FakeCuDSS) -> None:
 
 
 def test_mtype_id_general_for_untagged_operator() -> None:
+    """An operator without tags has the matrix type ID of `CuDSSMatrixType.GENERAL`."""
     operator = BCOOLinearOperator(BCOO.fromdense(SQUARE_MATRIX))
     assert select_matrix_type_id(operator) == 0
 
 
 def test_mtype_id_symmetric() -> None:
+    """An operator with the symmetric tag has the matrix type ID of
+    `CuDSSMatrixType.SYMMETRIC`.
+    """
     symmetric_matrix = SQUARE_MATRIX + SQUARE_MATRIX.T
     operator = BCOOLinearOperator(BCOO.fromdense(symmetric_matrix), lx.symmetric_tag)
     assert select_matrix_type_id(operator) == 1
 
 
 def test_mtype_id_spd() -> None:
+    """An operator with the symmetric and positive semidefinite tags has the matrix type
+    ID of `CuDSSMatrixType.POSITIVE_DEFINITE`.
+    """
     spd_matrix = SQUARE_MATRIX @ SQUARE_MATRIX.T + 10.0 * jnp.eye(4)
     operator = BCOOLinearOperator(
         BCOO.fromdense(spd_matrix),

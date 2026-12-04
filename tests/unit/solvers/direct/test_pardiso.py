@@ -92,7 +92,7 @@ def test_symmetric_pardiso_matches_nonsymmetric(make, pardiso: Pardiso) -> None:
 
 @pytest.mark.cpu_only
 def test_pardiso_flags_a_singular_matrix(pardiso: Pardiso) -> None:
-    """A singular matrix is not positive definite, and Pardiso reports a perturbed pivot."""
+    """A singular matrix is not positive definite and has a perturbed pivot."""
     operator = create_symmetric_operator(SINGULAR_MATRIX)
     state = pardiso.init(operator, {})
     state.release()
@@ -103,7 +103,7 @@ def test_pardiso_flags_a_singular_matrix(pardiso: Pardiso) -> None:
 
 @pytest.mark.cpu_only
 def test_pardiso_psd_tag_still_reports_counts(pardiso: Pardiso) -> None:
-    """A positive semidefinite tag factors as indefinite, since only that type has counts."""
+    """A positive semidefinite tag factors as indefinite, which reports the counts."""
     tags = frozenset({lx.symmetric_tag, lx.positive_semidefinite_tag})
     state = pardiso.init(create_symmetric_operator(DEFINITE_MATRIX, tags=tags), {})
     state.release()
@@ -113,7 +113,7 @@ def test_pardiso_psd_tag_still_reports_counts(pardiso: Pardiso) -> None:
 
 @pytest.mark.cpu_only
 def test_pardiso_without_a_sparsity_tag_is_nonsymmetric(pardiso: Pardiso) -> None:
-    """A symmetric tag with traced indices and no sparsity tag solves, but reports nothing."""
+    """A symmetric tag with traced indices solves, but reports no diagnostics."""
     rhs = create_diagnostics_right_hand_side(DEFINITE_MATRIX)
 
     @jax.jit
@@ -215,8 +215,8 @@ def test_update_same_pattern_reuses_analysis() -> None:
         state = solver.init(first, {})
         updated = solver.update(state, second)
     assert len(analyze_calls) == 1, "update re-ran the analysis for a matching pattern"
-    # The native analysis count stays at one, so the well-conditioned refactor reused the
-    # analysis rather than falling back to a reanalyze.
+    # The native analysis count stays at one, so the well-conditioned refactor reused
+    # the analysis rather than falling back to a reanalyze.
     assert _ffi.analysis_count(_token(updated).id) == 1
     solution = lx.linear_solve(
         second, RIGHT_HAND_SIDE, solver=solver, state=updated
@@ -245,8 +245,8 @@ def test_init_symbolic_defers_analysis() -> None:
 @pytest.mark.usefixtures("enable_x64")
 @pytest.mark.cpu_only
 def test_transpose_reuses_factorization() -> None:
-    """`transpose` reuses the same token and solves A^T through `solve_stateful`, with no
-    extra analyze or factor."""
+    """`transpose` reuses the same token and solves A^T through `solve_stateful`, with
+    no extra analyze or factor."""
     operator = BCOOLinearOperator(BCOO.fromdense(SQUARE_MATRIX))
     solver = Pardiso()
     expected = jnp.linalg.solve(
@@ -287,8 +287,8 @@ def test_update_with_the_transposed_operator_needs_no_factorization() -> None:
 @pytest.mark.usefixtures("enable_x64")
 @pytest.mark.cpu_only
 def test_update_with_a_transposed_pattern_refactors_the_analysis() -> None:
-    """New values on the transposed pattern are factorized against the analysis the state
-    holds, so the native analysis count stays at one."""
+    """New values on the transposed pattern are factorized against the analysis the
+    state holds, so the native analysis count stays at one."""
     tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(SQUARE_MATRIX))
     first = BCOOLinearOperator(BCOO.fromdense(SQUARE_MATRIX), tags=tag)
     other_matrix = 1.5 * SQUARE_MATRIX
@@ -309,8 +309,8 @@ def test_update_with_a_transposed_pattern_refactors_the_analysis() -> None:
 @pytest.mark.usefixtures("enable_x64")
 @pytest.mark.cpu_only
 def test_update_with_a_transpose_in_its_own_entry_order() -> None:
-    """A transpose stored as a `BCSR` holds the state's entries in another order. The values
-    are gathered into the state's order, and the analysis is reused."""
+    """A transpose stored as a `BCSR` holds the state's entries in another order. The
+    values are gathered into the state's order, and the analysis is reused."""
     tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(SQUARE_MATRIX))
     first = BCOOLinearOperator(BCOO.fromdense(SQUARE_MATRIX), tags=tag)
     other_matrix = 1.5 * SQUARE_MATRIX
@@ -381,12 +381,12 @@ def test_release_frees_the_handle() -> None:
 def test_zero_diagonal_matrix_solves_accurately() -> None:
     """A matrix with zeros on its diagonal must solve to a small residual.
 
-    A regression test for pardiso-mkl-jax's `iparm` defaults, exercised from the splineax
-    side. Pardiso needs weighted matching to factor a matrix like this stably. Without it,
-    it perturbs the tiny pivots on the zero diagonal and returns a solution whose residual
-    is many orders of magnitude too large, while still reporting success, so the residual
-    is the only thing that catches it. Both the direct `init` path and the deferred
-    `init_symbolic` then `update` path are covered.
+    A regression test for pardiso-mkl-jax's `iparm` defaults, exercised from the
+    splineax side. Pardiso needs weighted matching to factor a matrix like this stably.
+    Without it, it perturbs the tiny pivots on the zero diagonal and returns a solution
+    whose residual is many orders of magnitude too large, while still reporting success,
+    so the residual is the only thing that catches it. Both the direct `init` path and
+    the deferred `init_symbolic` then `update` path are covered.
     """
     matrix = jnp.asarray(ZERO_DIAGONAL_MATRIX)
     vector = jnp.asarray(ZERO_DIAGONAL_RIGHT_HAND_SIDE)

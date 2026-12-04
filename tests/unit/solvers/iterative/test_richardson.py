@@ -23,9 +23,10 @@ from tests.unit.solvers.jacobi_solver import create_jacobi_refinement
 
 
 def test_iterative_refinement_records_steps(enable_x64: None) -> None:
-    """Iterative refinement records one `refine_start`, one `refine_step` per correction with
-    an increasing step and a non-increasing residual, and a converged `refine_result`, all as
-    `IterativeRefinement.*` operations nested under a single `compute`."""
+    """Iterative refinement records one `refine_start`, one `refine_step` per correction
+    with an increasing step and a non-increasing residual, and a converged
+    `refine_result`, all as `IterativeRefinement.*` operations nested under a single
+    `compute`."""
     operator = splx.BCOOLinearOperator(BCOO.fromdense(SQUARE_MATRIX))
     solver = create_jacobi_refinement(tol=1e-8, max_steps=50)
     profile = splx.create_solve_profile()
@@ -67,7 +68,8 @@ def test_refinement_needing_no_correction_records_nothing(enable_x64: None) -> N
         solution, state = splx.linear_solve(operator, RIGHT_HAND_SIDE, solver)
         state.release()
     assert solution.result == lx.RESULTS.successful
-    # Only the plain `KLU` operations ran: no refine_start, refine_step, or refine_result.
+    # Only the plain `KLU` operations ran: no refine_start, refine_step, or
+    # refine_result.
     assert not any(record.operation.startswith("refine") for record in profile.records)
     assert list_operations(profile).count("compute") == 1
 

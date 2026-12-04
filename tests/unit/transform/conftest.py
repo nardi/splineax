@@ -10,9 +10,9 @@ from jax.experimental.sparse import BCOO
 
 import splineax as splx
 
-# Kept as float64 numpy arrays. This module is imported before x64 is enabled, so a `jnp`
-# constant here would round to float32 and then mismatch the float64 arrays the tests build
-# under the fixture. The helpers convert to `jnp` inside the tests instead.
+# Kept as float64 numpy arrays. This module is imported before x64 is enabled, so a
+# `jnp` constant here would round to float32 and then mismatch the float64 arrays the
+# tests build under the fixture. The helpers convert to `jnp` inside the tests instead.
 DENSE_MATRIX = np.array([[10.0, 2.0, 0.0], [3.0, 14.0, 5.0], [0.0, 6.0, 18.0]])
 
 
@@ -23,29 +23,35 @@ SECOND_RIGHT_HAND_SIDE = np.array([3.0, 2.0, 1.0])
 
 
 def create_matrix() -> jax.Array:
+    """Return `DENSE_MATRIX` as a JAX array."""
     return jnp.asarray(DENSE_MATRIX)
 
 
 def create_first_right_hand_side() -> jax.Array:
+    """Return `FIRST_RIGHT_HAND_SIDE` as a JAX array."""
     return jnp.asarray(FIRST_RIGHT_HAND_SIDE)
 
 
 def create_second_right_hand_side() -> jax.Array:
+    """Return `SECOND_RIGHT_HAND_SIDE` as a JAX array."""
     return jnp.asarray(SECOND_RIGHT_HAND_SIDE)
 
 
 def create_sparse_indices() -> jax.Array:
+    """Return the indices of `DENSE_MATRIX` in `BCOO` format."""
     return BCOO.fromdense(create_matrix()).indices
 
 
 def create_sparse_data() -> jax.Array:
+    """Return the stored values of `DENSE_MATRIX` in `BCOO` format."""
     return BCOO.fromdense(create_matrix()).data
 
 
 def create_two_solve_function(
     tag: object, solver: lx.AbstractLinearSolver | None = None
 ):
-    """A function that solves one matrix against two right-hand sides, sharing a pattern.
+    """A function that solves one matrix against two right-hand sides, sharing a
+    pattern.
 
     Solves with `KLU` unless another `solver` is given.
     """
@@ -64,8 +70,8 @@ def create_two_solve_function(
 
 
 def count_primitive(jaxpr, needle: str) -> int:
-    """Count equations whose primitive name, or the `name` of the FFI target the equation
-    calls, contains `needle`, recursing into sub-jaxprs."""
+    """Count equations whose primitive name, or the `name` of the FFI target the
+    equation calls, contains `needle`, recursing into sub-jaxprs."""
     total = 0
     for eqn in jaxpr.eqns:
         target = eqn.params.get("name")
@@ -85,8 +91,8 @@ def create_custom_jvp_solve(tag: object, solver: lx.AbstractLinearSolver | None 
     rule.
 
     The rule solves the tangent system `A dx = db - dA x` with the same solver, so a
-    solve appears in the primal and in the rule. Solves with `KLU` unless another `solver`
-    is given.
+    solve appears in the primal and in the rule. Solves with `KLU` unless another
+    `solver` is given.
     """
     indices = create_sparse_indices()
     solver = splx.KLU() if solver is None else solver
@@ -117,9 +123,9 @@ def create_custom_jvp_solve(tag: object, solver: lx.AbstractLinearSolver | None 
 def create_fresh_system(size: int) -> tuple[jax.Array, object]:
     """A tridiagonal matrix of this size and its sparsity tag.
 
-    `lineax` caches the trace of a solve for each solver and shape. A cached trace has the
-    records of the profile that was active when `lineax` made it. A test that counts records
-    uses a size that no other test uses.
+    `lineax` caches the trace of a solve for each solver and shape. A cached trace has
+    the records of the profile that was active when `lineax` made it. A test that counts
+    records uses a size that no other test uses.
     """
     dense = 3.0 * jnp.eye(size) - jnp.eye(size, k=1) - jnp.eye(size, k=-1)
     return dense, splx.create_sparsity_pattern_tag(BCOO.fromdense(dense))
@@ -130,7 +136,7 @@ CUDSS_ANALYZE_TARGET = "spineax_token_analyze"
 
 
 def create_loop_only_while_function(tag: object):
-    """A function whose only solves are inside a `while_loop`, with no solve before it."""
+    """A function that solves only in a `while_loop`, with no solve before the loop."""
     indices = create_sparse_indices()
 
     def fn(data: jax.Array, b: jax.Array):

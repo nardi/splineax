@@ -1,4 +1,5 @@
-"""Tests for the sparsity pattern functions in `splineax.operators._sparsity_patterns`."""
+"""Tests for the sparsity pattern functions in
+`splineax.operators._sparsity_patterns`."""
 
 from __future__ import annotations
 
@@ -33,7 +34,8 @@ from tests.unit.conftest import (
 MISSING_DIAGONAL = np.diag([1.0, 0.0, 2.0]) + np.eye(3, k=2) + np.eye(3, k=-2)
 
 
-# An upper triangular pattern, which is not the transpose of the pattern of `NONSYMMETRIC_MATRIX`.
+# An upper triangular pattern, which is not the transpose of the pattern of
+# `NONSYMMETRIC_MATRIX`.
 TRIANGULAR_MATRIX = jnp.array(np.triu(np.ones((4, 4))) + np.eye(4))
 
 
@@ -73,6 +75,7 @@ def test_select_upper_triangle_is_cached() -> None:
 
 
 def test_a_tag_and_its_transpose_have_aligned_entries() -> None:
+    """A tag and its transpose compare as an `AlignedTranspose`."""
     tag = select_content_tag(create_tagged_operator(NONSYMMETRIC_MATRIX))
     assert isinstance(
         compare_transposed_patterns(tag, tag.transpose()), AlignedTranspose
@@ -80,6 +83,7 @@ def test_a_tag_and_its_transpose_have_aligned_entries() -> None:
 
 
 def test_a_tag_is_not_its_own_transpose_pattern() -> None:
+    """A nonsymmetric tag is `NotTransposed` against itself and against no tag."""
     tag = select_content_tag(create_tagged_operator(NONSYMMETRIC_MATRIX))
     assert isinstance(compare_transposed_patterns(tag, tag), NotTransposed)
     assert isinstance(compare_transposed_patterns(None, tag), NotTransposed)
@@ -100,6 +104,7 @@ def test_entries_in_another_order_are_matched_by_position() -> None:
 
 
 def test_unrelated_patterns_do_not_match() -> None:
+    """Two unrelated sparsity patterns compare as `NotTransposed`."""
     state_tag = select_content_tag(create_tagged_operator(NONSYMMETRIC_MATRIX))
     unrelated_tag = select_content_tag(create_tagged_operator(TRIANGULAR_MATRIX))
     assert isinstance(

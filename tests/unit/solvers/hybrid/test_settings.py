@@ -1,6 +1,7 @@
 """Tests for `IterativeRefinement` in `splineax.solvers.hybrid._settings`.
 
-Some tests wrap a weak Jacobi solver, so that the refinement needs more than one step."""
+Some tests wrap a weak Jacobi solver, so that the refinement needs more than one
+step."""
 
 from __future__ import annotations
 
@@ -43,6 +44,7 @@ _EXPECTED = jnp.linalg.solve(np.asarray(SQUARE_MATRIX), np.asarray(RIGHT_HAND_SI
 def _relative_residual(
     operator: AbstractLinearOperator, solution: Array, vector: Array
 ) -> Array:
+    """Return the relative residual of `solution` for `operator` and `vector`."""
     return jnp.linalg.norm(vector - operator.mv(solution)) / jnp.linalg.norm(vector)
 
 
@@ -50,8 +52,7 @@ def _relative_residual(
 def test_wraps_direct_solver_matches_numpy(
     make_operator: OperatorFactory, enable_x64: None
 ) -> None:
-    """Refining a direct solve gives the same answer as `numpy.linalg.solve`; the
-    refinement is a transparent pass-through when the inner solve is already accurate."""
+    """The refinement of a direct solve matches `numpy.linalg.solve`."""
     operator = make_operator(SQUARE_MATRIX)
     solver = IterativeRefinement(KLU())
     solution = lx.linear_solve(operator, RIGHT_HAND_SIDE, solver=solver).value
@@ -79,8 +80,8 @@ def test_result_successful_and_residual_within_tol(
 def test_refinement_converges_a_weak_solver(
     make_operator: OperatorFactory, enable_x64: None
 ) -> None:
-    """The Jacobi sweep alone does not solve `SQUARE_MATRIX`, but enough refinement steps
-    drive it to the true solution, so the loop is doing real work across steps."""
+    """The Jacobi sweep alone does not solve `SQUARE_MATRIX`, but enough refinement
+    steps drive it to the true solution, so the loop is doing real work across steps."""
     operator = make_operator(SQUARE_MATRIX.astype(jnp.float64))
     right_hand_side = RIGHT_HAND_SIDE.astype(jnp.float64)
     expected = jnp.linalg.solve(
@@ -95,8 +96,9 @@ def test_refinement_converges_a_weak_solver(
 def test_returns_nan_when_max_steps_exhausted(
     make_operator: OperatorFactory, enable_x64: None
 ) -> None:
-    """With too few steps to converge, the weak solver's refinement hits the step cap and
-    returns NaN with `max_steps_reached` rather than a wrong answer reported as success."""
+    """With too few steps to converge, the weak solver's refinement hits the step cap
+    and returns NaN with `max_steps_reached` rather than a wrong answer reported as
+    success."""
     operator = make_operator(SQUARE_MATRIX)
     solver = create_jacobi_refinement(tol=1e-12, max_steps=1)
     solution = lx.linear_solve(operator, RIGHT_HAND_SIDE, solver=solver, throw=False)
@@ -108,7 +110,8 @@ def test_tighter_tol_reduces_the_residual(
     make_operator: OperatorFactory, enable_x64: None
 ) -> None:
     """A tighter tolerance runs more Jacobi corrections and leaves a smaller residual,
-    confirming each step corrects the solution and that `tol` controls where it stops."""
+    confirming each step corrects the solution and that `tol` controls where it
+    stops."""
     operator = make_operator(SQUARE_MATRIX)
     coarse = create_jacobi_refinement(tol=1e-2, max_steps=50)
     fine = create_jacobi_refinement(tol=1e-8, max_steps=50)
@@ -211,7 +214,8 @@ def test_stateful_linear_solve_returns_tuple(
     make_operator: OperatorFactory, enable_x64: None
 ) -> None:
     """`splineax.linear_solve` drives the wrapper's init/track/release and returns a
-    `(solution, state)` tuple, and threading the state reuses the inner factorization."""
+    `(solution, state)` tuple, and threading the state reuses the inner
+    factorization."""
     operator = make_operator(SQUARE_MATRIX)
     solver = IterativeRefinement(KLU())
     solution, state = splx.linear_solve(operator, RIGHT_HAND_SIDE, solver)
@@ -225,18 +229,19 @@ def test_stateful_linear_solve_returns_tuple(
 def test_refinement_fixes_a_stale_factorization(
     make_operator: OperatorFactory, enable_x64: None
 ) -> None:
-    """A factorization of a nearby matrix is a poor solver on its own, but refinement uses
-    it as the correction step and still converges to the true solution.
+    """A factorization of a nearby matrix is a poor solver on its own, but refinement
+    uses it as the correction step and still converges to the true solution.
 
-    Factorize a base matrix, perturb its values a little, then solve the perturbed system
-    against the stale factorization without refactoring. The stale factorization alone
-    leaves a large residual. Refinement drives the same factorization to the true solution.
+    Factorize a base matrix, perturb its values a little, then solve the perturbed
+    system against the stale factorization without refactoring. The stale factorization
+    alone leaves a large residual. Refinement drives the same factorization to the true
+    solution.
     """
     base_matrix = SQUARE_MATRIX.astype(jnp.float64)
     right_hand_side = RIGHT_HAND_SIDE.astype(jnp.float64)
 
-    # Scale the nonzero values by a few percent. Multiplying keeps the zeros zero, so the
-    # perturbed matrix shares the base's sparsity pattern.
+    # Scale the nonzero values by a few percent. Multiplying keeps the zeros zero, so
+    # the perturbed matrix shares the base's sparsity pattern.
     rng = np.random.default_rng(0)
     perturbation = 1.0 + 0.05 * rng.uniform(-1.0, 1.0, size=base_matrix.shape)
     perturbed_matrix = base_matrix * jnp.asarray(perturbation)
@@ -248,8 +253,9 @@ def test_refinement_fixes_a_stale_factorization(
 
     klu = KLU()
     solver = IterativeRefinement(klu, tol=1e-10, max_steps=50)
-    # Factorize the base matrix, then pair that factorization with the perturbed operator,
-    # so the stored factorization is stale relative to the system actually solved.
+    # Factorize the base matrix, then pair that factorization with the perturbed
+    # operator, so the stored factorization is stale relative to the system actually
+    # solved.
     base_state = solver.init(base_operator, {})
     stale_state = HybridState(
         base_state.inner_state,
@@ -290,8 +296,8 @@ def test_wraps_spsolve_without_x64(make_operator: OperatorFactory) -> None:
 
 @pytest.mark.cpu_only
 def test_refinement_passes_the_inner_diagnostics(pardiso: Pardiso) -> None:
-    """A refined solve reports the diagnostics of the wrapped solver, in its state and in
-    its stats."""
+    """A refined solve reports the diagnostics of the wrapped solver, in its state and
+    in its stats."""
     solver = splx.IterativeRefinement(pardiso)
     solution, state = splx.linear_solve(
         create_symmetric_operator(INDEFINITE_MATRIX),
