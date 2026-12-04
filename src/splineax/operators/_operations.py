@@ -1,15 +1,12 @@
-"""Shared, format-agnostic behaviour for the sparse linear operators.
+"""Contains the format-independent behavior of the two sparse operators.
 
-`BCOOLinearOperator` and `BCSRLinearOperator` do not share a base class (beyond
-`lineax.AbstractLinearOperator`); instead they *compose* their behaviour from the
-helpers here. The identical methods (`mv`, `as_matrix`, `in_structure`,
-`out_structure`) delegate to the `sparse_*` functions, and all of the Lineax
-`singledispatch` registrations are installed by `register_sparse_operator`, which each
-operator calls on its own class. The few format-specific operations (`transpose`,
-`_as_bcoo`, `_conj`) remain methods on the concrete operators.
+`BCOOLinearOperator` and `BCSRLinearOperator` have no common base class other than
+`lineax.AbstractLinearOperator`. Their methods `mv`, `as_matrix`, `in_structure` and
+`out_structure` call the `sparse_*` functions of this module. Each operator calls
+`register_sparse_operator` on its own class, which registers the Lineax `singledispatch`
+functions. The methods that depend on the format, such as `transpose` and `_conj`, are
+in the operator classes.
 """
-
-from typing import Any
 
 import jax
 import jax.numpy as jnp
@@ -43,12 +40,13 @@ from lineax._tags import (
     upper_triangular_tag,
 )
 
-from splineax.operators._sparse import SparseLinearOperator
+from splineax._dtypes import is_complex_dtype
+from splineax.operators._protocols import SparseLinearOperator
 
 
 def _bcoo_band(matrix: BCOO, offset: int) -> Inexact[Array, " size"]:
-    """Extracts the diagonal band at `offset` from a 2-dimensional `BCOO`, without
-    materialising the dense matrix.
+    """Return the diagonal band at `offset` of a two-dimensional `BCOO`, without
+    materializing the dense matrix.
 
     Entries on the band satisfy `col - row == offset`. They are scattered (and summed,
     in case of duplicate indices) into a vector of length `min(rows, cols) - |offset|`,
@@ -67,7 +65,7 @@ def _bcoo_band(matrix: BCOO, offset: int) -> Inexact[Array, " size"]:
     return jax.ops.segment_sum(data, segment, num_segments=size)
 
 
-# Shared operator methods (delegated to from each operator).
+# The operator methods that both operator classes call.
 
 
 def sparse_mv(
@@ -96,7 +94,8 @@ def sparse_out_structure(
     return jax.ShapeDtypeStruct(shape=(out_size,), dtype=matrix.dtype)
 
 
-# Shared `singledispatch` implementations. These mirror `lineax.MatrixLinearOperator`.
+# The `singledispatch` implementations of both operator classes. They return the same
+# results as the implementations for `lineax.MatrixLinearOperator`.
 
 
 def _has_real_dtype(operator: SparseLinearOperator[BCOO | BCSR]) -> bool:
@@ -104,10 +103,10 @@ def _has_real_dtype(operator: SparseLinearOperator[BCOO | BCSR]) -> bool:
         (sparse_in_structure(operator), sparse_out_structure(operator))
     )
     dtype = jnp.result_type(*leaves)
-    return not jnp.issubdtype(dtype, jnp.complexfloating)
+    return not is_complex_dtype(dtype)
 
 
-def _is_symmetric(operator: SparseLinearOperator[Any]) -> bool:
+def _is_symmetric(operator: SparseLinearOperator[BCOO | BCSR]) -> bool:
     if symmetric_tag in operator.tags or diagonal_tag in operator.tags:
         return True
     if (
@@ -118,33 +117,33 @@ def _is_symmetric(operator: SparseLinearOperator[Any]) -> bool:
     return False
 
 
-def _is_diagonal(operator: SparseLinearOperator[Any]) -> bool:
+def _is_diagonal(operator: SparseLinearOperator[BCOO | BCSR]) -> bool:
     return diagonal_tag in operator.tags or (
         operator.in_size() == 1 and operator.out_size() == 1
     )
 
 
-def _is_tridiagonal(operator: SparseLinearOperator[Any]) -> bool:
+def _is_tridiagonal(operator: SparseLinearOperator[BCOO | BCSR]) -> bool:
     return tridiagonal_tag in operator.tags or diagonal_tag in operator.tags
 
 
-def _has_unit_diagonal(operator: SparseLinearOperator[Any]) -> bool:
+def _has_unit_diagonal(operator: SparseLinearOperator[BCOO | BCSR]) -> bool:
     return unit_diagonal_tag in operator.tags
 
 
-def _is_lower_triangular(operator: SparseLinearOperator[Any]) -> bool:
+def _is_lower_triangular(operator: SparseLinearOperator[BCOO | BCSR]) -> bool:
     return lower_triangular_tag in operator.tags
 
 
-def _is_upper_triangular(operator: SparseLinearOperator[Any]) -> bool:
+def _is_upper_triangular(operator: SparseLinearOperator[BCOO | BCSR]) -> bool:
     return upper_triangular_tag in operator.tags
 
 
-def _is_positive_semidefinite(operator: SparseLinearOperator[Any]) -> bool:
+def _is_positive_semidefinite(operator: SparseLinearOperator[BCOO | BCSR]) -> bool:
     return positive_semidefinite_tag in operator.tags
 
 
-def _is_negative_semidefinite(operator: SparseLinearOperator[Any]) -> bool:
+def _is_negative_semidefinite(operator: SparseLinearOperator[BCOO | BCSR]) -> bool:
     return negative_semidefinite_tag in operator.tags
 
 
@@ -174,14 +173,15 @@ def _tridiagonal(
     return _bcoo_band(matrix, 0), _bcoo_band(matrix, -1), _bcoo_band(matrix, 1)
 
 
-def _conj(operator: SparseLinearOperator[Any]) -> AbstractLinearOperator:
+def _conj(operator: SparseLinearOperator[BCOO | BCSR]) -> AbstractLinearOperator:
     return operator._conj()
 
 
 def register_sparse_operator(cls: type[SparseLinearOperator[BCOO | BCSR]]) -> None:
-    """Registers all of Lineax's `singledispatch` operations for a sparse operator
-    `cls`, so that it works with Lineax's solvers. Shared by both operators in lieu of
-    a common base class.
+    """Register the Lineax `singledispatch` functions for the sparse operator class
+    `cls`, so that the Lineax solvers accept it.
+
+    Both operator classes call this function, because they have no common base class.
     """
     is_symmetric.register(cls, _is_symmetric)
     is_diagonal.register(cls, _is_diagonal)

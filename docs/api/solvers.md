@@ -28,6 +28,14 @@
 
 ---
 
+::: splineax.IterativeOptions
+
+---
+
+::: splineax.SupportedIterativeOptions
+
+---
+
 ::: splineax.RichardsonOptions
 
 ---
@@ -44,7 +52,7 @@
 
 ---
 
-::: splineax.ReuseOptions
+::: splineax.FactorizationReuseOptions
 
 ---
 
@@ -68,7 +76,7 @@
 
 ---
 
-::: splineax.solvers.ReorderingScheme
+::: splineax.solvers.SpsolveReordering
 
 ---
 
@@ -84,22 +92,26 @@
 
 ## Diagnostics
 
-What a solver reports about its factorization, in `state.diagnostics` and in
+The values that a solver reports about its factorization, in `state.diagnostics` and in
 `solution.stats["diagnostics"]`. See
 [Factorization diagnostics](../guide/solvers.md#factorization-diagnostics).
 
 ::: splineax.SolverDiagnostics
 
-## Stateful solve transform
+## Solver state threading
 
-Threads a solver state through a function's `lineax.linear_solve` calls, so its solves reuse
-a factorization. See [Transforming existing Lineax code](../guide/transform.md).
+Threads a solver state through the `lineax.linear_solve` calls of a function, so that
+its solves can keep a factorization. See [Transforming existing Lineax code](../guide/transform.md).
 
-::: splineax.stateful_solve_transform
+::: splineax.thread_solver_state
 
 ## Sparsity tags
 
-::: splineax.sparsity_pattern_tag
+::: splineax.create_sparsity_pattern_tag
+
+---
+
+::: splineax.find_sparsity_pattern_tag
 
 ---
 
@@ -107,9 +119,9 @@ a factorization. See [Transforming existing Lineax code](../guide/transform.md).
 
 ## Protocols
 
-Solvers structurally satisfy the `SparseLinearSolver` protocol, which extends the
-solver-agnostic `StatefulSolver`. The stateful reuse API is described in
-[Stateful solves](../guide/stateful.md).
+The splineax solvers satisfy the `SparseLinearSolver` protocol structurally. It adds
+`init_symbolic` to `StatefulSolver`, which does not refer to sparse matrices. The
+stateful API is described in [Stateful solves](../guide/stateful.md).
 
 ::: splineax.SparseLinearSolver
 
@@ -119,8 +131,23 @@ solver-agnostic `StatefulSolver`. The stateful reuse API is described in
 
 ---
 
-::: splineax.TrackingSolverState
+::: splineax.SolutionTrackingSolverState
 
 ---
 
 ::: splineax.PerformanceWarning
+
+## Deprecated names
+
+Version 0.4.3 renamed these public names. The old names still work, but they emit a
+`DeprecationWarning`. Version 0.5.0 will remove them.
+
+| Old name | New name |
+|---|---|
+| `splineax.stateful_solve_transform` | [`splineax.thread_solver_state`][] |
+| `splineax.sparsity_pattern_tag`, `splineax.solvers.sparsity_pattern_tag` | [`splineax.create_sparsity_pattern_tag`][] |
+| `splineax.sparsity_coloring_tag`, `splineax.operators.sparsity_coloring_tag` | [`splineax.create_sparsity_coloring_tag`][] |
+| `splineax.solvers.operator_pattern_tag` | [`splineax.find_sparsity_pattern_tag`][] |
+| `splineax.TrackingSolverState`, `splineax.solvers.TrackingSolverState` | [`splineax.SolutionTrackingSolverState`][] |
+| `splineax.ReuseOptions`, `splineax.solvers.ReuseOptions` | [`splineax.FactorizationReuseOptions`][] |
+| `splineax.solvers.ReorderingScheme` | [`splineax.solvers.SpsolveReordering`][] |

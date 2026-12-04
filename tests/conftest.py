@@ -1,3 +1,9 @@
+"""Markers and fixtures for all tests.
+
+The `cpu_only` and `cudss_gpu` markers skip a test on a machine that cannot run it.
+The `fake_cudss` fixture is imported here, so that each test can request it.
+"""
+
 from collections.abc import Callable
 from typing import Any
 
@@ -5,14 +11,15 @@ import jax
 import pytest
 
 import splineax as splx
-from splineax.solvers._auto import _cuda_backend_available
-from splineax.solvers._cudss import _cudss_available
-from splineax.solvers._pardiso import _pardiso_available
+from splineax._devices import is_cuda_backend_available
+from splineax.solvers.direct._pardiso import is_pardiso_available
+from splineax.solvers.direct.cudss._binding import is_cudss_available
 
 from .fake_cudss import fake_cudss as fake_cudss
 
 
 def pytest_configure(config: pytest.Config) -> None:
+    """Register the `cpu_only` and `cudss_gpu` markers."""
     config.addinivalue_line(
         "markers",
         "cpu_only: skip unless JAX's default backend is CPU, for tests that solve "
@@ -28,15 +35,15 @@ def pytest_configure(config: pytest.Config) -> None:
 def pytest_runtest_setup(item: pytest.Item) -> None:
     """Skip a `cpu_only` or `cudss_gpu` test on a machine that cannot run it.
 
-    `KLU`/`Pardiso` wrap CPU-only libraries and fail at trace time on any other platform,
-    so on a GPU machine their tests skip. Nothing in the suite pins arrays to a device, so
-    the default backend decides. `CuDSS` needs its optional dependency and a CUDA device,
-    so its tests skip everywhere else.
+    `KLU`/`Pardiso` wrap CPU-only libraries and fail at trace time on any other
+    platform, so on a GPU machine their tests skip. Nothing in the suite pins arrays to
+    a device, so the default backend decides. `CuDSS` needs its optional dependency and
+    a CUDA device, so its tests skip everywhere else.
     """
     if item.get_closest_marker("cpu_only") and jax.default_backend() != "cpu":
         pytest.skip("`KLU`/`Pardiso` are CPU-only and JAX's default backend is not CPU")
     if item.get_closest_marker("cudss_gpu") and not (
-        _cudss_available() and _cuda_backend_available()
+        is_cudss_available() and is_cuda_backend_available()
     ):
         pytest.skip(
             "the optional cuDSS dependency is not installed, or no CUDA GPU is visible"
@@ -72,7 +79,8 @@ class SparseSolverCase:
         A rebuild is the cost of a use of a factorization that was freed or evicted. The
         total counts since the library loaded, so a test compares two readings.
         """
-        # Each library is optional, so a solver imports its own library when a test asks.
+        # Each library is optional, so a solver imports its own library when a test
+        # asks.
         counter: Callable[[], dict[Any, int]]
         match self.solver_name:
             case "KLU":
@@ -99,7 +107,7 @@ class SparseSolverCase:
             "Pardiso",
             marks=[
                 pytest.mark.skipif(
-                    not _pardiso_available(),
+                    not is_pardiso_available(),
                     reason="pardiso-mkl-jax is not installed",
                 ),
                 pytest.mark.cpu_only,

@@ -1,0 +1,93 @@
+"""Contains the solver state used by `HybridDirectIterative`.
+
+The solver state contains the solver state of the direct solver and the counters of the
+factorization reuse. It is in a separate module, because `_factorization_reuse.py` reads
+and updates it, and `_solver.py` imports `_factorization_reuse.py`.
+"""
+
+import dataclasses
+from typing import Generic, Self, TypeVar
+
+import equinox as eqx
+import jax.numpy as jnp
+from jaxtyping import Array, Bool, Integer, PyTree
+from lineax import (
+    AbstractLinearOperator,
+)
+
+from splineax.operators._coercion import prepare_solver_state_operator
+from splineax.solvers._diagnostics import SolverDiagnostics
+from splineax.solvers._protocols import SolutionTrackingSolverState
+
+DirectStateT = TypeVar("DirectStateT")
+"""The type of the solver state of the direct solver."""
+
+
+class HybridState(eqx.Module, Generic[DirectStateT]):
+    """The solver state of `HybridDirectIterative`.
+
+    It contains the solver state of the direct solver, the current operator and the
+    counters of the factorization reuse. A state from `init_symbolic` has no operator,
+    so a solve needs an `update` with an operator first.
+    """
+
+    inner_state: DirectStateT
+    """The solver state of the direct solver. Its factorization can be stale."""
+    operator: AbstractLinearOperator | None
+    """The current operator, or `None` if the state has no matrix values."""
+    stale: Bool[Array, ""]
+    """Whether the factorization is for an earlier operator."""
+    reuses: Integer[Array, ""]
+    """The number of consecutive solves that used the factorization while it was stale.
+    """
+    refactor_next: Bool[Array, ""]
+    """Whether the next solve makes a new factorization before it solves."""
+    transposed: bool = eqx.field(default=False, static=True)
+    """Whether this state solves the transposed system. A transposed state always has a
+    factorization for the current operator, because `transpose` factorizes a stale state
+    again."""
+
+    def track(self, solution: PyTree[Array]) -> Self:
+        """Return the state with `inner_state` tracked onto `solution`.
+
+        If `inner_state` is not a `SolutionTrackingSolverState`, the state is returned
+        unchanged.
+        """
+        inner = self.inner_state
+        tracked = (
+            inner.track(solution)
+            if isinstance(inner, SolutionTrackingSolverState)
+            else inner
+        )
+        return dataclasses.replace(self, inner_state=tracked)
+
+    def release(self) -> None:
+        """Release `inner_state`, which contains all memory of this state."""
+        inner = self.inner_state
+        if isinstance(inner, SolutionTrackingSolverState):
+            inner.release()
+
+    @property
+    def diagnostics(self) -> SolverDiagnostics:
+        """The diagnostics of `inner_state`.
+
+        They describe the factorization of `inner_state`. While `stale` is true, they
+        are the diagnostics of an earlier operator.
+        """
+        inner = self.inner_state
+        if isinstance(inner, SolutionTrackingSolverState):
+            return inner.diagnostics
+        return SolverDiagnostics()
+
+
+def create_initial_hybrid_state(
+    inner_state: DirectStateT, operator: AbstractLinearOperator | None
+) -> HybridState[DirectStateT]:
+    """Return a state with `inner_state`, whose factorization is for `operator`."""
+    return HybridState(
+        inner_state,
+        None if operator is None else prepare_solver_state_operator(operator),
+        jnp.array(False),
+        jnp.array(0, dtype=jnp.int32),
+        jnp.array(False),
+    )

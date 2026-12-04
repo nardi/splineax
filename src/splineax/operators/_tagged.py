@@ -1,9 +1,10 @@
-"""Sparse materialisation of tagged lineax operators.
+"""Contains `materialise_as_bcoo`, which materializes a tagged Lineax operator as a
+`BCOO`.
 
-A `lineax.JacobianLinearOperator` or `lineax.FunctionLinearOperator` that carries a
-content sparsity-pattern tag can be turned into a `BCOO` with asdex. The tag holds the
-pattern and a Jacobian coloring of it, so the conversion costs one JVP or VJP per color
-instead of one per column or row.
+A `lineax.JacobianLinearOperator` or `lineax.FunctionLinearOperator` that has a content
+sparsity-pattern tag can be materialized as a `BCOO` with asdex. The tag contains the
+pattern and a Jacobian coloring of it, so the materialization costs one JVP or VJP per
+color instead of one per column or row.
 
 A `lineax.FunctionLinearOperator` is treated as a linear function, so its matrix is the
 Jacobian of its `mv`. A `FunctionLinearOperator` of `jax.jvp(f, (x,), (v,))` therefore
@@ -15,37 +16,37 @@ from typing import cast
 
 import asdex
 import jax
-import jax.numpy as jnp
 import lineax as lx
 from jax.experimental.sparse import BCOO
 from jaxtyping import Array, PyTree
 from lineax._operator import _NoAuxIn
 
+from splineax._dtypes import is_complex_dtype
+
 from ._bcoo import BCOOLinearOperator
 from ._bcsr import BCSRLinearOperator
-from ._tags import (
-    JacobianDirection,
-    _ContentPatternTag,
-    example_point,
-    find_pattern_tag,
-    flat_function,
+from ._coloring import JacobianDirection
+from ._sparsity_detection import create_example_point, flatten_function
+from ._sparsity_pattern_tags import (
+    ContentSparsityPatternTag,
+    select_sparsity_pattern_tag,
 )
 
 
 def materialise_as_bcoo(operator: lx.AbstractLinearOperator) -> BCOOLinearOperator:
-    """Materialise a sparse or tagged operator as a `BCOOLinearOperator`.
+    """Materialize a sparse or tagged operator as a `BCOOLinearOperator`.
 
-    A `BCOOLinearOperator` is returned as it is, and a `BCSRLinearOperator` is converted.
-    A `lineax.JacobianLinearOperator` or `lineax.FunctionLinearOperator` must carry a tag
-    from [`splineax.sparsity_pattern_tag`][] or [`splineax.sparsity_coloring_tag`][]
-    built from concrete indices. Its matrix is then computed with asdex, one JVP or VJP
-    per color of the tag's coloring. The entries of the result are in the order of the
-    tag's indices. A `lineax.TaggedLinearOperator` around either of them adds its own
-    tags.
+    A `BCOOLinearOperator` is returned as it is, and a `BCSRLinearOperator` is
+    converted. A `lineax.JacobianLinearOperator` or `lineax.FunctionLinearOperator` must
+    have a tag from [`splineax.create_sparsity_pattern_tag`][] or
+    [`splineax.create_sparsity_coloring_tag`][] built from concrete indices. Its matrix
+    is then computed with asdex, one JVP or VJP per color of the tag's coloring. The
+    entries of the result are in the order of the tag's indices. A
+    `lineax.TaggedLinearOperator` around either of them adds its own tags.
 
-    The direction of a tag's coloring is fixed if the tag holds one. Otherwise it is the
-    `jac` of a `lineax.JacobianLinearOperator`, and asdex picks it when `jac` is None or
-    for a `lineax.FunctionLinearOperator`.
+    If the tag contains a coloring, the direction of this coloring is used. Otherwise
+    the direction is the `jac` of a `lineax.JacobianLinearOperator`, and asdex selects
+    it when `jac` is None or for a `lineax.FunctionLinearOperator`.
 
     Inputs and outputs may be pytrees, which are raveled in leaf order. Only real dtypes
     are supported.
@@ -56,7 +57,7 @@ def materialise_as_bcoo(operator: lx.AbstractLinearOperator) -> BCOOLinearOperat
 def _materialise_with_tags(
     operator: lx.AbstractLinearOperator, outer_tags: frozenset[object]
 ) -> BCOOLinearOperator:
-    """Materialise `operator` as in `materialise_as_bcoo`, adding `outer_tags` to it.
+    """Materialize `operator` as in `materialise_as_bcoo`, adding `outer_tags` to it.
 
     `outer_tags` collects the tags of the `lineax.TaggedLinearOperator`s around it.
     """
@@ -75,9 +76,10 @@ def _materialise_with_tags(
             # The same function lineax differentiates in `mv`.
             function = _NoAuxIn(fn, args)
         case lx.FunctionLinearOperator():
-            # A linear function has the same Jacobian everywhere, so zero will do.
+            # A linear function has the same Jacobian at each point, so the point is
+            # zero.
             function = operator.mv
-            point = example_point(operator.in_structure())
+            point = create_example_point(operator.in_structure())
             jac = None
         case _:
             raise TypeError(
@@ -88,8 +90,8 @@ def _materialise_with_tags(
             )
     tags = operator.tags | outer_tags
     pattern_tag = _checked_pattern_tag(operator, tags)
-    function_of_flat_point, flat_point = flat_function(function, point)
-    coloring = pattern_tag.jacobian_coloring(jac)
+    function_of_flat_point, flat_point = flatten_function(function, point)
+    coloring = pattern_tag.get_jacobian_coloring(jac)
     matrix = cast(
         BCOO,
         asdex.jacobian_from_coloring(function_of_flat_point, coloring, "bcoo")(
@@ -101,24 +103,25 @@ def _materialise_with_tags(
 
 def _checked_pattern_tag(
     operator: lx.AbstractLinearOperator, tags: frozenset[object]
-) -> _ContentPatternTag:
+) -> ContentSparsityPatternTag:
     """Return the content pattern tag among `tags`, checking it fits `operator`.
 
-    Raises if there is no tag, if the tag carries no indices, if its shape does not
+    Raises if there is no tag, if the tag has no indices, if its shape does not
     match the operator, or if the operator has a complex dtype.
     """
     operator_name = type(operator).__name__
-    pattern_tag = find_pattern_tag(tags)
+    pattern_tag = select_sparsity_pattern_tag(tags)
     if pattern_tag is None:
         raise TypeError(
             f"A `lineax.{operator_name}` needs a sparsity-pattern tag to be "
-            "materialised sparsely. Create one with `splineax.sparsity_pattern_tag` or "
-            "`splineax.sparsity_coloring_tag`."
+            "materialized sparsely. Create one with "
+            "`splineax.create_sparsity_pattern_tag` or "
+            "`splineax.create_sparsity_coloring_tag`."
         )
-    if not isinstance(pattern_tag, _ContentPatternTag):
+    if not isinstance(pattern_tag, ContentSparsityPatternTag):
         raise TypeError(
             f"The sparsity-pattern tag of this `lineax.{operator_name}` was created "
-            "without concrete indices, so it cannot be used to materialise the "
+            "without concrete indices, so it cannot be used to materialize the "
             "operator. Create the tag from a concrete pattern, outside `jax.jit`."
         )
     expected_shape = (operator.out_size(), operator.in_size())
@@ -128,9 +131,9 @@ def _checked_pattern_tag(
             f"`lineax.{operator_name}` has shape {expected_shape}."
         )
     leaves = jax.tree.leaves((operator.in_structure(), operator.out_structure()))
-    if any(jnp.issubdtype(leaf.dtype, jnp.complexfloating) for leaf in leaves):
+    if any(is_complex_dtype(leaf.dtype) for leaf in leaves):
         raise TypeError(
-            f"Sparse materialisation of a `lineax.{operator_name}` only supports real "
+            f"Sparse materialization of a `lineax.{operator_name}` only supports real "
             "dtypes."
         )
     return pattern_tag

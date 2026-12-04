@@ -1,7 +1,7 @@
-"""A fake `spineax.cudss` module, shared by the CuDSS unit tests and the GPU-notebook test.
+"""A fake `spineax.cudss` module for the CuDSS unit tests and the GPU notebook test.
 
-The real binding needs a CUDA GPU even to import, so ordinary CPU CI can never run it. The
-fake reproduces its phase contract on top of a dense solve, which lets everything in
+The real binding needs a CUDA GPU even to import, so ordinary CPU CI can never run it.
+The fake reproduces its phase contract on top of a dense solve, which lets everything in
 `splineax` that sits above the binding run on CPU.
 """
 
@@ -16,10 +16,16 @@ import numpy as np
 import pytest
 from jax.experimental.sparse import BCSR
 
-import splineax.solvers._cudss as _cudss_module
+import splineax.solvers.direct.cudss._binding as _binding_module
+import splineax.solvers.direct.cudss._solver as _solver_module
 
 
 class FakeFactorToken(eqx.Module):
+    """The factorization token of `FakeCuDSS`.
+
+    It contains the matrix and the settings of one factorization.
+    """
+
     id: jax.Array
     values: jax.Array
     offsets: jax.Array
@@ -103,10 +109,10 @@ class FakeCuDSS:
         if values.shape[-1] != token.nnz:
             raise ValueError("fake cudss: values size does not match token nnz")
         # "factorize/refactorize consume their input's id and return a fresh one" (the
-        # real `FactorToken`'s docstring): the old id is retired here, not left behind as
-        # a second live entry, so a whole analyze -> factorize chain is one registry slot,
-        # renamed as it advances, not one entry per call. A traced id, from a branch of a
-        # `lax.cond`, has no concrete value to retire.
+        # real `FactorToken`'s docstring): the old id is retired here, not left behind
+        # as a second live entry, so a whole analyze -> factorize chain is one registry
+        # slot, renamed as it advances, not one entry per call. A traced id, from a
+        # branch of a `lax.cond`, has no concrete value to retire.
         if not isinstance(token.id, jax.core.Tracer):
             self._live.discard(int(jax.device_get(token.id).ravel()[0]))
         return dataclasses.replace(
@@ -130,11 +136,12 @@ class FakeCuDSS:
         matrices are diagonally dominant, so those pivots are the diagonal itself, which
         elimination without row swaps models. Any other token gets partial pivoting.
 
-        A real symmetric matrix reports like cuDSS does on a GPU. LDL^T (type 1) reports its
-        eigenvalues as the diagonal, so that the signs of `diag` and the inertia agree. An
-        eigenvalue below the tolerance is a perturbed pivot, replaced in `diag` by 1e-13
-        and counted as positive. Cholesky (type 3) reports the signed square roots of the
-        eigenvalues, no inertia and no perturbed pivots, and hides a zero pivot behind 1.
+        A real symmetric matrix reports like cuDSS does on a GPU. LDL^T (type 1) reports
+        its eigenvalues as the diagonal, so that the signs of `diag` and the inertia
+        agree. An eigenvalue below the tolerance is a perturbed pivot, replaced in
+        `diag` by 1e-13 and counted as positive. Cholesky (type 3) reports the signed
+        square roots of the eigenvalues, no inertia and no perturbed pivots, and hides a
+        zero pivot behind 1.
         """
         dense = np.array(
             BCSR(
@@ -196,16 +203,20 @@ class FakeCuDSS:
 
 @pytest.fixture
 def fake_cudss(monkeypatch: pytest.MonkeyPatch) -> FakeCuDSS:
-    """Make `CuDSS()` construct successfully and every `_spineax_cudss()` lookup in
-    `_cudss.py` return a fresh `FakeCuDSS`, so the whole solver runs against it.
+    """Make `CuDSS()` construct successfully and every `import_spineax_cudss()` lookup
+    in the CuDSS package return a fresh `FakeCuDSS`, so the whole solver runs against
+    it.
 
-    Also disables `_ensure_gpu`: these tests exercise the dispatch/state logic, not the
-    real CUDA-only platform guard, which this environment's real "cpu" backend would
-    otherwise (correctly) trip on every `compute` call. That guard is checked for real,
-    unpatched, by `test_ensure_gpu_matches_the_platform` below.
+    Also disables the platform check of `compute`. These tests check the dispatch and
+    state logic, and the real check fails on a machine without a CUDA GPU. The check is
+    tested in `tests/unit/test_devices.py`.
     """
     fake = FakeCuDSS()
-    monkeypatch.setattr(_cudss_module, "_cudss_available", lambda: True)
-    monkeypatch.setattr(_cudss_module, "_spineax_cudss", lambda: fake)
-    monkeypatch.setattr(_cudss_module, "_ensure_gpu", lambda args: args)
+    monkeypatch.setattr(_binding_module, "is_cudss_available", lambda: True)
+    monkeypatch.setattr(_binding_module, "import_spineax_cudss", lambda: fake)
+    monkeypatch.setattr(
+        _solver_module,
+        "ensure_device_platform",
+        lambda args, platform, message: args,
+    )
     return fake

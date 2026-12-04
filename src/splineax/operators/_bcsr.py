@@ -1,7 +1,14 @@
+"""Defines `BCSRLinearOperator`, a Lineax operator that contains a
+`jax.experimental.sparse.BCSR` matrix.
+
+The behavior that the operator has in common with `BCOOLinearOperator` is in
+`_operations.py`. This module contains only the methods that depend on the CSR format.
+"""
+
 import equinox as eqx
 import jax
 import jax.numpy as jnp
-from jax.experimental.sparse import BCOO, BCSR
+from jax.experimental.sparse import BCSR
 from jaxtyping import Array, Inexact
 from lineax import AbstractLinearOperator, is_symmetric
 from lineax._operator import _frozenset
@@ -14,15 +21,20 @@ from ._operations import (
     sparse_mv,
     sparse_out_structure,
 )
-from ._tags import _ContentPatternTag, find_pattern_tag, sparse_indices_sorted
+from ._sparse_formats import transpose_bcsr
+from ._sparsity_pattern_tags import (
+    ContentSparsityPatternTag,
+    select_sparsity_pattern_tag,
+    sparse_indices_sorted,
+)
 
 
 class BCSRLinearOperator(AbstractLinearOperator):
-    """Wraps a `jax.experimental.sparse.BCSR` array into a linear operator.
+    """A linear operator that contains a two-dimensional `jax.experimental.sparse.BCSR`
+    matrix.
 
-    If the matrix has shape `(a, b)` then matrix-vector multiplication (`self.mv`) is
-    defined in the usual way: as accepting a vector of shape `(b,)` and returning a
-    vector of shape `(a,)`.
+    If the matrix has shape `(a, b)`, then `mv` takes a vector of shape `(b,)` and
+    returns a vector of shape `(a,)`.
     """
 
     matrix: Inexact[BCSR, "a b"]
@@ -33,14 +45,12 @@ class BCSRLinearOperator(AbstractLinearOperator):
     ):
         """**Arguments:**
 
-        - `matrix`: a two-dimensional `BCSR` array. For an array with shape `(a, b)`
-            then this operator can perform matrix-vector products on a vector of shape
-            `(b,)` to return a vector of shape `(a,)`.
-        - `tags`: any tags indicating whether this matrix has any particular properties,
-            like symmetry or positive-definite-ness. Note that these properties are
-            unchecked and you may get incorrect values elsewhere if these tags are
-            wrong. A matrix carrying `indices_sorted` adds the `sparse_indices_sorted`
-            tag automatically, so a solver can skip its sort.
+        - `matrix`: a two-dimensional `BCSR` matrix of shape `(a, b)`.
+        - `tags`: tags that state properties of the matrix, such as symmetry or
+            positive definiteness. The properties are not checked, and an incorrect tag
+            can give incorrect results elsewhere. If `matrix` has `indices_sorted`, the
+            operator also gets the `sparse_indices_sorted` tag, so a solver can skip its
+            sort.
         """
         if matrix.ndim != 2:
             raise ValueError(
@@ -54,7 +64,8 @@ class BCSRLinearOperator(AbstractLinearOperator):
             )
         self.matrix = matrix
         tags = _frozenset(tags)
-        # A sorted matrix lets a solver skip its sort, so record that through the tag.
+        # A solver can skip its sort for a sorted matrix, so the operator records the
+        # order with a tag.
         if matrix.indices_sorted:
             tags = tags | {sparse_indices_sorted}
         self.tags = tags
@@ -68,17 +79,7 @@ class BCSRLinearOperator(AbstractLinearOperator):
     def transpose(self) -> "BCSRLinearOperator":
         if is_symmetric(self):
             return self
-        # `BCSR.transpose` is not implemented in JAX; round-trip through `BCOO`.
-        matrix_T_bcoo: BCOO = self.matrix.to_bcoo().T
-        matrix_T = BCSR.from_bcoo(matrix_T_bcoo)
-        # `BCSR.from_bcoo` always sorts, but (unlike `BCOO.from_bcoo`) never sets
-        # `indices_sorted` on the result, so it comes back looking unsorted. Correcting
-        # it here is what lets a solver skip re-sorting an already-transposed operator.
-        matrix_T = BCSR(
-            (matrix_T.data, matrix_T.indices, matrix_T.indptr),
-            shape=matrix_T.shape,
-            indices_sorted=True,
-        )
+        matrix_T = transpose_bcsr(self.matrix)
         return BCSRLinearOperator(matrix_T, _row_major_pattern_tags(self.tags))
 
     def in_structure(self) -> jax.ShapeDtypeStruct:
@@ -91,6 +92,8 @@ class BCSRLinearOperator(AbstractLinearOperator):
         matrix = BCSR(
             (self.matrix.data.conj(), self.matrix.indices, self.matrix.indptr),
             shape=self.matrix.shape,
+            indices_sorted=self.matrix.indices_sorted,
+            unique_indices=self.matrix.unique_indices,
         )
         return BCSRLinearOperator(matrix, self.tags)
 
@@ -100,13 +103,13 @@ def _row_major_pattern_tags(tags: frozenset[object]) -> frozenset[object]:
 
     The transposed pattern tag keeps the entry order of the original, which is
     column-major for the transposed matrix. A content tag is sorted to match the
-    transposed `BCSR`. An identity tag carries no indices, so it needs no change.
+    transposed `BCSR`. An identity tag has no indices, so it needs no change.
     """
     transposed_tags = transpose_tags(tags)
-    pattern_tag = find_pattern_tag(transposed_tags)
-    if not isinstance(pattern_tag, _ContentPatternTag):
+    pattern_tag = select_sparsity_pattern_tag(transposed_tags)
+    if not isinstance(pattern_tag, ContentSparsityPatternTag):
         return transposed_tags
-    return (transposed_tags - {pattern_tag}) | {pattern_tag.row_major_sorted()}
+    return (transposed_tags - {pattern_tag}) | {pattern_tag.sort_row_major()}
 
 
 register_sparse_operator(BCSRLinearOperator)

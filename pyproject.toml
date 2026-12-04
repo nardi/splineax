@@ -1,13 +1,17 @@
 [project]
 name = "splineax"
-version = "0.4.2"
+version = "0.4.3"
 description = "Sparse linear operators and solvers for Lineax"
 readme = "README.md"
 authors = [{ name = "Nardi Lam", email = "mail@nardilam.nl" }]
 requires-python = ">=3.11"
 dependencies = [
     "lineax>=0.1.1",
-    "jax>=0.4",
+    # The JAX range follows SPEC0. Lineax, entangle-jax and pardiso-mkl-jax need at
+    # least 0.10. splineax imports private names from `jax._src`, which a new minor
+    # version of JAX can change. Thus the upper limit goes up only after the tests pass
+    # on the next minor version.
+    "jax>=0.10,<0.11",
     "equinox>=0.11",
     "jaxtyping>=0.2",
     "splineax-klujax>=0.5.0.post8",
@@ -34,7 +38,9 @@ dev = [
     "mkdocstrings[python]>=0.27",
     "optimistix>=0.1.0",
     "pytest>=9.1.0",
+    "pytest-cov>=7.1.0",
     "pytest-markdown-docs>=0.9.2",
+    "pytest-xdist>=3.8.0",
     "ruff>=0.15.17",
     "ty>=0.0.59",
 ]
@@ -45,6 +51,18 @@ dev = [
 # with a `{.python continuation}` fence, which also renders under Zensical.
 addopts = "--markdown-docs --markdown-docs-syntax superfences"
 testpaths = ["tests", "docs", "README.md"]
+
+[tool.coverage.run]
+source = ["splineax"]
+branch = true
+
+[tool.coverage.report]
+# Lines that only run with a real CUDA device carry this marker. The GPU coverage report
+# of the Colab notebook checks them. The `assert_never` case of an exhaustive `match`
+# cannot run, so it is excluded as well.
+exclude_also = ["# pragma: gpu only", "assert_never\\("]
+show_missing = true
+skip_covered = true
 
 [tool.ty.analysis]
 # The `cudss` extra is CUDA-only and not installed in CI, so `spineax` stays unresolved.
@@ -57,3 +75,9 @@ exclude = ["notebooks"]
 [tool.ruff.lint]
 ignore = ["F722"]
 select = ["E4", "E7", "E9", "F", "I"]
+
+# The `TYPE_CHECKING` blocks of the deprecated names import a name under another
+# name, which ruff reads as an unused import.
+[tool.ruff.lint.per-file-ignores]
+"src/splineax/**/__init__.py" = ["F401"]
+"src/splineax/__init__.py" = ["F401"]

@@ -6,7 +6,7 @@ factorization for the second matrix's values. These tests check that reuse throu
 solve profile (eagerly and inside `jax.jit`), then check the derivatives of the function
 (first order forward and reverse, all four second-order compositions, all jitted): that
 they are correct and how much factorization they reuse. Finally they check that the
-`stateful_solve_transform` applied to the plain two-solve function reuses as much as the
+`thread_solver_state` applied to the plain two-solve function reuses as much as the
 hand-threaded version, and that transforming before or after taking a derivative gives
 the same derivative values.
 """
@@ -31,7 +31,8 @@ import splineax as splx
 pytestmark = pytest.mark.usefixtures("enable_x64")
 
 _T = TypeVar("_T")
-"""The output type of a two-solve function threaded through `_profile_reuse`/`_rebuilds`."""
+"""The output type of a two-solve function threaded through
+`_profile_reuse`/`_rebuilds`."""
 
 # Kept as float64 numpy arrays and converted to `jnp` inside the tests, so nothing
 # depends on import order relative to the x64 fixture.
@@ -45,14 +46,17 @@ _SOLVER = "KLU"
 
 
 def _sparsity() -> BCOO:
+    """Return the `BCOO` form of `_DENSE`."""
     return BCOO.fromdense(jnp.asarray(_DENSE))
 
 
 def _values() -> jax.Array:
+    """Return the stored values of `_DENSE`."""
     return _sparsity().data
 
 
 def _values2() -> jax.Array:
+    """Return the values of `_DENSE2` at the entries of `_DENSE`."""
     # A second value set on the same pattern, not a scalar multiple of the first, so
     # the reuse exercise is not a trivial rescale.
     indices = _sparsity().indices
@@ -60,15 +64,18 @@ def _values2() -> jax.Array:
 
 
 def _b1() -> jax.Array:
+    """Return `_B1_NP` as a JAX array."""
     return jnp.asarray(_B1_NP)
 
 
 def _b2() -> jax.Array:
+    """Return `_B2_NP` as a JAX array."""
     return jnp.asarray(_B2_NP)
 
 
 def _tag() -> object:
-    return splx.sparsity_pattern_tag(_sparsity())
+    """Return the sparsity pattern tag of `_DENSE`."""
+    return splx.create_sparsity_pattern_tag(_sparsity())
 
 
 def _two_matrix_fn(
@@ -77,8 +84,8 @@ def _two_matrix_fn(
     """Solve two different matrices, sharing a sparsity pattern, against two vectors.
 
     Both operators are rebuilt from value arrays, so the function stays differentiable
-    with respect to the matrix entries. The shared tag asserts the pattern matches, which
-    is what lets a threaded state reuse the first solve's analysis for the second.
+    with respect to the matrix entries. The shared tag asserts the pattern matches,
+    which is what lets a threaded state reuse the first solve's analysis for the second.
     """
     indices = _sparsity().indices
     shape = _sparsity().shape
@@ -151,8 +158,8 @@ def _count_primitive(jaxpr: jax.extend.core.Jaxpr, name: str) -> int:
 def _jaxpr_reuse(fn: Callable[..., object], *args: object) -> _Reuse:
     """Count analyze/factor/refactor primitives in `fn`'s jaxpr for these arguments.
 
-    A compiled derivative cannot be profiled with a `SolveProfile` (its `io_callback`s do
-    not compose with the batching of `jacfwd`), so reuse for the derivatives is read
+    A compiled derivative cannot be profiled with a `SolveProfile` (its `io_callback`s
+    do not compose with the batching of `jacfwd`), so reuse for the derivatives is read
     from the jaxpr instead: the KLU primitives `analyze`, `factor_f64`, and
     `refactor_status_f64` appear once per factorization step the compiled program
     performs.
@@ -242,6 +249,7 @@ def _assert_superseded_rebuild(
 
 
 def _args() -> tuple[jax.Array, jax.Array, jax.Array, jax.Array]:
+    """Return the arguments of the two-solve function."""
     return _values(), _values2(), _b1(), _b2()
 
 
@@ -257,7 +265,7 @@ def _dense_reference(values1: jax.Array, values2: jax.Array) -> tuple[np.ndarray
 
 
 def _assert_full_reuse(reuse: _Reuse, context: str) -> None:
-    """Assert the signature of a fully reusing two-solve run: one analysis, one refactor."""
+    """Assert that a two-solve run analyzes once and refactorizes once."""
     assert reuse.analyze == 1, f"{context}: expected one analyze, got {reuse.analyze}"
     assert reuse.factor == 1, f"{context}: expected one factor, got {reuse.factor}"
     assert reuse.refactor == 1, (
@@ -268,7 +276,7 @@ def _assert_full_reuse(reuse: _Reuse, context: str) -> None:
 
 @pytest.mark.cpu_only
 def test_two_matrix_solve_reuses_analysis_eagerly() -> None:
-    """Two matrices sharing a pattern analyze once and refactor for the second values."""
+    """Two matrices with one pattern analyze once and refactorize once."""
     fn = _explicit_two_matrix_fn(_tag(), splx.KLU())
     (x1, x2), reuse = _profile_reuse(fn, _values(), _values2(), _b1(), _b2())
     expected = _dense_reference(_values(), _values2())
@@ -375,7 +383,7 @@ def test_first_and_second_order_derivatives_are_correct(wrt: str) -> None:
     strict=True,
 )
 def test_second_order_jacrev_of_jacfwd_wrt_values() -> None:
-    """The reverse-over-forward Hessian w.r.t. matrix values hits a lineax limitation."""
+    """A reverse-over-forward Hessian with respect to the values hits a lineax limit."""
     explicit = _explicit_two_matrix_fn(_tag(), splx.KLU())
     derivatives = _derivative_suite(explicit, "values")
     derivatives["jacrev_jacfwd"](_values(), _values2())
@@ -427,13 +435,13 @@ def test_transform_reuses_as_much_as_the_explicit_threading() -> None:
     """
     tag = _tag()
     plain = _two_matrix_fn(tag, splx.KLU())
-    transformed = splx.stateful_solve_transform(plain)
+    transformed = splx.thread_solver_state(plain)
     explicit = _explicit_two_matrix_fn(tag, splx.KLU())
     values1, values2 = _values(), _values2()
     b1, b2 = _b1(), _b2()
     # The transform threads one state through both solves of the primal function, the
-    # same lifecycle the explicit version performs by hand, so the profiles must match in
-    # every factorization step.
+    # same lifecycle the explicit version performs by hand, so the profiles must match
+    # in every factorization step.
     _, reuse_run = _profile_reuse(transformed, values1, values2, b1, b2)
     _, reuse_explicit = _profile_reuse(explicit, values1, values2, b1, b2)
     assert reuse_run == reuse_explicit
@@ -452,7 +460,7 @@ def test_batched_transform_keeps_the_reuse_branch() -> None:
     batched would turn the `cond` into a select that factors afresh at every index,
     which removes the `cond` from the jaxpr.
     """
-    transformed = splx.stateful_solve_transform(_two_matrix_fn(_tag(), splx.KLU()))
+    transformed = splx.thread_solver_state(_two_matrix_fn(_tag(), splx.KLU()))
     values1, values2, b1, b2 = _args()
     scales = jnp.array([1.0, 1.1, 0.9])
     batched_values2 = scales[:, None] * values2
@@ -479,11 +487,10 @@ def test_batched_transform_keeps_the_reuse_branch() -> None:
 def test_transform_before_or_after_the_derivative_agrees() -> None:
     """Differentiating the transform and transforming the derivative agree, both jitted.
 
-    The transform applied after the derivative threads a state through the derivative's
-    own solves; applied before, the derivative differentiates through the threaded
-    solves. Both orders produce the same derivative values, and the transform-after
-    order reuses at least as much (the before order loses the reuse inside the
-    derivative's unthreaded tangent solves).
+    If the transform is applied after the derivative, it threads a state through the
+    solves of the derivative. If the transform is applied before, the derivative
+    differentiates through the threaded solves. Both orders give the same derivative
+    values.
     """
     tag = _tag()
     plain = _two_matrix_fn(tag, splx.KLU())
@@ -501,14 +508,10 @@ def test_transform_before_or_after_the_derivative_agrees() -> None:
 
     # Transform first, then differentiate: the derivative flows through the threaded
     # solves and reuses their factorization.
-    derivative_of_transform = jax.jit(
-        jax.grad(loss(splx.stateful_solve_transform(plain)))
-    )
+    derivative_of_transform = jax.jit(jax.grad(loss(splx.thread_solver_state(plain))))
     # Differentiate first, then transform: the transform threads the derivative's own
     # solves.
-    transform_of_derivative = splx.stateful_solve_transform(
-        jax.jit(jax.grad(loss(plain)))
-    )
+    transform_of_derivative = splx.thread_solver_state(jax.jit(jax.grad(loss(plain))))
     got = derivative_of_transform(values1, values2)
     want = transform_of_derivative(values1, values2)
     _assert_derivatives_match(got, want, "transform-before vs transform-after")
@@ -525,8 +528,8 @@ def test_transform_before_or_after_the_derivative_agrees() -> None:
     transform_of_derivative(values1, values2)
     _, stats = _rebuilds(transform_of_derivative, values1, values2)
     assert stats == {}, "transform of derivative rebuilt a factorization"
-    # The transform-after order threads the derivative's own solves, so its reuse
-    # differs; it is still recorded so a change in either order is noticed.
+    # The transform-after order threads the solves of the derivative, so its reuse is
+    # different. The test checks it, so that a change in either order is found.
     reuse_after = _jaxpr_reuse(transform_of_derivative, values1, values2)
     assert reuse_after.analyze >= 1
 
@@ -536,7 +539,7 @@ def test_transformed_function_matches_plain_values() -> None:
     """The transformed function returns the plain function's solutions."""
     tag = _tag()
     plain = _two_matrix_fn(tag, splx.KLU())
-    transformed = splx.stateful_solve_transform(plain)
+    transformed = splx.thread_solver_state(plain)
     args = (_values(), _values2(), _b1(), _b2())
     got = transformed(*args)
     want = plain(*args)

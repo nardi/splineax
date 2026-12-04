@@ -3,34 +3,37 @@
 Sparse linear operators and direct solvers for
 [Lineax](https://github.com/patrick-kidger/lineax).
 
-`splineax` lets you keep a linear system in its native sparse storage
-(`jax.experimental.sparse.BCOO` / `BCSR`) instead of densifying it, and solve it with a
-sparse *direct* solver that plugs straight into `lineax.linear_solve`.
+`splineax` lets you solve a linear system in a sparse format
+(`jax.experimental.sparse.BCOO` or `BCSR`) without a dense matrix. Its sparse *direct*
+solvers work with `lineax.linear_solve`.
 
 It provides:
 
-- **Operators** that wrap a sparse array into a `lineax.AbstractLinearOperator`:
-  [`BCOOLinearOperator`][splineax.BCOOLinearOperator] and
-  [`BCSRLinearOperator`][splineax.BCSRLinearOperator].
+- **Operators** that contain a sparse matrix and implement
+  `lineax.AbstractLinearOperator`: [`BCOOLinearOperator`][splineax.BCOOLinearOperator]
+  and [`BCSRLinearOperator`][splineax.BCSRLinearOperator].
 - **Sparse Jacobians**: a `lineax.JacobianLinearOperator` or
   `lineax.FunctionLinearOperator` can be tagged with a
-  [`sparsity_coloring_tag`][splineax.sparsity_coloring_tag], in which case the sparse
-  solvers materialize the operator as a sparse matrix via
+  [`create_sparsity_coloring_tag`][splineax.create_sparsity_coloring_tag], in which case
+  the sparse solvers materialize the operator as a sparse matrix via
   [asdex](https://github.com/adrhill/asdex).
-- **Stateful solver protocols**: [`StatefulSolver`][splineax.StatefulSolver] and [`SparseLinearSolver`][splineax.SparseLinearSolver] allow for writing solver-agnostic code that reuses factorizations over multiple solves with multiple operators.
-- **Solver library bindings**: [`Spsolve`][splineax.Spsolve] (any backend, wraps
-  `jax.experimental.sparse.linalg.spsolve`), [`KLU`][splineax.KLU] (CPU-only, wraps the
-  SuiteSparse KLU library), and
-  [`Pardiso`][splineax.Pardiso] (CPU-only, wraps Intel oneMKL Pardiso, installed as extra).
-  `KLU` and `Pardiso` reuse their factorization across solves.
+- **Stateful solver protocols**: [`StatefulSolver`][splineax.StatefulSolver] and
+  [`SparseLinearSolver`][splineax.SparseLinearSolver] allow for writing solver-agnostic
+  code that reuses factorizations over multiple solves with multiple operators.
+- **Solver library bindings**: [`Spsolve`][splineax.Spsolve] (any backend, calls
+  `jax.experimental.sparse.linalg.spsolve`), [`KLU`][splineax.KLU] (CPU-only, calls the
+  SuiteSparse KLU library), [`Pardiso`][splineax.Pardiso] (CPU-only, calls Intel oneMKL
+  Pardiso, installed as extra) and [`CuDSS`][splineax.CuDSS] (CUDA GPU-only, calls
+  NVIDIA cuDSS, installed as extra). `KLU`, `Pardiso` and `CuDSS` reuse their
+  factorization across solves.
 - **Higher-level solvers**: [`AutoSparseLinearSolver`][splineax.AutoSparseLinearSolver],
-  which picks an appropriate solver based on platform and settings, and
+  which selects an appropriate solver based on platform and settings, and
   [`HybridDirectIterative`][splineax.HybridDirectIterative], which combines a direct
   solver with an iterative solver that uses the factorization as its preconditioner. It
   can reuse an old factorization for new operators, and
   [`IterativeRefinement`][splineax.IterativeRefinement] is a special case of it.
 - **Lineax code interop**:
-  [`stateful_solve_transform`][splineax.stateful_solve_transform] rewrites a function that
+  [`thread_solver_state`][splineax.thread_solver_state] rewrites a function that
   calls `lineax.linear_solve` so its solves thread a solver state and reuse a
   factorization.
 
@@ -40,10 +43,15 @@ It provides:
 pip install splineax
 ```
 
+splineax supports JAX 0.10. The code imports private names from `jax._src`, which a new
+minor version of JAX can change. Thus a new minor version of JAX is supported only after
+the tests pass on it. A minor version of JAX that is older than two years is dropped, as
+[SPEC0](https://scientific-python.org/specs/spec-0000/) recommends.
+
 ## Quick example
 
 Solve a 10000 x 10000 system. As a dense matrix it would need 10^8 entries, but kept
-sparse it has only ~3 x 10^4 nonzeros, and the solver never materialises the dense form.
+sparse it has only ~3 x 10^4 nonzeros, and the solver never materializes the dense form.
 
 ```python
 import jax.numpy as jnp
@@ -85,11 +93,11 @@ state.release()
 
 ## Where to next
 
-- [Basic usage](guide/basic.md): build operators and solve, just like plain lineax.
-- [Operators](guide/operators.md): `BCOO` vs `BCSR`, how to construct them, and details on sparse
-  Jacobian operators.
+- [Basic usage](guide/basic.md): build operators and solve, as in plain Lineax.
+- [Operators](guide/operators.md): `BCOO` vs `BCSR`, how to construct them, and details
+  on sparse Jacobian operators.
 - [Solvers](guide/solvers.md): what each solver does and when to use it.
-- [Stateful solves](guide/stateful.md): reuse a factorization across many solves with the
-  explicit stateful solve API.
-- [Transforming existing Lineax code](guide/transform.md): thread solver state through a function's
-  `lineax.linear_solve` calls automatically.
+- [Stateful solves](guide/stateful.md): reuse a factorization across many solves with
+  the explicit stateful solve API.
+- [Transforming existing Lineax code](guide/transform.md): thread solver state through a
+  function's `lineax.linear_solve` calls automatically.

@@ -1,8 +1,8 @@
 # Basic usage
 
-`splineax` follows the standard Lineax workflow: build a linear *operator*, then call
-`lineax.linear_solve` with a *solver*. The only difference is that the operator wraps a
-sparse array and the solver is a sparse direct solver.
+`splineax` uses the standard Lineax workflow: build a linear *operator*, then call
+`lineax.linear_solve` with a *solver*. The only difference is that the operator contains
+a sparse matrix and the solver is a sparse solver.
 
 ## Solving a system
 
@@ -29,11 +29,11 @@ solution = lx.linear_solve(operator, b, solver=splx.AutoSparseLinearSolver())
 x = solution.value
 ```
 
-`solution` is a `lineax.Solution`; the answer is `solution.value` and `solution.result`
-reports success or failure, exactly as in plain lineax.
+`solution` is a `lineax.Solution`, as in plain Lineax. The vector that solves the linear
+system is `solution.value`, and `solution.result` reports success or failure.
 
-You can swap the solver for any of the three: `splineax.Spsolve()`, `splineax.KLU()`, or
-`splineax.AutoSparseLinearSolver()` (see [Solvers](solvers.md)).
+You can replace `AutoSparseLinearSolver` with any other splineax solver, for example
+`splineax.KLU()` or `splineax.Spsolve()`. [Solvers](solvers.md) lists all of them.
 
 !!! note
 
@@ -79,5 +79,8 @@ x1 = lx.linear_solve(operator, b, solver=solver, state=state).value
 x2 = lx.linear_solve(operator, b[::-1], solver=solver, state=state).value
 ```
 
-For `KLU` this avoids redoing the matrix bookkeeping on each solve. To go further and reuse
-an actual matrix *factorization* across solves, see [Stateful solves](stateful.md).
+`init` analyzes the matrix and creates its factorization. Each solve that receives the
+`state` uses this factorization, so only the triangular solves run again. This applies
+to `KLU`, `Pardiso`, `CuDSS` and `HybridDirectIterative`. `Spsolve` factors the matrix
+in each solve. To reuse a factorization for an operator with different values, see
+[Stateful solves](stateful.md).

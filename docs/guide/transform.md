@@ -9,7 +9,7 @@ since this requires changing how the solver is used. This means that they have
 to be rewritten to be able to reuse factorizations over multiple solves.
 
 To make this process easier and adaptable to code from third-party libraries,
-`splineax.stateful_solve_transform` provides a function transformation that
+`splineax.thread_solver_state` provides a function transformation that
 takes a "naive" function calling `lineax.linear_solve` multiple times and
 threads a solver state through it. The internal solves then reuse
 factorizations, without having to change algorithm code.
@@ -21,14 +21,13 @@ function.
 
 ## Usage
 
-Start with a function that calls `lineax.linear_solve`. When you give this to
-the transform it runs the function, and each time it encounters a
-`lineax.linear_solve` it surrounds it with `init`/`update` and `track` calls,
-equivalent to `splx.linear_solve`. The first solve builds the state with `init`,
-and every later solve folds the operator in with `update`, so a new matrix that
-shares the same pattern as the previous one will reuse the previous analysis.
-The transformed function handles its arguments like `equinox.filter_jit`, except
-that Python scalars are traced, as in `jax.jit`.
+Start with a function that calls `lineax.linear_solve`. When you give this to the
+transform it traces the function, and for each call of `lineax.linear_solve` it adds
+calls of `init` or `update` and of `track`, like `splx.linear_solve`. The first solve
+builds the state with `init`, and every later solve passes the operator to `update`, so
+a new matrix that shares the same pattern as the previous one will reuse the previous
+analysis. The transformed function handles its arguments like `equinox.filter_jit`,
+except that Python scalars are traced, as in `jax.jit`.
 
 ```python
 import jax
@@ -51,7 +50,7 @@ dense = jnp.array(
 )
 pattern = BCOO.fromdense(dense)
 indices = pattern.indices
-tag = splx.sparsity_pattern_tag(pattern)
+tag = splx.create_sparsity_pattern_tag(pattern)
 
 values = pattern.data
 b1 = jnp.array([1.0, 2.0, 3.0, 4.0])
@@ -66,17 +65,17 @@ def solve_twice(values, first, second):
     return x1 + x2
 ```
 
-Here is a function written against plain lineax. It solves one matrix against two
+Here is a function written against plain Lineax. It solves one matrix against two
 right-hand sides, unaware that anything is being reused.
 
 ```{.python continuation}
-solve_twice_stateful = splx.stateful_solve_transform(solve_twice)
+solve_twice_stateful = splx.thread_solver_state(solve_twice)
 result = solve_twice_stateful(values, b1, b2)
 
 assert jnp.allclose(result, solve_twice(values, b1, b2))
 ```
 
-The wrapped `solve_twice_stateful` returns the same answer as `solve_twice`. The
+The transformed `solve_twice_stateful` returns the same answer as `solve_twice`. The
 difference is in how the underlying solver is called. The factorization from the
 first solve is passed to the second one and reused. The result is roughly
 equivalent to the following:
@@ -96,11 +95,12 @@ def solve_twice_stateful_explicit(values, first, second):
 assert jnp.allclose(solve_twice_stateful_explicit(values, b1, b2), solve_twice(values, b1, b2))
 ```
 
-Reuse depends on the solver recognising that the two operators share a pattern. That is what
-the `sparsity_pattern_tag` above asserts. Without a tag the two solves are treated as
-unrelated matrices and each one analyzes from scratch. A tagged
-`lineax.JacobianLinearOperator` (see [Operators](operators.md#jacobian-operators)) already
-carries such a tag, so a Jacobian solved at many points needs no further tagging.
+Reuse depends on the solver recognizing that the two operators share a pattern. That is
+what the tag from `create_sparsity_pattern_tag` above asserts. Without a tag the two
+solves are treated as unrelated matrices and each one analyzes from scratch. A tagged
+`lineax.JacobianLinearOperator` (see [Operators](operators.md#jacobian-operators))
+already has such a tag, so a Jacobian solved at many points needs no further
+tagging.
 
 ## Reuse across a loop
 
@@ -121,34 +121,35 @@ def iterate(values, b):
     return final
 
 
-run = splx.stateful_solve_transform(iterate)
+run = splx.thread_solver_state(iterate)
 final = run(values, b1)
 
 assert jnp.allclose(final, iterate(values, b1))
 ```
 
-This function solves only inside the loop, with no solve beforehand. The transform unrolls the
-first iteration to create the state, then carries it through the rest, so you do not need
-to seed anything by hand. A `lax.while_loop` works the same way.
+This function solves only inside the loop, with no solve beforehand. The transform
+unrolls the first iteration to create the state, and then passes the state through the
+loop carry of the other iterations. Thus you do not need to create a state yourself. A
+`lax.while_loop` works the same way.
 
 A loop may also solve with a tagged `lineax.JacobianLinearOperator` that it rebuilds at
 every iteration, such as the Jacobian of a Newton step (see
-[Operators](operators.md#jacobian-operators)). The state stores the sparse matrix that the
-operator materializes to, so the first iteration analyzes and factorizes and every later
-iteration only refactorizes.
+[Operators](operators.md#jacobian-operators)). The state stores the sparse matrix that
+the operator materializes to, so the first iteration analyzes and factorizes and every
+later iteration only refactorizes.
 
 ## Initial and final solver states
 
-By default the wrapped function returns the output alone, and the transform releases the
-state it built once the function returns. Pass `return_final_state=True` to get the state
-back and release it yourself.
+By default the transformed function returns the output alone, and the transform releases
+the state it built once the function returns. Pass `return_final_state=True` to get the
+state back and release it yourself.
 
-You can also seed a call with an initial state via the `state` keyword argument,
-which lets you thread a state across successive calls of the transformed
-function. Passing a state makes the wrapped function return the pair by default.
+You can also pass an initial state with the `state` keyword argument, which lets you
+thread a state across successive calls of the transformed function. If you pass a state,
+the transformed function returns the pair by default.
 
 ```{.python continuation}
-keep = splx.stateful_solve_transform(solve_twice, return_final_state=True)
+keep = splx.thread_solver_state(solve_twice, return_final_state=True)
 output, state = keep(values, b1, b2)
 # Pass the state back into another call to `keep`.
 output, state = keep(values, b1, b2, state=state)
@@ -159,14 +160,14 @@ state.release()
 
 The `filter_solver` argument decides which solves are threaded. Its default is the
 `StatefulSolver` protocol, so only the sparse solvers are threaded and a plain dense
-Lineax solver passes through untouched.
+Lineax solver is not changed.
 
 ```{.python continuation}
 def mixed(matrix, b):
     return lx.linear_solve(lx.MatrixLinearOperator(matrix), b, lx.LU()).value
 
 
-out = splx.stateful_solve_transform(mixed)(dense, b1)
+out = splx.thread_solver_state(mixed)(dense, b1)
 
 assert jnp.allclose(out, jnp.linalg.solve(dense, b1))
 ```
@@ -176,9 +177,10 @@ You can pass a solver class, which is matched with `isinstance`, or a predicate
 
 ## Composition with jit, vmap, and grad
 
-The wrapped function is an ordinary JAX computation, so the usual transformations work. An
-outer `jit` compiles the threaded solves, `grad` differentiates through them, and `vmap`
-batches over operators and right-hand sides while one non-batched state is shared.
+The transformed function is an ordinary JAX computation, so the usual transformations
+work. An outer `jit` compiles the threaded solves, `grad` differentiates through them,
+and `vmap` batches over operators and right-hand sides while one non-batched state is
+shared.
 
 ```{.python continuation}
 compiled = jax.jit(solve_twice_stateful)(values, b1, b2)
@@ -188,20 +190,20 @@ batched = jax.vmap(
 )(jnp.stack([b1, b2]))
 ```
 
-Under `vmap` the check for reusing a factorization reads the whole batch dimension. If it
-fails at any index along that dimension, the entire batch factors afresh. This is correct,
-and it costs no more than a check that ran at each index separately. If it passes at every
-index, the batch reuses the factorization and skips the fresh factor.
+Under `vmap` the check for reusing a factorization is evaluated over the whole batch
+dimension. If it fails at any index along that dimension, a new factorization is created
+for the entire batch. This is correct, and it costs no more than a check that ran at
+each index separately. If it passes at every index, the batch reuses the factorization.
 
 ## Derivative solves
 
 You can apply `jax.jacfwd` or `jax.jacrev` to the transformed function or inside it. In
-both cases the solves of the derivative use the threaded state, so they do not analyze or
-factorize the matrix again.
+both cases the solves of the derivative use the threaded state, so they do not analyze
+or factorize the matrix again.
 
 The backward pass of `jax.grad` or `jax.jacrev` runs after the transformed function
-returns. The `release` at the end of the function does not depend on this pass, so it can
-run before the solve of a cotangent. The solve then finds a freed factorization and
+returns. The `release` at the end of the function does not depend on this pass, so it
+can run before the solve of a cotangent. The solve then finds a freed factorization and
 factorizes the matrix again, which the profile shows as `rebuild="freed"`. To prevent
 this, keep the final state and release it after the derivative:
 
@@ -220,31 +222,34 @@ jacobian = jax.jit(jacobian_then_release)(values)
 
 ## Limitations
 
-The transform threads a single state and covers most control flow. A few cases have limits,
-listed here.
+The transform threads a single state and supports most control flow primitives. A few
+cases have limits, listed here.
 
 - **Reuse needs a shared pattern.** Threading a state does not by itself reuse a
-  factorization. The solver reuses one only when it can tell two operators share a pattern,
-  which comes from a [`splineax.sparsity_pattern_tag`][]. You have to make sure the operators
-  get this tag, by supplying it when the operator is constructed.
-- **`lax.cond` needs an initial state.** A solve inside a `cond` branch is threaded only when
-  a solve before the `cond` has already created the state, since the untaken branch has to
-  return a matching state. A first solve reached only inside a `cond` raises.
+  factorization. The solver reuses one only when it can tell that two operators share a
+  pattern, because both have the same tag from
+  [`splineax.create_sparsity_pattern_tag`][]. You have to make sure the operators get
+  this tag, by supplying it when the operator is constructed.
+- **`lax.cond` needs an initial state.** A solve inside a `cond` branch is threaded only
+  when a solve before the `cond` has already created the state, since the untaken branch
+  has to return a matching state. A first solve reached only inside a `cond` raises.
 - **Custom derivatives need a solve in their primal.** A solve inside a `custom_jvp` or
   `custom_vjp` function is threaded, and so are the solves in its rule and backward
-  function. A call is only found when a solve appears in its primal function. A solve that
-  appears only in a rule or a backward function runs on its own.
+  function. A call is only found when a solve appears in its primal function. A solve
+  that appears only in a rule or a backward function runs on its own.
 - **A batched operator is not threaded.** A solve inside `jax.vmap` is threaded only if
   its vector is the only batched operand. Otherwise it runs as it does without the
   transform, so it analyzes and factorizes the matrix again.
-- **Multiple solve families may not work.** The transform threads one state, so a single loop that
-  interleaves two different solvers or patterns may not work, or perform poorly because factorizations
-  are never reused. You might be able to use `filter_solver` and to separate them and apply the
-  transform multiple times.
-- **An explicit `state` argument to `linear_solve` is overridden.** If the wrapped function
-  passes its own `state` to a threaded `lineax.linear_solve`, the transform ignores it and
-  substitutes the state it threads. A solve skipped by the filter keeps its explicit state.
-- **Loop states share one structure.** A loop carry has a fixed structure, so a state carried
-  through a `scan` or `while_loop` must keep one pytree shape. A state from `init_symbolic`
-  differs, and the transform normalizes it by unrolling. A solver whose `update` changes the
-  structure raises a clear error.
+- **Multiple solve families may not work.** The transform threads one state, so a single
+  loop that interleaves two different solvers or patterns may not work, or perform
+  poorly because factorizations are never reused. You might be able to use
+  `filter_solver` to separate them and apply the transform multiple times.
+- **An explicit `state` argument to `linear_solve` is overridden.** If the transformed
+  function passes its own `state` to a threaded `lineax.linear_solve`, the transform
+  ignores it and substitutes the state it threads. A solve skipped by the filter keeps
+  its explicit state.
+- **Loop states share one structure.** A loop carry has a fixed structure, so a state
+  carried through a `scan` or `while_loop` must keep one pytree shape. A state from
+  `init_symbolic` has a different structure, so the transform unrolls the first
+  iteration. If the `update` of a solver changes the structure, the transform raises an
+  error.
