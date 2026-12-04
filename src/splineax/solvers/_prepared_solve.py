@@ -24,8 +24,8 @@ class _ProfiledSolver(AbstractLinearSolver[SolverStateT]):
     """A solver that calls the methods of another solver and has a type of its own.
 
     `lineax.linear_solve` caches the trace of a solve for each solver type and shape. A
-    trace that `lineax` made while no profile was active has no record callbacks. The type
-    of this wrapper gives the solves of a profile cache entries of their own.
+    trace that `lineax` made while no profile was active has no record callbacks. The
+    type of this wrapper gives the solves of a profile cache entries of their own.
     """
 
     solver: StatefulSolver[SolverStateT]
@@ -71,8 +71,8 @@ def solve_factorization(
     """Solve against a prepared `state`, without tracking the solution onto it.
 
     `linear_solve` and its JVP rule share this body. The rule passes the same operator
-    object it used for the primal solve, so `update` is an identity no-op and the tangent
-    solve reuses the primal's factorization.
+    object it used for the primal solve, so `update` is an identity no-op and the
+    tangent solve reuses the primal's factorization.
 
     While a profile is active, the solver is wrapped in `_ProfiledSolver`.
     """
@@ -98,8 +98,8 @@ def solve_prepared_tangent(
 
     The solve is linear in `vector`, so it calls `lineax.linear_solve` without the
     `custom_jvp` of `linear_solve`. The returned `Solution` has the state after `update`
-    and before any `track`. The solve has no error check, because the primal solve that it
-    follows has been checked already.
+    and before any `track`. The solve has no error check, because the primal solve that
+    it follows has been checked already.
     """
     updated_state = solver.update(state, operator, options)
     return solve_factorization(

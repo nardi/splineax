@@ -1,4 +1,5 @@
-"""The iterative solve of `HybridDirectIterative` with a factorization as preconditioner.
+"""The iterative solve of `HybridDirectIterative` with a factorization as
+preconditioner.
 
 The hybrid solver runs the same iteration with a stale and with a current factorization,
 with different step caps. This module contains that iteration, so that the solver module

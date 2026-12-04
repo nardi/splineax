@@ -30,9 +30,9 @@ solver.
 JaxprValue = Any
 """A value that a variable of a jaxpr holds while the interpreter evaluates it.
 
-It is an array, a tracer, a Python scalar from a literal, or a `jax.Ref`. The interpreter
-only binds these values and reads them as pytree leaves. JAX has no public type that
-contains all of them, so the type is `Any`.
+It is an array, a tracer, a Python scalar from a literal, or a `jax.Ref`. The
+interpreter only binds these values and reads them as pytree leaves. JAX has no public
+type that contains all of them, so the type is `Any`.
 """
 
 SolveArguments = tuple[
@@ -49,7 +49,8 @@ In order: operator, state, vector, options, solver, and the throw flag.
 """
 
 SolveResult = tuple[PyTree[Array], RESULTS, SolveStatistics]
-"""What binding `linear_solve_p` returns: the solution, the result code, and the stats."""
+"""What binding `linear_solve_p` returns: the solution, the result code, and the
+stats."""
 
 
 def matches_solver_filter(
@@ -62,21 +63,24 @@ def matches_solver_filter(
 
 
 def _is_runtime_value(leaf: object) -> bool:
-    """Return whether a leaf is a runtime value that the interpreter writes to a variable.
+    """Return whether a leaf is a runtime value that the interpreter writes to a
+    variable.
 
-    Tracers are `jax.Array` instances, so this one check covers both concrete arrays and the
-    tracers that stand in for them while staging.
+    Tracers are `jax.Array` instances, so this one check covers both concrete arrays and
+    the tracers that stand in for them while staging.
     """
     return isinstance(leaf, jax.Array)
 
 
 def collect_runtime_values(tree: PyTree) -> list[Array]:
-    """Return the array leaves of a pytree, which match the output variables of an equation."""
+    """Return the array leaves of a pytree, which match the output variables of an
+    equation."""
     return [leaf for leaf in jax.tree_util.tree_leaves(tree) if _is_runtime_value(leaf)]
 
 
 class _TangentFlag:
-    """A mark on one operand of an equation, which says if the operand depends on a tangent.
+    """A mark on one operand of an equation, which says if the operand depends on a
+    tangent.
 
     This is a plain class and not a `NamedTuple`, so that a pytree flatten keeps it as a
     leaf.
@@ -88,13 +92,14 @@ class _TangentFlag:
 
 
 def find_linear_solve_equation(eqn: JaxprEqn) -> JaxprEqn | None:
-    """Return the `linear_solve_p` equation that this equation binds, directly or batched.
+    """Return the `linear_solve_p` equation that this equation binds, directly or
+    batched.
 
-    `lineax` creates `linear_solve_p` with `equinox.internal.create_vprim`. Under `jax.vmap`
-    a solve with a batched operand becomes a `vprim` equation. Its `prim` param is
-    `linear_solve_p` and its `params` param holds the params of the unbatched solve. Returns
-    an equation for the unbatched solve with the same invars, or None for any other
-    equation.
+    `lineax` creates `linear_solve_p` with `equinox.internal.create_vprim`. Under
+    `jax.vmap` a solve with a batched operand becomes a `vprim` equation. Its `prim`
+    param is `linear_solve_p` and its `params` param holds the params of the unbatched
+    solve. Returns an equation for the unbatched solve with the same invars, or None for
+    any other equation.
     """
     if eqn.primitive is linear_solve_p:
         return eqn
@@ -109,11 +114,11 @@ def reconstruct_solve_arguments(
     """Rebuild the arguments `lineax.linear_solve` bound in this equation.
 
     `equinox.internal._primitive.filter_primitive_bind` splits the pytree arguments into
-    array operands, an equation's invars, and a static half carrying the treedef plus the
-    non-array leaves, with a `_missing_dynamic` sentinel where each operand goes. The private
-    `_combine` splices the operand values back into that static half, and the treedef
-    restores the original pytree. This inverts that encoding, the one private-internals
-    dependency, and the round-trip is guarded by a test.
+    array operands, an equation's invars, and a static half carrying the treedef plus
+    the non-array leaves, with a `_missing_dynamic` sentinel where each operand goes.
+    The private `_combine` splices the operand values back into that static half, and
+    the treedef restores the original pytree. This inverts that encoding, the one
+    private-internals dependency, and the round-trip is guarded by a test.
     """
     from equinox.internal._primitive import _combine  # noqa: PLC2701
 
@@ -126,7 +131,8 @@ def reconstruct_solve_arguments(
 def operator_depends_on_tangent(
     eqn: JaxprEqn, operand_is_tangent: Sequence[bool]
 ) -> bool:
-    """Return whether an operand in the operator of this `linear_solve_p` equation is a tangent.
+    """Return whether an operand in the operator of this `linear_solve_p` equation is a
+    tangent.
 
     The flags take the places of the operand values in the reconstruction of the
     arguments. Each flag is a `_TangentFlag`, so that a static boolean leaf of the
@@ -143,7 +149,8 @@ def operator_depends_on_tangent(
 
 
 def bind_linear_solve(arguments: SolveArguments) -> SolveResult:
-    """Bind `linear_solve_p` with these arguments, returning `(solution, result, stats)`."""
+    """Bind `linear_solve_p` with these arguments, returning `(solution, result,
+    stats)`."""
     return cast(
         SolveResult,
         eqxi.filter_primitive_bind(linear_solve_p, *arguments),
@@ -151,7 +158,8 @@ def bind_linear_solve(arguments: SolveArguments) -> SolveResult:
 
 
 def is_selected_linear_solve(eqn: JaxprEqn, solver_filter: SolverFilter) -> bool:
-    """Return whether an equation binds `linear_solve_p` with a solver the filter selects.
+    """Return whether an equation binds `linear_solve_p` with a solver the filter
+    selects.
 
     The solver is a static param, so it reads out without running anything, by
     reconstructing with placeholder operands.
@@ -164,16 +172,17 @@ def is_selected_linear_solve(eqn: JaxprEqn, solver_filter: SolverFilter) -> bool
 
 
 def find_state_substitutions(eqn: JaxprEqn, new_state: PyTree) -> dict[Var, JaxprValue]:
-    """Map the invars carrying a solve's own state to the matching leaves of `new_state`.
+    """Map the invars carrying a solve's own state to the matching leaves of
+    `new_state`.
 
-    `lineax.linear_solve` returns the state it bound on the `Solution`, so its outputs read
-    these invars. Pointing them at the threaded state leaves the state `lineax` built dead,
-    which lets DCE drop it. Each operand is swapped for a unique marker and the arguments
-    are rebuilt, so the state's leaves say which invars they came from.
+    `lineax.linear_solve` returns the state it bound on the `Solution`, so its outputs
+    read these invars. Pointing them at the threaded state leaves the state `lineax`
+    built dead, which lets DCE drop it. Each operand is swapped for a unique marker and
+    the arguments are rebuilt, so the state's leaves say which invars they came from.
 
     Returns no substitutions when the two states differ in structure or leaf type, which
-    keeps the state `lineax` built. A var the solve also reads outside its state is skipped,
-    so its other readers keep their value.
+    keeps the state `lineax` built. A var the solve also reads outside its state is
+    skipped, so its other readers keep their value.
     """
     markers = [object() for _ in eqn.invars]
     index_by_marker = {id(marker): index for index, marker in enumerate(markers)}

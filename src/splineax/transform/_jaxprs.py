@@ -50,7 +50,8 @@ def contains_selected_linear_solve(jaxpr: Jaxpr, solver_filter: SolverFilter) ->
 
 
 def bind_equation(eqn: JaxprEqn, operands: Sequence[JaxprValue]) -> list[JaxprValue]:
-    """Bind the primitive of `eqn` to `operands` with its params, as `eval_jaxpr` does."""
+    """Bind the primitive of `eqn` to `operands` with its params, as `eval_jaxpr`
+    does."""
     bind_params = eqn.primitive.get_bind_params(eqn.params)
     result = eqn.primitive.bind(*operands, **bind_params)
     return list(result) if eqn.primitive.multiple_results else [result]

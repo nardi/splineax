@@ -1,9 +1,10 @@
-"""The handlers that thread a solver state through the primitives that can contain a solve.
+"""The handlers that thread a solver state through the primitives that can contain a
+solve.
 
 Each handler binds one primitive again with the leaves of the solver state as extra
-operands and outputs. `PRIMITIVE_THREADERS` maps the name of each primitive with a body to
-its handler. The handlers of `linear_solve_p` are separate, because they also need the
-environment of the jaxpr.
+operands and outputs. `PRIMITIVE_THREADERS` maps the name of each primitive with a body
+to its handler. The handlers of `linear_solve_p` are separate, because they also need
+the environment of the jaxpr.
 """
 
 from collections.abc import Mapping

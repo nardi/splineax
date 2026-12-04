@@ -32,8 +32,8 @@ def thread_cond(
 
     Each branch is rewritten to take the state's leaves as extra operands and return the
     threaded state's leaves as extra outputs, so every branch has the same signature no
-    matter how many times it solves. The `cond` is rebound with the state leaves added to
-    its operands, and the trailing outputs become the new state. Requires a state to
+    matter how many times it solves. The `cond` is rebound with the state leaves added
+    to its operands, and the trailing outputs become the new state. Requires a state to
     already exist, since a branch cannot build one the untaken branch would not match.
     """
     interpreter.threaded_state.require_prior_solver_state("cond")
@@ -87,7 +87,8 @@ def _check_loop_state_structure(
             f"A solve threaded through `{region}` produced a state whose structure "
             "changed between iterations. A solver's states must share one pytree "
             "structure across `init`, `update`, and `track` to be carried through a "
-            "loop. A state from `init_symbolic` differs, so `update` it before the loop."
+            "loop. A state from `init_symbolic` differs, so `update` it before the "
+            "loop."
         )
 
 
@@ -327,8 +328,8 @@ def thread_while(
 
     The state's leaves become extra carries. With a prior state the loop is rebound to
     carry it. With no prior state the first iteration is unrolled and run once to create
-    the state, guarded by the loop condition so a loop that would run zero times keeps its
-    original carry.
+    the state, guarded by the loop condition so a loop that would run zero times keeps
+    its original carry.
     """
     cond_nconsts = eqn.params["cond_nconsts"]
     body_nconsts = eqn.params["body_nconsts"]

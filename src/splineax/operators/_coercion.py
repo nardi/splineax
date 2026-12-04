@@ -47,9 +47,9 @@ def convert_to_sparse_operator(
         case _:
             raise TypeError(
                 f"`{solver_name}` requires a sparse operator backed by a `BCOO` or "
-                "`BCSR` matrix (e.g. `splineax.BCOOLinearOperator` or "
-                "`splineax.BCSRLinearOperator`), or a `lineax.JacobianLinearOperator` or "
-                "`lineax.FunctionLinearOperator` carrying a sparsity-pattern tag; got "
+                "`BCSR` matrix (such as `splineax.BCOOLinearOperator` or "
+                "`splineax.BCSRLinearOperator`), or a `lineax.JacobianLinearOperator` "
+                "or `lineax.FunctionLinearOperator` with a sparsity-pattern tag. Got "
                 f"{type(operator).__name__}."
             )
 
@@ -59,12 +59,13 @@ def prepare_solver_state_operator(
 ) -> AbstractLinearOperator:
     """Return the operator that a solver state stores, which holds only arrays.
 
-    A state can be carried through a `jax.lax.scan`, `jax.lax.while_loop` or `jax.lax.cond`,
-    which needs every leaf of it to be an array. A tagged `lineax.JacobianLinearOperator`
-    holds its function, which is a leaf that is not an array. It is stored as the sparse
-    matrix it materializes to instead, so matrix-vector products with the stored operator
-    are sparse products. An operator that already holds only arrays, or that carries no
-    sparsity-pattern tag to materialize with, is stored as it is.
+    A state can be carried through a `jax.lax.scan`, `jax.lax.while_loop` or
+    `jax.lax.cond`, which needs every leaf of it to be an array. A tagged
+    `lineax.JacobianLinearOperator` holds its function, which is a leaf that is not an
+    array. It is stored as the sparse matrix it materializes to instead, so
+    matrix-vector products with the stored operator are sparse products. An operator
+    that already holds only arrays, or that carries no sparsity-pattern tag to
+    materialize with, is stored as it is.
     """
     if all(eqx.is_array(leaf) for leaf in jax.tree.leaves(operator)):
         return operator
@@ -80,8 +81,8 @@ def shares_values(
 ) -> bool:
     """Whether two sparse operators are built on the same array of values.
 
-    This is a trace-time identity check, so it holds for an operator and its transpose, and
-    it does not hold for two operators that merely have equal values.
+    This is a trace-time identity check, so it holds for an operator and its transpose,
+    and it does not hold for two operators that merely have equal values.
     """
     match operator, other:
         case (

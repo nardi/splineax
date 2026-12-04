@@ -22,8 +22,8 @@ def ensure_device_platform(
     """Return `args` unchanged, and raise with `message` if they are not on `platform`.
 
     The check runs when the computation runs, through `jax.lax.platform_dependent` and
-    `equinox.error_if`, so it also applies under `jax.jit`. The `"cuda"` platform does not
-    include ROCm, which `jax.default_backend()` also reports as `"gpu"`.
+    `equinox.error_if`, so it also applies under `jax.jit`. The `"cuda"` platform does
+    not include ROCm, which `jax.default_backend()` also reports as `"gpu"`.
     """
     on_platform = jax.lax.platform_dependent(
         args,

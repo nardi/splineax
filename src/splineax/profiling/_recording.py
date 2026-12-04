@@ -31,8 +31,8 @@ _COMPUTE_DEPTH = threading.local()
 def hash_sparsity_pattern(tag: object | None) -> str | None:
     """A short hex digest of a sparsity-pattern tag, or None when there is no tag.
 
-    Reuses the tag's own hash, so two operators the solver treats as one pattern (equal tags)
-    get the same digest. Consistent within a run, but not stable across runs.
+    Reuses the tag's own hash, so two operators the solver treats as one pattern (equal
+    tags) get the same digest. Consistent within a run, but not stable across runs.
     """
     if tag is None:
         return None
@@ -65,7 +65,8 @@ def compute_scope(carrier: _CarrierT, after: PyTree = ()) -> Iterator[_CarrierT]
 
 @dataclasses.dataclass(eq=False)
 class _RecordCallback:
-    """The host callback of one `record_operation`, which appends its records when it fires.
+    """The host callback of one `record_operation`, which appends its records when it
+    fires.
 
     `eq=False` keeps the identity hash, since the dict fields are unhashable.
     """
@@ -86,18 +87,20 @@ class _RecordCallback:
     """Builds the output fields from the converted runtime values, or None."""
 
     value_ndims: dict[str, int]
-    """The number of dimensions of each runtime value, without the dimensions of `jax.vmap`."""
+    """The number of dimensions of each runtime value, without the dimensions of
+    `jax.vmap`."""
 
     def __call__(
         self, token: np.ndarray, values: Mapping[str, np.ndarray]
     ) -> np.ndarray:
-        """Append one record for each batch element of the values into the active profile.
+        """Append one record for each batch element of the values into the active
+        profile.
 
-        Under `jax.vmap` the callback receives the batched arrays and fires one time. The
-        leading dimensions of the runtime values are the batch. A record without runtime
-        values, or with unbatched ones, is appended one time, because the operation ran one
-        time. The callback returns an array of zeros that has the shape of `token`, as
-        `jax.pure_callback` requires.
+        Under `jax.vmap` the callback receives the batched arrays and fires one time.
+        The leading dimensions of the runtime values are the batch. A record without
+        runtime values, or with unbatched ones, is appended one time, because the
+        operation ran one time. The callback returns an array of zeros that has the
+        shape of `token`, as `jax.pure_callback` requires.
         """
         self.fire(values)
         return np.zeros(np.shape(token), dtype=np.int32)
@@ -156,7 +159,8 @@ class _RecordCallback:
 
 
 def _to_python(value: np.ndarray) -> ProfileValue:
-    """Convert a runtime array handed to the callback into a plain Python scalar/list."""
+    """Convert a runtime array handed to the callback into a plain Python
+    scalar/list."""
     array = np.asarray(value)
     if array.size == 1:
         return array.reshape(()).item()
@@ -194,11 +198,11 @@ class EventRecord(NamedTuple):
 def record_event(*events: EventRecord) -> None:
     """Record operations as side effects.
 
-    The records are written by one unordered `jax.experimental.io_callback`, in the order
-    of `events`. They are written each time the traced program runs, also when no result
-    depends on the operation. Their order relative to other records is not defined, and
-    under `jax.vmap` each of them is written once. Use this function when an operation
-    returns no JAX arrays for `record_operation` to entangle with.
+    The records are written by one unordered `jax.experimental.io_callback`, in the
+    order of `events`. They are written each time the traced program runs, also when no
+    result depends on the operation. Their order relative to other records is not
+    defined, and under `jax.vmap` each of them is written once. Use this function when
+    an operation returns no JAX arrays for `record_operation` to entangle with.
     """
     if find_active_profile() is None:
         return
@@ -238,33 +242,34 @@ def record_operation(
     arrays in `carrier`, so the callback fires after the producers of `carrier`. The
     returned `carrier` is entangled with the callback, so the consumers of the returned
     value run after the callback. Pass the arrays that the operation reads to record the
-    start of the operation. Pass the arrays that the operation returns to record its end.
-    When XLA removes the operation, the record is removed as well. Only the arrays of
-    `carrier` are entangled and the other leaves are returned as they are.
+    start of the operation. Pass the arrays that the operation returns to record its
+    end. When XLA removes the operation, the record is removed as well. Only the arrays
+    of `carrier` are entangled and the other leaves are returned as they are.
 
-    `solver` is None for a generic operation, or the solver type for a solver-specific one.
-    `inputs` and `outputs` are fields known at profile time. `dynamic` holds runtime output
-    arrays (rcond, residual norms, step, ...) that are read on the host and merged into the
-    outputs. `inputs` may be a callable, evaluated only when a profile is active, so a
-    caller can defer work (like reading index arrays) that would otherwise cost something
-    when profiling is off. `outputs` may also be a callable taking the converted dynamic
-    values, so fields that depend on a runtime branch (like a `reason` chosen by a
-    `lax.cond`) can be built on the host, keeping the callback outside the cond.
+    `solver` is None for a generic operation, or the solver type for a solver-specific
+    one. `inputs` and `outputs` are fields known at profile time. `dynamic` holds
+    runtime output arrays (rcond, residual norms, step, ...) that are read on the host
+    and merged into the outputs. `inputs` may be a callable, evaluated only when a
+    profile is active, so a caller can defer work (like reading index arrays) that would
+    otherwise cost something when profiling is off. `outputs` may also be a callable
+    taking the converted dynamic values, so fields that depend on a runtime branch (like
+    a `reason` chosen by a `lax.cond`) can be built on the host, keeping the callback
+    outside the cond.
 
-    The arrays in `after` order the record in the same way as the arrays in `carrier`, but
-    the function does not return them. Use it for values that the record must follow and
-    that the caller does not pass on.
+    The arrays in `after` order the record in the same way as the arrays in `carrier`,
+    but the function does not return them. Use it for values that the record must follow
+    and that the caller does not pass on.
 
-    `condition` is an optional runtime boolean: the record is appended only when it is true.
-    This keeps an operation recordable only when it actually ran (like an iterative-refinement
-    step) without placing the callback inside a `lax.cond`.
+    `condition` is an optional runtime boolean. The record is appended only if it is
+    true. Thus an operation that runs only for some values, such as a step of iterative
+    refinement, is recorded only when it runs, and the callback is not in a `lax.cond`.
 
     Under `jax.vmap`, the callback fires one time and appends one record for each batch
-    element. With no profile active this returns `carrier` before emitting anything, so the
-    traced program is left untouched and profiling stays free when it is off. Which profile
-    a firing appends into is decided when it fires, by looking up the active profile inside
-    the callback, so a call to an already-compiled function made outside any `with` block
-    records nothing.
+    element. With no profile active this returns `carrier` before emitting anything, so
+    the traced program is left untouched and profiling stays free when it is off. Which
+    profile a firing appends into is decided when it fires, by looking up the active
+    profile inside the callback, so a call to an already-compiled function made outside
+    any `with` block records nothing.
     """
     if find_active_profile() is None:
         return carrier
@@ -318,8 +323,9 @@ def _entangle_unbatched(payload: Array, witness: Array) -> Array:
     """Return `payload` entangled with `witness`.
 
     Under `jax.vmap`, the result is batched only when `payload` is batched. A batched
-    `witness` does not batch an unbatched `payload`, so an operation that has no batching
-    rule, such as `klujax.analyze` on the indices of a matrix, still runs one time.
+    `witness` does not batch an unbatched `payload`, so an operation that has no
+    batching rule, such as `klujax.analyze` on the indices of a matrix, still runs one
+    time.
     """
     return entangle(payload, witness)
 

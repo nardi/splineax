@@ -88,10 +88,21 @@ class SpsolveState(eqx.Module):
 
 
 class SpsolveReordering(IntEnum):
+    """The fill-reducing reordering that `spsolve` applies before its QR factorization.
+
+    The values are the `reorder` codes of `jax.experimental.sparse.linalg.spsolve`. Only
+    the CUDA implementation reads the reordering. On CPU, `spsolve` calls SciPy, which
+    ignores it.
+    """
+
     NO_REORDERING = 0
+    """No reordering."""
     SYMRCM = 1
+    """The symmetric reverse Cuthill-McKee ordering."""
     SYMAMD = 2
+    """The symmetric approximate minimum degree ordering."""
     CSRMETISND = 3
+    """The METIS nested dissection ordering."""
 
 
 def _spsolve(
@@ -105,10 +116,10 @@ def _spsolve(
     """`spsolve` augmented with the sequential `vmap` rule it does not provide natively.
 
     `jax.experimental.sparse.linalg.spsolve` has no batching rule, so `jax.vmap` over it
-    (and hence `jax.jacfwd`/`jax.jacrev`) would otherwise raise. `sequential_vmap` adds a
-    rule that loops over the batch via `lax.map`. `tol`/`reorder` are closed over rather
-    than passed through the `custom_vmap` boundary, where they would become tracers that
-    `spsolve` rejects as non-static parameters.
+    (and hence `jax.jacfwd`/`jax.jacrev`) would otherwise raise. `sequential_vmap` adds
+    a rule that loops over the batch via `lax.map`. `tol`/`reorder` are closed over
+    rather than passed through the `custom_vmap` boundary, where they would become
+    tracers that `spsolve` rejects as non-static parameters.
     """
 
     @custom_batching.sequential_vmap
@@ -124,17 +135,16 @@ def _spsolve(
 
 
 class Spsolve(AbstractLinearSolver[SpsolveState]):
-    """Sparse direct solver wrapping `jax.experimental.sparse.linalg.spsolve`.
+    """A sparse direct solver that calls `jax.experimental.sparse.linalg.spsolve`.
 
-    This solver keeps the operator in its native sparse (CSR) storage rather than
-    densifying it, and so is intended for use with the sparse operators in this package
-    (`BCOOLinearOperator` and `BCSRLinearOperator`). Internally `spsolve` performs a
-    sparse QR factorization (CUDA native; on CPU it falls back to
-    `scipy.sparse.linalg.spsolve`).
+    The solver keeps the operator in CSR storage and does not convert it to a dense
+    matrix. It is for the sparse operators of this package, `BCOOLinearOperator` and
+    `BCSRLinearOperator`. On CUDA, `spsolve` computes a sparse QR factorization. On CPU,
+    it calls `scipy.sparse.linalg.spsolve` through a host callback.
 
-    It has no separate factorization phase, so the stateful reuse API (`init_symbolic`,
-    `update`, and the state's `release`) is a set of no-ops here, for parity with `KLU` and
-    `Pardiso`.
+    `spsolve` has no separate factorization step, so each solve factorizes the matrix
+    again. The stateful API (`init_symbolic`, `update` and the `release` of the state)
+    exists so that `Spsolve` can replace `KLU` or `Pardiso`, but it does not save work.
 
     This solver can only handle square nonsingular operators.
     """
@@ -161,17 +171,16 @@ class Spsolve(AbstractLinearSolver[SpsolveState]):
     ) -> SpsolveState:
         """Sort `operator` into a solvable CSR state, no factorization.
 
-        Shared by `init` and `update`'s rebuild path. Each of them passes the function that
-        records its own generic operation, so a rebuild does not record an `init` boundary.
-        `Spsolve` factors and solves in one fused call, so there is no analyze or factor to
-        record here.
+        Shared by `init` and `update`'s rebuild path. Each of them passes the function
+        that records its own generic operation, so a rebuild does not record an `init`
+        boundary. `Spsolve` factors and solves in one fused call, so there is no analyze
+        or factor to record here.
         """
         check_square_operator(operator, "Spsolve")
 
-        # `spsolve` consumes a CSR triple whose column indices are sorted within each
-        # row. We assume the matrix is coalesced (no duplicate indices) and only ensure
-        # the sorting here. An operator tagged `sparse_indices_sorted` asserts it needs
-        # no sort.
+        # `spsolve` reads a CSR triple whose column indices are sorted within each
+        # row. The matrix must have no duplicate indices, and only the sort is done
+        # here. An operator with the `sparse_indices_sorted` tag is not sorted.
         sparse = convert_to_sparse_operator(operator, "Spsolve")
         matrix_bcsr = sort_to_bcsr(sparse, "Spsolve")
 

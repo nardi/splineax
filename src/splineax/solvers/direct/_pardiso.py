@@ -92,21 +92,18 @@ if TYPE_CHECKING:
 
 
 def is_pardiso_available() -> bool:
-    """Whether `pardiso_mkl_jax` is importable, without actually importing it.
+    """Return whether `pardiso_mkl_jax` can be imported, without the import.
 
-    Checked with `importlib.util.find_spec` (no execution) rather than a real import.
-    That way, probing availability from `Pardiso.__init__` and `AutoSparseLinearSolver`
-    never pays for `pardiso_mkl_jax`'s import-time MKL runtime load. Unlike `klujax`,
-    `pardiso-mkl-jax` is an optional dependency, so this check is what makes `Pardiso`
-    unconstructible, and `AutoSparseLinearSolver` fall back to `KLU`, when it is missing.
+    `importlib.util.find_spec` does not run the module, so the check does not load the
+    MKL runtime. If the package is missing, `Pardiso()` raises `ImportError` and
+    `AutoSparseLinearSolver` selects `KLU`.
     """
     return importlib.util.find_spec("pardiso_mkl_jax") is not None
 
 
 def import_pardiso_mkl_jax() -> ModuleType:
-    # Lazy import: deferred until a Pardiso solve actually runs. Importing splineax, or
-    # even constructing a `Pardiso`, never loads the MKL runtime unless the solver is
-    # used (mirrors `_klu.py`'s `import_klujax()`).
+    # The import waits until a `Pardiso` solve runs. Thus an import of splineax or a new
+    # `Pardiso` instance does not load the MKL runtime.
     import pardiso_mkl_jax
 
     return pardiso_mkl_jax
@@ -116,8 +113,8 @@ def _reject_complex(dtype: jnp.dtype) -> None:
     """Raise if `dtype` is complex, since `pardiso_mkl_jax` is real-only."""
     if is_complex_dtype(dtype):
         raise TypeError(
-            "`Pardiso` only supports real-valued matrices; `pardiso_mkl_jax` does "
-            f"not support complex matrix types yet. Got dtype {dtype}."
+            "`Pardiso` only supports real-valued matrices, because `pardiso_mkl_jax` "
+            f"does not support complex matrix types. Got dtype {dtype}."
         )
 
 
@@ -158,8 +155,8 @@ def _select_factored_triangle(
     """Select the part of `operator` to factor.
 
     The symmetric matrix types need the pattern on the host. An operator that is tagged
-    symmetric but has no tag with concrete indices, or whose tag does not describe a matrix
-    with `nse` stored entries, is factored as a nonsymmetric matrix instead.
+    symmetric but has no tag with concrete indices, or whose tag does not describe a
+    matrix with `nse` stored entries, is factored as a nonsymmetric matrix instead.
     """
     if not lx.is_symmetric(operator):
         return _FullMatrix()
@@ -171,7 +168,8 @@ def _select_factored_triangle(
 
 
 def _select_matrix_type(pmj: ModuleType, symmetric: bool) -> "MatrixType":
-    """Select the Pardiso matrix type for a state, indefinite for every symmetric matrix.
+    """Select the Pardiso matrix type for a state, indefinite for every symmetric
+    matrix.
 
     The indefinite type is also used for a positive semidefinite matrix, since only it
     reports the eigenvalue counts.
@@ -199,8 +197,8 @@ def _read_factorization_inputs(
         case _InferSymmetryFromTags():
             triangle = _select_factored_triangle(operator, tag, values.shape[0])
         case True:
-            # A symmetric state was analyzed with a tag that has indices, and the operator
-            # has the same tag.
+            # A symmetric state was analyzed with a tag that has indices, and the
+            # operator has the same tag.
             assert isinstance(tag, ContentSparsityPatternTag)
             triangle = _UpperTriangle(tag)
         case False:
@@ -218,8 +216,8 @@ def _read_diagnostics(
 ) -> SolverDiagnostics:
     """Decode the diagnostics of a factorization from its final `iparm`.
 
-    Only the symmetric indefinite type reports the eigenvalue counts, in entries 21 and 22.
-    Entry 13 counts the pivots that were perturbed.
+    Only the symmetric indefinite type reports the eigenvalue counts, in entries 21 and
+    22. Entry 13 counts the pivots that were perturbed.
     """
     if not symmetric:
         return SolverDiagnostics()
@@ -246,12 +244,13 @@ def _reanalyze_if_unstable(
 
     A `factor` that reuses a matching tuned for older values can perturb tiny pivots or
     hit a zero pivot, which the returned iparm records (`perturbed_pivot_count` at index
-    13, `zero_or_negative_pivot_position` at index 29). When it does, `reanalyze` rebuilds
-    the analysis and matching for these values in place, then factor again. Falling back is
-    always correct, only slower, and equivalent to a fresh `init`.
+    13, `zero_or_negative_pivot_position` at index 29). When it does, `reanalyze`
+    rebuilds the analysis and matching for these values in place, then factor again.
+    Falling back is always correct, only slower, and equivalent to a fresh `init`.
 
-    Returns the token and the `iparm` of the factorization that is kept. Only a nonsymmetric
-    matrix is matched on its values, so a symmetric state does not call this.
+    Returns the token and the `iparm` of the factorization that is kept. Only a
+    nonsymmetric matrix is matched on its values, so a symmetric state does not call
+    this.
     """
     primitive = pmj.primitive
     # Reduced across a `vmap` batch so the `cond` below stays a branch (see
@@ -274,8 +273,8 @@ def _reanalyze_if_unstable(
             matrix_type=pmj.MatrixType.REAL_NONSYMMETRIC,
         )
 
-    # Under `vmap` the cond becomes a select that runs both branches, so a record inside a
-    # branch would fire for both. The caller records the outcome through the
+    # Under `vmap` the cond becomes a select that runs both branches, so a record inside
+    # a branch would fire for both. The caller records the outcome through the
     # `perturbed_pivots` and `zero_pivot` flags, and builds the reason on the host.
     return jax.lax.cond(unstable, refresh, lambda: (token, iparm))
 
@@ -297,8 +296,8 @@ class PardisoNumericFactorization(eqx.Module):
 class PardisoState(eqx.Module):
     """A Pardiso solver state, carrying its factorization token.
 
-    A state from `init_symbolic` holds only the shape and tag, because Pardiso defers the
-    analysis under weighted matching (see `Pardiso.init_symbolic`). After `init` or
+    A state from `init_symbolic` holds only the shape and tag, because Pardiso defers
+    the analysis under weighted matching (see `Pardiso.init_symbolic`). After `init` or
     `update` it holds a `PardisoNumericFactorization`, ready to solve.
     """
 
@@ -311,7 +310,8 @@ class PardisoState(eqx.Module):
     """Whether the matrix is factored as symmetric, which stores only its upper triangle
     in `csr`."""
     diagnostics: SolverDiagnostics = eqx.field(default_factory=SolverDiagnostics)
-    """What the factorization reports, empty unless the matrix is factored as symmetric."""
+    """What the factorization reports, empty unless the matrix is factored as
+    symmetric."""
 
     def track(self, solution: PyTree[Array]) -> "PardisoState":
         """Return a copy of the state dependent on `solution`.
@@ -356,10 +356,11 @@ class Pardiso(AbstractLinearSolver[PardisoState]):
     be on before this solver runs.
 
     The matrix type follows the operator's lineax tags. An operator tagged
-    `lineax.symmetric_tag` that carries a tag from `create_sparsity_pattern_tag` is factored as real
-    symmetric indefinite, from its upper triangle, and the state reports the inertia of the
-    matrix in `state.diagnostics` and in `stats["diagnostics"]`. Any other operator is
-    factored as a general matrix and reports nothing.
+    `lineax.symmetric_tag` that carries a tag from `create_sparsity_pattern_tag` is
+    factored as real symmetric indefinite, from its upper triangle, and the state
+    reports the inertia of the matrix in `state.diagnostics` and in
+    `stats["diagnostics"]`. Any other operator is factored as a general matrix and
+    reports nothing.
 
     This solver can only handle square nonsingular operators.
 
@@ -389,8 +390,9 @@ class Pardiso(AbstractLinearSolver[PardisoState]):
     ) -> PardisoState:
         """Analyze and factor `operator` into a ready-to-solve state.
 
-        Shared by `init` and by `update`'s rebuild path. Each of them passes the function
-        that records its own generic operation, so a rebuild does not record an `init`.
+        Shared by `init` and by `update`'s rebuild path. Each of them passes the
+        function that records its own generic operation, so a rebuild does not record an
+        `init`.
         """
         sparse, csr, shape, symmetric = _read_factorization_inputs(
             operator, tag, _InferSymmetryFromTags()
@@ -400,8 +402,8 @@ class Pardiso(AbstractLinearSolver[PardisoState]):
         pmj = import_pardiso_mkl_jax()
         primitive = pmj.primitive
         matrix_type = _select_matrix_type(pmj, symmetric)
-        # `analyze` and `factor` return `(token, final_iparm)`. The iparm of `factor` holds
-        # the diagnostics.
+        # `analyze` and `factor` return `(token, final_iparm)`. The iparm of `factor`
+        # holds the diagnostics.
         indptr, indices, values = record_operation(
             (indptr, indices, values), "analyze", "Pardiso"
         )
@@ -479,11 +481,12 @@ class Pardiso(AbstractLinearSolver[PardisoState]):
         operator: AbstractLinearOperator,
         options: SolverOptions = {},
     ) -> PardisoState:
-        """Fold a new operator into `state`, reusing the analysis where the pattern holds.
+        """Fold a new operator into `state`, reusing the analysis where the pattern
+        holds.
 
-        Repeated calls with the same operator object are a no-op. When the operator shares
-        the state's pattern and an analysis already exists, only the numeric factorization
-        is redone. Otherwise the operator is analyzed from scratch.
+        Repeated calls with the same operator object are a no-op. When the operator
+        shares the state's pattern and an analysis already exists, only the numeric
+        factorization is redone. Otherwise the operator is analyzed from scratch.
         """
         if is_factorized_operator(state.factorization, operator):
             # Nothing changed, so this is a no-op.
@@ -491,8 +494,8 @@ class Pardiso(AbstractLinearSolver[PardisoState]):
         tag = find_sparsity_pattern_tag(operator)
         match state.factorization:
             case SymbolicAnalysisOnly():
-                # A symbolic-only state from `init_symbolic` deferred the analysis, so the
-                # first update must analyze from scratch regardless of the tag.
+                # A symbolic-only state from `init_symbolic` deferred the analysis, so
+                # the first update must analyze from scratch regardless of the tag.
                 reuse: SymbolicAnalysisReusable | SymbolicAnalysisNotReusable = (
                     SymbolicAnalysisNotReusable("Symbolic-only state")
                 )
@@ -512,8 +515,9 @@ class Pardiso(AbstractLinearSolver[PardisoState]):
                 )
             case NotTransposed():
                 pass
-        # Cannot reuse the analysis, so analyze from scratch. Recorded as a rebuild, with the
-        # reason, so the analyze below is attributed to it rather than read as a first init.
+        # Cannot reuse the analysis, so analyze from scratch. Recorded as a rebuild,
+        # with the reason, so the analyze below is attributed to it rather than read as
+        # a first init.
         return self._analyze_and_factor(
             operator,
             tag,
@@ -533,17 +537,18 @@ class Pardiso(AbstractLinearSolver[PardisoState]):
         indptr, indices, values = csr
         pmj = import_pardiso_mkl_jax()
         matrix_type = _select_matrix_type(pmj, symmetric)
-        # `factor` reuses the analysis stored under the token's id, including the weighted
-        # matching, and returns a fresh token for the new values. That matching was tuned
-        # for the previous values, so it can be a poor fit for these ones.
+        # `factor` reuses the analysis stored under the token's id, including the
+        # weighted matching, and returns a fresh token for the new values. That matching
+        # was tuned for the previous values, so it can be a poor fit for these ones.
         token, iparm = pmj.primitive.factor(
             factorization.token, indptr, indices, values, matrix_type=matrix_type
         )
-        # `perturbed_pivots`/`zero_pivot` (iparm[13]/iparm[29]) are used to decide whether
-        # the factorization is still usable, or whether it needs to be rebuilt. `reused` is True
-        # when the reused matching factored stably, and `reanalyzed` says the fallback
-        # rebuilt the analysis for these values. See `_reanalyze_if_unstable` for the concrete logic.
-        # A symmetric matrix has no matching to tune, so it is never reanalyzed.
+        # `perturbed_pivots`/`zero_pivot` (iparm[13]/iparm[29]) are used to decide
+        # whether the factorization is still usable, or whether it needs to be rebuilt.
+        # `reused` is True when the reused matching factored stably, and `reanalyzed`
+        # says the fallback rebuilt the analysis for these values. See
+        # `_reanalyze_if_unstable` for the concrete logic. A symmetric matrix has no
+        # matching to tune, so it is never reanalyzed.
         unstable = (iparm[13] > 0) | (iparm[29] != 0)
         reanalyzed = jnp.zeros((), bool) if symmetric else unstable
         token, iparm = record_operation(
@@ -590,19 +595,20 @@ class Pardiso(AbstractLinearSolver[PardisoState]):
             b = ensure_device_platform(
                 b,
                 "cpu",
-                "`Pardiso` can only solve on CPU; it wraps the CPU-only Intel oneMKL "
-                "Pardiso solver.",
+                "`Pardiso` can only solve on CPU, because it wraps the CPU-only Intel "
+                "oneMKL Pardiso solver.",
             )
             b = b.astype(jnp.float64)
             pmj = import_pardiso_mkl_jax()
             primitive = pmj.primitive
             indptr, indices, values = factorization.csr
-            # `solve_stateful` reuses the stored factorization, solving A^T when transposed.
-            # The third return value is the RebuildReason: whether the factorization was a
-            # cache hit or rebuilt from the token's carried arrays. A rebuild is still
-            # correct, only slower, so the profile reports it rather than the solve branching
-            # on it. The middle value is the final iparm, already decoded into the
-            # `perturbed_pivots`/`zero_pivot` flags the refactor path records.
+            # `solve_stateful` reuses the stored factorization, solving A^T when
+            # transposed. The third return value is the RebuildReason: whether the
+            # factorization was a cache hit or rebuilt from the token's carried arrays.
+            # A rebuild is still correct, only slower, so the profile reports it rather
+            # than the solve branching on it. The middle value is the final iparm,
+            # already decoded into the `perturbed_pivots`/`zero_pivot` flags the
+            # refactor path records.
             solution, _, rebuild = primitive.solve_stateful(
                 factorization.token,
                 indptr,

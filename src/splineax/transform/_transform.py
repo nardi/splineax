@@ -34,10 +34,10 @@ class _WrappedFunction(Protocol[_OutputT]):
     """The function `thread_solver_state` returns.
 
     It takes the wrapped function's own arguments plus a `state` keyword for an initial
-    state. It returns the output paired with the final state when the state is kept, and the
-    output alone otherwise. The original argument types are typed loosely, since PEP 612
-    cannot carry them alongside the added `state` keyword. Without a `state`, the return
-    type depends on `return_final_state`, so it is `Any`.
+    state. It returns the output paired with the final state when the state is kept, and
+    the output alone otherwise. The original argument types are typed loosely, since PEP
+    612 cannot carry them alongside the added `state` keyword. Without a `state`, the
+    return type depends on `return_final_state`, so it is `Any`.
     """
 
     @overload
@@ -57,10 +57,10 @@ def thread_solver_state(
 ) -> _WrappedFunction[_OutputT]:
     """Thread a solver state through a function's `lineax.linear_solve` calls.
 
-    The wrapped function takes the original arguments plus a `state` keyword for an initial
-    state, defaulting to `None`, in which case `init` runs at the first solve. A function
-    whose own signature already has a `state` argument cannot be wrapped, since the keyword
-    is taken.
+    The wrapped function takes the original arguments plus a `state` keyword for an
+    initial state, defaulting to `None`, in which case `init` runs at the first solve. A
+    function whose own signature already has a `state` argument cannot be wrapped, since
+    the keyword is taken.
 
     The arguments can be pytrees with leaves of any type. A leaf that is a JAX array, a
     NumPy array or a Python scalar is a traced input of the staged jaxpr. Each other
@@ -71,16 +71,18 @@ def thread_solver_state(
     **Arguments:**
 
     - `fn`: the function to transform. It calls `lineax.linear_solve` internally.
-    - `filter_solver`: which solves to thread, as a solver class matched by `isinstance` or a
-        boolean predicate. The default `StatefulSolver` threads only solvers that implement
-        the stateful API, so a plain dense `lineax.LU()` passes through.
-    - `return_final_state`: when true the wrapped function returns `(output, final_state)`,
-        when false it returns the output alone and releases the threaded state. The default is
-        true when an initial `state` is passed at call time, false otherwise.
+    - `filter_solver`: which solves to thread, as a solver class matched by `isinstance`
+        or a boolean predicate. The default `StatefulSolver` threads only solvers that
+        implement the stateful API, so a plain dense `lineax.LU()` passes through.
+    - `return_final_state`: when true the wrapped function returns `(output,
+        final_state)`, when false it returns the output alone and releases the threaded
+        state. The default is true when an initial `state` is passed at call time, false
+        otherwise.
     **Returns:**
 
-    A function taking `fn`'s arguments plus a `state` keyword for an initial state. It returns
-    `fn`'s output, or the output paired with the final state when a state is kept.
+    A function taking `fn`'s arguments plus a `state` keyword for an initial state. It
+    returns `fn`'s output, or the output paired with the final state when a state is
+    kept.
     """
     staging_cache = StagingCache(fn, filter_solver)
 

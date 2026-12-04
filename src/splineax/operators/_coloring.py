@@ -115,9 +115,10 @@ def find_reusable_mode(coloring: ColoredPattern) -> AsdexMode | None:
 def transpose_coloring(coloring: ColoredPattern) -> ColoredPattern | None:
     """Return a coloring of the transposed pattern, or None if it cannot be reused.
 
-    A column coloring of a matrix is a row coloring of its transpose, so the colors carry
-    over with the mode swapped. A symmetric (star) coloring has extra structure that does
-    not carry over this way, so the result is None and the transposed tag will recolor.
+    A column coloring of a matrix is a row coloring of its transpose, so the colors
+    carry over with the mode swapped. A symmetric (star) coloring has extra structure
+    that does not carry over this way, so the result is None and the transposed tag will
+    recolor.
     """
     mode = find_reusable_mode(coloring)
     if mode is None:

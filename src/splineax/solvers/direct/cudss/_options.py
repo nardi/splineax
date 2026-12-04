@@ -11,18 +11,21 @@ from lineax import AbstractLinearOperator
 
 from splineax.operators._sparsity_patterns import SparsityPatternLike
 
-# cuDSS always sees the full stored matrix (both triangles), never just one, because
-# `BCOO`/`BCSR` operators always store both: see `select_matrix_type_id`.
+# cuDSS always reads both triangles of the matrix, because `BCOO` and `BCSR` operators
+# store both. See `select_matrix_type_id`.
 MVIEW_FULL = 0
 
 
 class CuDSSReordering(IntEnum):
-    """Fill-reducing reordering passed to `analyze`. Distinct from `SpsolveReordering`
-    (`Spsolve`'s cuSOLVER reordering, an unrelated enum despite the similar name)."""
+    """The fill-reducing reordering that cuDSS applies in `analyze`.
+
+    The values are the cuDSS codes. They are not related to `SpsolveReordering`.
+    """
 
     DEFAULT = 0
     BTF_COLAMD = 1
-    """Block triangular form plus COLAMD, with global pivoting that `update` can reuse."""
+    """Block triangular form plus COLAMD, with global pivoting that `update` can
+    reuse."""
     COLAMD = 2
     """COLAMD, with global pivoting that `update` can reuse."""
     AMD = 3
@@ -45,16 +48,18 @@ class CuDSSMatrixType(IntEnum):
     SYMMETRIC = 1
     """LDL^T, for a symmetric matrix. Reports the inertia under `diagnostics=True`."""
     POSITIVE_DEFINITE = 3
-    """Cholesky, for a symmetric positive (semi)definite matrix. Reports no diagnostics."""
+    """Cholesky, for a symmetric positive (semi)definite matrix. Reports no
+    diagnostics."""
 
 
 class CuDSSMemory(IntEnum):
     """Where cuDSS keeps the numeric factors."""
 
     DEVICE = 0
-    """Factors live entirely in device (GPU) memory."""
+    """The factors are in device memory only."""
     HYBRID = 1
-    """Host and device factors, for problems whose factors don't fit on the device."""
+    """The factors are in host and device memory, for factors that do not fit on the
+    device."""
 
 
 def select_matrix_type_id(
@@ -94,9 +99,10 @@ def select_matrix_type_id_for_sparsity_pattern(
 ) -> int:
     """The cuDSS matrix-type id for a bare `init_symbolic` sparsity pattern.
 
-    Only the operator forms of `SparsityPatternLike` carry lineax tags. A bare `BCOO`/`BCSR`, tag
-    or coloring carries none, so there is nothing to read and this falls back to `0`
-    (general), the always-correct choice, unless the caller forces a `matrix_type`.
+    Only the operator forms of `SparsityPatternLike` carry lineax tags. A bare
+    `BCOO`/`BCSR`, tag or coloring carries none, so there is nothing to read and this
+    falls back to `0` (general), the always-correct choice, unless the caller forces a
+    `matrix_type`.
     """
     match sparsity:
         case lx.AbstractLinearOperator():

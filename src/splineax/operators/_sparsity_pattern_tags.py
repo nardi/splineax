@@ -37,18 +37,18 @@ sparse_indices_sorted = _HasRepr("sparse_indices_sorted")
 """One global assertion that an operator's indices are already row-major sorted, so
 `Pardiso` and `Spsolve` may skip the sort they would otherwise do in `init`.
 
-`BCOOLinearOperator` and `BCSRLinearOperator` add this automatically when the matrix they
-wrap already carries `indices_sorted`.
+`BCOOLinearOperator` and `BCSRLinearOperator` add this automatically when the matrix
+they wrap already carries `indices_sorted`.
 """
 
 
 class ContentSparsityPatternTag:
     """A sparsity-pattern tag identified by the content of its index arrays.
 
-    Two tags are equal when their indices match exactly, so operators built with the same
-    pattern reuse each other's factorization even when tagged separately. This follows
-    asdex's `_HashableEntries`, which carries concrete index arrays as hashable static aux
-    data.
+    Two tags are equal when their indices match exactly, so operators built with the
+    same pattern reuse each other's factorization even when tagged separately. This
+    follows asdex's `_HashableEntries`, which carries concrete index arrays as hashable
+    static aux data.
 
     The tag also carries the Jacobian coloring that a solver needs to turn a tagged
     `lineax.JacobianLinearOperator` or `lineax.FunctionLinearOperator` into a `BCOO`.
@@ -71,8 +71,8 @@ class ContentSparsityPatternTag:
         self.shape = shape
         """The shape of the matrix the pattern belongs to."""
         self.coloring = coloring
-        """A coloring fixed up front, which every conversion will use. Its entries are in
-        the same order as `indices`."""
+        """A coloring fixed up front, which every conversion will use. Its entries are
+        in the same order as `indices`."""
         self._hash: int | None = None
         self._colorings: dict[JacobianDirection | None, ColoredPattern] = {}
 
@@ -88,9 +88,9 @@ class ContentSparsityPatternTag:
         """Return a Jacobian coloring of the pattern.
 
         A coloring fixed up front wins, and then `jac` is ignored. Otherwise the pattern
-        is colored for `jac` on first use and the result is cached on the tag. With `jac`
-        set to None, asdex picks the direction. The coloring keeps the entry order of
-        `indices`, so a `BCOO` built from it has its entries in that order too.
+        is colored for `jac` on first use and the result is cached on the tag. With
+        `jac` set to None, asdex picks the direction. The coloring keeps the entry order
+        of `indices`, so a `BCOO` built from it has its entries in that order too.
         """
         if self.coloring is not None:
             return self.coloring
@@ -160,8 +160,8 @@ class IdentitySparsityPatternTag:
     """A sparsity-pattern tag identified by a random id, for use under jit.
 
     A traced index array cannot be hashed, so this stands in for the content tag. Two
-    instances differ, and the same instance threaded onto several operators marks them as
-    sharing a pattern. The random id keeps the tag hashable and stable across pytree
+    instances differ, and the same instance threaded onto several operators marks them
+    as sharing a pattern. The random id keeps the tag hashable and stable across pytree
     flatten and unflatten, where a bare `object()` identity would not survive.
     """
 
@@ -230,12 +230,10 @@ def create_tag_from_coloring(coloring: ColoredPattern) -> ContentSparsityPattern
 def find_sparsity_pattern_tag(
     operator: lx.AbstractLinearOperator,
 ) -> SparsityPatternTag | None:
-    """Return the operator's sparsity-pattern tag, or None if it carries none.
+    """Return the sparsity pattern tag of `operator`, or None if it has no tag.
 
-    Solvers read this in `update` to decide whether an operator shares a state's pattern. A
-    `SparseJacobianLinearOperator` carries a tag derived from its coloring, so operators built
-    by one `operator_at` factory, and any BCOO materialised from them, reuse a factorization
-    without the caller tagging them.
+    The solvers compare this tag with the tag of their state in `update`. If the tags
+    are equal, the solver reuses the symbolic analysis of the state.
     """
     if not isinstance(operator, OperatorWithTags):
         return None

@@ -36,17 +36,18 @@ def conditional_update(
     options: SolverOptions,
     refactor: Bool[Array, ""],
 ) -> _StateT:
-    """Run `update` only where the traced `refactor` is true, and keep `state` elsewhere.
+    """Run `update` only where the traced `refactor` is true, and keep `state`
+    elsewhere.
 
     The cond covers the whole `update`, so the factorization work is skipped at runtime
-    when `refactor` is false. Both branches must return one pytree structure, which holds
-    when `operator` shares the sparsity pattern of the operator in `state`. One record
-    outside the branch carries the outcome.
+    when `refactor` is false. Both branches must return one pytree structure, which
+    holds when `operator` shares the sparsity pattern of the operator in `state`. One
+    record outside the branch carries the outcome.
 
-    Under `vmap` the predicate is reduced with any across the batch dimension, so the cond
-    stays a branch instead of becoming a select that runs `update` at every index. A
-    refactor needed at one index will then refresh the state for the whole batch, which
-    costs no more than that select would.
+    Under `vmap` the predicate is reduced with any across the batch dimension, so the
+    cond stays a branch instead of becoming a select that runs `update` at every index.
+    A refactor needed at one index will then refresh the state for the whole batch,
+    which costs no more than that select would.
     """
     refactor = eqxi.unvmap_any(refactor)
     # Static fields, such as the shape, are not arrays. They come from the refreshed
@@ -66,8 +67,8 @@ def conditional_update(
         dynamic = jax.lax.cond(refactor, refresh, keep)
     except TypeError as error:
         raise ValueError(
-            "A traced `refactor` requires an operator with the same sparsity pattern as "
-            "the operator in the state."
+            "A traced `refactor` requires an operator with the same sparsity pattern "
+            "as the operator in the state."
         ) from error
     dynamic = record_operation(
         dynamic,
@@ -86,7 +87,8 @@ def conditional_update(
 def select_pytree(
     predicate: Bool[Array, ""], on_true: _TreeT, on_false: _TreeT
 ) -> _TreeT:
-    """Choose `on_true` or `on_false` leaf by leaf, where `predicate` is a traced boolean.
+    """Choose `on_true` or `on_false` leaf by leaf, where `predicate` is a traced
+    boolean.
 
     Both pytrees must share one structure. Leaves that are not arrays are taken from
     `on_true`, since a static value cannot depend on a traced predicate.

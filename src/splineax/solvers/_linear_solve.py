@@ -105,10 +105,10 @@ def _stateful_solve_jvp(
     the same body with the same operator, so the tangent solve's `update` is an identity
     no-op and it reuses the primal's factorization.
 
-    Both solves go through the `lineax.linear_solve` primitive. This rule's own staging may
-    be differentiated again, and the primitive's JVP handles that. If `compute` were staged
-    directly, a higher derivative would hit the native library solve, which may not support
-    the tangent behavior that we require.
+    Both solves go through the `lineax.linear_solve` primitive. This rule's own staging
+    may be differentiated again, and the primitive's JVP handles that. If `compute` were
+    staged directly, a higher derivative would differentiate the solve of the native
+    library, which can have no differentiation rule.
 
     The track happens last, after both solves. The tracked state's tokens are
     entangled with the primal solution, which orders a later (re)factor after it. A
@@ -301,23 +301,24 @@ def linear_solve(
     """Solve `operator @ x = vector`, returning the solution and an updated state.
 
     A wrapper over `lineax.linear_solve` for the stateful sparse API. It runs the
-    solver's `init` or `update` to fold the operator into a state, solves, then tracks the
-    solution against the state so a later release is ordered after it.
-    Unlike `lineax.linear_solve`, it returns a `(solution, state)` tuple:
+    solver's `init` or `update` to fold the operator into a state, solves, then tracks
+    the solution against the state so a later release is ordered after it. Unlike
+    `lineax.linear_solve`, it returns a `(solution, state)` tuple:
 
     ```python
     solution, state = splineax.linear_solve(operator, vector, solver, state=state)
     ```
 
     With no `state`, a fresh one is built with `solver.init`. The default solver is
-    `AutoSparseLinearSolver`, which picks a backend for the platform and precision. When a
-    `state` is passed, the returned state has the same type, so it can be threaded straight
-    back into the next call.
+    `AutoSparseLinearSolver`, which picks a backend for the platform and precision. When
+    a `state` is passed, the returned state has the same type, so it can be threaded
+    straight back into the next call.
 
     A solver that does not implement the stateful API (the `StatefulSolver` protocol),
     such as a plain dense `lineax.LU()`, has no reusable state to thread. For such a
     solver this behaves like `lineax.linear_solve`, returning the incoming `state`
-    unchanged alongside the solution so the `(solution, state)` return shape stays stable.
+    unchanged alongside the solution so the `(solution, state)` return shape stays
+    stable.
     """
     if solver is None:
         solver = AutoSparseLinearSolver()

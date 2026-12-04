@@ -1,9 +1,9 @@
 """Sparsity detection and Jacobian coloring with asdex.
 
-`create_sparsity_coloring_tag` creates a tag that holds a Jacobian coloring. It detects the
-sparsity pattern of a function with asdex, or reads a known pattern, and colors it. This
-module is separate from `_coloring.py`, because it creates tags and the tag classes import
-`_coloring.py`.
+`create_sparsity_coloring_tag` creates a tag that holds a Jacobian coloring. It detects
+the sparsity pattern of a function with asdex, or reads a known pattern, and colors it.
+This module is separate from `_coloring.py`, because it creates tags and the tag classes
+import `_coloring.py`.
 """
 
 from collections.abc import Callable
@@ -91,11 +91,11 @@ def create_sparsity_coloring_tag(
 ) -> ContentSparsityPatternTag:
     """Create a sparsity-pattern tag that holds a Jacobian coloring.
 
-    A tagged `lineax.JacobianLinearOperator` or `lineax.FunctionLinearOperator` is turned
-    into a `BCOO` with one JVP or VJP per color. This tag computes the coloring now, so
-    no solver has to compute it later. The tag compares equal to a
-    [`splineax.create_sparsity_pattern_tag`][] of the same pattern, so operators with either
-    tag will share a factorization. The pattern is conservative, see
+    A tagged `lineax.JacobianLinearOperator` or `lineax.FunctionLinearOperator` is
+    turned into a `BCOO` with one JVP or VJP per color. This tag computes the coloring
+    now, so no solver has to compute it later. The tag compares equal to a
+    [`splineax.create_sparsity_pattern_tag`][] of the same pattern, so operators with
+    either tag will share a factorization. The pattern is conservative, see
     [`splineax.create_sparsity_pattern_tag`][].
 
     Coloring runs host-side on numpy data, so call this outside `jax.jit` and close over
@@ -148,9 +148,9 @@ def create_sparsity_coloring_tag(
             )
             if indices is None or shape is None:
                 raise TypeError(
-                    "`create_sparsity_coloring_tag` needs concrete indices, so it cannot be "
-                    "called on a traced pattern or on an unsupported type, got "
-                    f"`{type(pattern).__name__}`."
+                    "`create_sparsity_coloring_tag` needs concrete indices, so it "
+                    "cannot be called on a traced pattern or on an unsupported type. "
+                    f"Got `{type(pattern).__name__}`."
                 )
             tag = ContentSparsityPatternTag(indices, shape)
             tag.coloring = tag.get_jacobian_coloring(jac)

@@ -38,7 +38,8 @@ class HybridState(eqx.Module, Generic[DirectStateT]):
     stale: Bool[Array, ""]
     """Whether the factorization was made for an earlier operator."""
     reuses: Integer[Array, ""]
-    """How many solves in a row have used the current factorization while it was stale."""
+    """How many solves in a row have used the current factorization while it was
+    stale."""
     refactor_next: Bool[Array, ""]
     """Whether the next solve makes a new factorization before solving."""
     transposed: bool = eqx.field(default=False, static=True)

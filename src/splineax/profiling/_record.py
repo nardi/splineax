@@ -25,9 +25,9 @@ class ProfileRecord:
     `operation` is the operation name. A **generic** operation (`init`, `init_symbolic`,
     `update`, `compute`, `track`, `release`) has `solver` None. A **solver-specific**
     operation has `solver` set to the solver type (`KLU`, `Pardiso`, `Spsolve`,
-    `IterativeRefinement`) and `operation` set to the library function it ran (`analyze`,
-    `factor`, `solve_with_numeric`, ...). `inputs` and `outputs` hold the fields rendered as
-    `operation[inputs] => (outputs)`.
+    `IterativeRefinement`) and `operation` set to the library function it ran
+    (`analyze`, `factor`, `solve_with_numeric`, ...). `inputs` and `outputs` hold the
+    fields rendered as `operation[inputs] => (outputs)`.
     """
 
     operation: str

@@ -1,9 +1,9 @@
 """Helpers for the symbolic zero tangents in custom JVP rules.
 
-A custom JVP rule with `symbolic_zeros=True` receives `SymbolicZero` leaves for the inputs
-without a tangent. These helpers create such zeros, test for them and replace them. The
-rule of `linear_solve` uses them to skip a tangent solve when no input has a tangent. The
-transform uses them to rebuild a `custom_jvp` rule that expects arrays.
+A custom JVP rule with `symbolic_zeros=True` receives `SymbolicZero` leaves for the
+inputs without a tangent. These helpers create such zeros, test for them and replace
+them. The rule of `linear_solve` uses them to skip a tangent solve when no input has a
+tangent. The transform uses them to rebuild a `custom_jvp` rule that expects arrays.
 """
 
 import equinox as eqx

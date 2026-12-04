@@ -1,8 +1,8 @@
 """The checks of the inputs and states that each direct solver accepts.
 
-Each direct solver factors a square matrix, so each one checks its input in `init` and in
-`init_symbolic`. Each one also needs matrix values to solve. The checks are here so that
-all solvers raise the same error message.
+Each direct solver factors a square matrix, so each one checks its input in `init` and
+in `init_symbolic`. Each one also needs matrix values to solve. The checks are here so
+that all solvers raise the same error message.
 """
 
 from typing import TypeVar
@@ -42,8 +42,8 @@ def check_numeric_factorization(
     match factorization:
         case SymbolicAnalysisOnly() | None:
             raise ValueError(
-                f"`{solver_name}` cannot solve with a symbolic-only state. Call `update` "
-                "with an operator first."
+                f"`{solver_name}` cannot solve with a symbolic-only state. Call "
+                "`update` with an operator first."
             )
         case _:
             return factorization

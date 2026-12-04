@@ -89,7 +89,8 @@ def _extract_csr(operator: AbstractLinearOperator) -> tuple[CSRArrays, tuple[int
     """Read an operator's sorted CSR triple and shape.
 
     The dtype is left as the operator's own: cuDSS supports `float32`, `float64`,
-    `complex64`, and `complex128` directly, so there is no upcast, unlike `KLU`/`Pardiso`.
+    `complex64`, and `complex128` directly, so there is no upcast, unlike
+    `KLU`/`Pardiso`.
     """
     bcsr = sort_to_bcsr(convert_to_sparse_operator(operator, "CuDSS"), "CuDSS")
     return extract_csr_arrays(bcsr), tuple(bcsr.shape)
@@ -140,51 +141,47 @@ def _cudss_solve(
 
 
 class CuDSS(AbstractLinearSolver[CuDSSState]):
-    """Sparse direct solver wrapping NVIDIA's cuDSS library.
+    """A sparse direct solver that calls the NVIDIA cuDSS library on a CUDA GPU.
 
-    Unlike `KLU`/`Pardiso` (CPU-only) or `Spsolve` (no factorization reuse), this solver
-    runs on a CUDA GPU and reuses factorizations through the stateful solve API
-    (`init`, `init_symbolic`, `update`). It keeps the operator in its native sparse (CSR)
-    storage rather than densifying it, and so is intended for use with the sparse
-    operators in this package (`BCOOLinearOperator` and `BCSRLinearOperator`).
+    `CuDSS` is the GPU solver of this package that reuses factorizations through the
+    stateful API (`init`, `init_symbolic` and `update`). `KLU` and `Pardiso` run only on
+    CPU, and `Spsolve` does not reuse a factorization. The operator stays in CSR storage
+    and is not converted to a dense matrix. It supports `float32`, `float64`,
+    `complex64` and `complex128` without an upcast.
 
-    Supports `float32`, `float64`, `complex64`, and `complex128` directly, with no
-    upcasting, unlike `KLU`/`Pardiso`.
+    The matrix type follows the Lineax tags of the operator. It is general (LU),
+    symmetric (LDL^T) or symmetric positive semidefinite (Cholesky). The `matrix_type`
+    argument overrides the tags. It also applies to `init_symbolic` with a sparsity
+    pattern that has no tags.
 
-    The matrix type follows the operator's lineax tags: general (LU), symmetric (LDL^T), or
-    symmetric positive semidefinite (Cholesky). Pass `matrix_type` to force one instead,
-    which also applies to `init_symbolic` on a bare sparsity pattern that has no tags. With `diagnostics=True`, a real symmetric
-    operator reports the inertia of its matrix in `state.diagnostics` and in
-    `stats["diagnostics"]`. Cholesky reports nothing usable, so a positive semidefinite
-    operator is then factored as LDL^T like any other symmetric one. Reading them costs one
-    extra cuDSS `query` per factorization, so they are off by default and the diagnostics
-    are empty. `AutoSparseLinearSolver` picks `CuDSS()` without them, so construct
-    `CuDSS(diagnostics=True)` to get them.
+    With `diagnostics=True`, a real symmetric operator reports the inertia of its matrix
+    in `state.diagnostics` and in `stats["diagnostics"]`. Cholesky reports no inertia,
+    so a positive semidefinite operator is then factored as LDL^T. Each factorization
+    then costs one more cuDSS `query`, so the diagnostics are off by default.
+    `AutoSparseLinearSolver` selects `CuDSS()` without diagnostics.
 
-    This solver can only handle square nonsingular operators, and only runs on a CUDA GPU
-    (not ROCm, not CPU, not TPU): an error is raised at trace time otherwise.
+    The solver handles square nonsingular operators only. It runs only on a CUDA GPU,
+    and on other platforms it raises an error at trace time.
 
-    Every factorization lives in a size-bounded cache rather than behind an explicit
-    handle, so a `release` traced inside `jax.jit` is skipped: the cache evicts old
-    factorizations on its own, transparently (and correctly, if more slowly) rebuilding
-    one that is still referenced but was evicted. See [Stateful solves](../guide/stateful.md)
-    for details.
+    cuDSS keeps each factorization in a cache with a size limit, and not behind a handle
+    that the caller frees. Thus a `release` inside `jax.jit` is skipped. The cache
+    removes old factorizations itself. If a solve needs a factorization that the cache
+    removed, the solve computes it again from the arrays of the state. See
+    [Stateful solves](../guide/stateful.md).
 
-    `update` on a shared sparsity pattern keeps the analysis and redoes only the numeric
-    phase. Under `CuDSSReordering.COLAMD` and `CuDSSReordering.BTF_COLAMD` it refactorizes
-    with the previous pivots, and factorizes fresh if the refactorized pivots come out
-    badly scaled, the same way `KLU` does. Under every other reordering cuDSS has no
-    cheaper refactorization, so `update` always factorizes.
+    If the sparsity pattern is the same, `update` keeps the analysis and runs only the
+    numeric phase. Under `CuDSSReordering.COLAMD` and `CuDSSReordering.BTF_COLAMD` it
+    refactorizes with the previous pivots. If the new pivots are badly scaled, it
+    factorizes again, like `KLU`. Under the other reorderings cuDSS has no cheaper
+    refactorization, so `update` always factorizes.
 
-    Requires the optional cuDSS dependency, `pip install splineax[cudss]`, which needs
-    CUDA 13, Python >=3.12, and x86_64 Linux. Constructing `CuDSS()` raises `ImportError`
-    if it isn't installed. `AutoSparseLinearSolver` prefers `CuDSS` on a CUDA GPU when it
-    is.
+    The solver needs the optional dependency `splineax[cudss]`, which needs CUDA 13,
+    Python 3.12 or newer and x86_64 Linux. `CuDSS()` raises `ImportError` if the
+    dependency is not installed.
 
-    A plain, stateless solve (`lx.linear_solve(op, b, solver=CuDSS())` with no `state=`)
-    re-runs the analysis on every call, minting a fresh cache entry each time. That is
-    correct but wasteful: thread a state through `splineax.linear_solve` for anything
-    solved more than once, exactly as recommended for `KLU`.
+    A solve without a state, such as `lx.linear_solve(operator, b, solver=CuDSS())`,
+    runs the analysis again on each call and adds a cache entry each time. Use
+    `splineax.linear_solve` with a state for an operator that you solve more than once.
     """
 
     reordering: CuDSSReordering = eqx.field(static=True)
@@ -254,8 +251,9 @@ class CuDSS(AbstractLinearSolver[CuDSSState]):
     ) -> CuDSSState:
         """Analyze and factorize `operator` into a ready-to-solve state.
 
-        Shared by `init` and by `update`'s rebuild path. Each of them passes the function
-        that records its own generic operation, so a rebuild does not record an `init`.
+        Shared by `init` and by `update`'s rebuild path. Each of them passes the
+        function that records its own generic operation, so a rebuild does not record an
+        `init`.
         """
         del options
         check_square_operator(operator, "CuDSS")
@@ -331,7 +329,8 @@ class CuDSS(AbstractLinearSolver[CuDSSState]):
         operator: AbstractLinearOperator,
         options: SolverOptions = {},
     ) -> CuDSSState:
-        """Fold a new operator into `state`, reusing the analysis where the pattern holds.
+        """Fold a new operator into `state`, reusing the analysis where the pattern
+        holds.
 
         Repeated calls with the same operator object are a no-op. When the operator
         shares the state's sparsity tag, the stored token's analysis is reused and only
@@ -377,10 +376,11 @@ class CuDSS(AbstractLinearSolver[CuDSSState]):
         """Refactor `state` for `operator`'s values, keeping the stored analysis.
 
         Both numeric phases rerun from the stored token, which keeps its analysis (the
-        registry entry is renamed, not dropped). cuDSS only has a distinct refactorization
-        under the COLAMD reorderings, where it reuses the previous pivots, so those go
-        through `_refactorize_or_factorize`. Under every other reordering cuDSS runs the
-        same phase for both, so a plain `factorize` costs no more.
+        registry entry is renamed, not dropped). cuDSS only has a distinct
+        refactorization under the COLAMD reorderings, where it reuses the previous
+        pivots, so those go through `_refactorize_or_factorize`. Under every other
+        reordering cuDSS runs the same phase for both, so a plain `factorize` costs no
+        more.
         """
         sparse = convert_to_sparse_operator(operator, "CuDSS")
         (_, _, values), shape = _extract_csr(sparse)
@@ -427,8 +427,8 @@ class CuDSS(AbstractLinearSolver[CuDSSState]):
             b = ensure_device_platform(
                 b,
                 "cuda",
-                "`CuDSS` can only solve on a CUDA GPU; it wraps NVIDIA's CUDA-only cuDSS "
-                "library.",
+                "`CuDSS` can only solve on a CUDA GPU, because it wraps the CUDA-only "
+                "NVIDIA cuDSS library.",
             )
             b = b.astype(state.token.dtype)
             x = _cudss_solve(
@@ -502,8 +502,9 @@ class CuDSS(AbstractLinearSolver[CuDSSState]):
                 state.sparsity_tag,
             ), {}
         # Symmetric/Hermitian/SPD/HPD: A^T shares the same factors, no new factorization
-        # needed. Mtype 2/4 (Hermitian) need `conj` around the solve, see `_cudss_solve`,
-        # and the `select_matrix_type_id` docstring for why they are currently unreachable here.
+        # needed. Mtype 2/4 (Hermitian) need `conj` around the solve, see
+        # `_cudss_solve`, and the `select_matrix_type_id` docstring for why they are
+        # currently unreachable here.
         conjugate_solve = token.mtype_id in (2, 4)
         return CuDSSState(
             factorization,
@@ -521,13 +522,13 @@ class CuDSS(AbstractLinearSolver[CuDSSState]):
         if isinstance(
             state.factorization, SymbolicAnalysisOnly
         ) or not is_complex_dtype(state.token.dtype):
-            # Symbolic-only, or real values, so conj is a no-op. A symbolic-only state is
-            # never handed to lineax to solve, so its conjugation is deferred to the
+            # Symbolic-only, or real values, so conj is a no-op. A symbolic-only state
+            # is never handed to lineax to solve, so its conjugation is deferred to the
             # `update` that folds in the operator's real values.
             return state, {}
-        # Conjugating values does not change their magnitudes, so the existing pivots stay
-        # numerically valid: `refactorize` (pivot reuse) is right here, and cheaper than a
-        # fresh `factorize`.
+        # Conjugating values does not change their magnitudes, so the existing pivots
+        # stay numerically valid: `refactorize` (pivot reuse) is right here, and cheaper
+        # than a fresh `factorize`.
         cudss = _binding.import_spineax_cudss()
         token, values = record_operation_keeping_structure(
             (state.token, state.token.values),
@@ -551,7 +552,8 @@ CuDSS.__init__.__doc__ = """**Arguments:**
 - `diagnostics`: whether to read the factorization diagnostics, at the cost of one extra
     cuDSS query per factorization. Defaults to `False`.
 - `matrix_type`: a `CuDSSMatrixType` to force the factorization, for example `SYMMETRIC`
-    for an operator without lineax tags. `None`, the default, follows the lineax tags, and
-    factors a symmetric operator as LDL^T when `diagnostics` is on. A forced symmetric
-    type is not checked against the matrix. `POSITIVE_DEFINITE` reports no diagnostics.
+    for an operator without lineax tags. `None`, the default, follows the lineax tags,
+    and factors a symmetric operator as LDL^T when `diagnostics` is on. A forced
+    symmetric type is not checked against the matrix. `POSITIVE_DEFINITE` reports no
+    diagnostics.
 """
