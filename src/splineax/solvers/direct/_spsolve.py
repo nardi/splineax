@@ -6,7 +6,7 @@ import equinox as eqx
 from jax import custom_batching
 from jax.experimental.sparse import BCSR
 from jax.experimental.sparse.linalg import spsolve
-from jaxtyping import Array, Inexact, PyTree
+from jaxtyping import Array, Inexact, Integer, PyTree
 from lineax import AbstractLinearOperator
 from lineax._solution import RESULTS
 from lineax._solve import AbstractLinearSolver
@@ -89,8 +89,8 @@ class SpsolveReordering(IntEnum):
 
 def _spsolve(
     data: Inexact[Array, " nse"],
-    indices: Array,
-    indptr: Array,
+    indices: Integer[Array, " nse"],
+    indptr: Integer[Array, " rows_plus_one"],
     b: Inexact[Array, " size"],
     tol: float,
     reorder: "SpsolveReordering",
@@ -107,8 +107,8 @@ def _spsolve(
     @custom_batching.sequential_vmap
     def spsolve_with_sequential_vmap(
         data: Inexact[Array, " nse"],
-        indices: Array,
-        indptr: Array,
+        indices: Integer[Array, " nse"],
+        indptr: Integer[Array, " rows_plus_one"],
         b: Inexact[Array, " size"],
     ) -> Inexact[Array, " size"]:
         return spsolve(data, indices, indptr, b, tol=tol, reorder=reorder)

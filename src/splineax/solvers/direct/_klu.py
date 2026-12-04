@@ -22,7 +22,7 @@ from splineax._devices import ensure_device_platform
 from splineax._dtypes import is_complex_dtype
 from splineax._typing import SolverOptions, SolveStatistics
 from splineax.operators._coercion import convert_to_sparse_operator
-from splineax.operators._sparse_formats import extract_coo_arrays
+from splineax.operators._sparse_formats import COOArrays, extract_coo_arrays
 from splineax.operators._sparsity_pattern_tags import find_sparsity_pattern_tag
 from splineax.operators._sparsity_patterns import (
     AlignedTranspose,
@@ -62,9 +62,6 @@ from splineax.solvers.direct._validation import (
     check_square_sparsity_pattern,
 )
 
-# `Ai` (row indices), `Aj` (column indices), `Ax` (values): the matrix in COO form.
-_COO = tuple[Integer[Array, " a"], Integer[Array, " b"], Inexact[Array, " nse"]]
-
 
 def import_klujax() -> ModuleType:
     # Lazy import: deferred until a KLU solve actually runs, so importing splineax never
@@ -74,7 +71,7 @@ def import_klujax() -> ModuleType:
     return klujax
 
 
-def _upcast(values: Array) -> Array:
+def _upcast(values: Inexact[Array, " nse"]) -> Inexact[Array, " nse"]:
     """Upcast values to the double precision klujax needs, complex or real."""
     if is_complex_dtype(values.dtype):
         return values.astype(jnp.complex128)
@@ -83,7 +80,7 @@ def _upcast(values: Array) -> Array:
 
 def _extract_coo(
     operator: AbstractLinearOperator,
-) -> tuple[Array, Array, Array, tuple[int, ...]]:
+) -> tuple[COOArrays, tuple[int, ...]]:
     """Read an operator's COO triple and shape, upcasting the values.
 
     A tagged `lineax.JacobianLinearOperator` or `lineax.FunctionLinearOperator` is
@@ -92,7 +89,7 @@ def _extract_coo(
     (rows, columns, values), shape = extract_coo_arrays(
         convert_to_sparse_operator(operator, "KLU")
     )
-    return rows, columns, _upcast(values), shape
+    return (rows, columns, _upcast(values)), shape
 
 
 class KLUNumericFactorization(eqx.Module):
@@ -101,7 +98,7 @@ class KLUNumericFactorization(eqx.Module):
     operator: AbstractLinearOperator
     """The sparse operator of the factorization, so that the state holds only arrays. A
     tagged lineax operator is stored as the sparse matrix it materialises to."""
-    coo: _COO
+    coo: COOArrays
     """The extracted (Ai, Aj, Ax) triple."""
     numeric: NumericToken
     """The numeric factorization token."""
@@ -165,9 +162,9 @@ class KLUState(eqx.Module):
 
 def _refactor_or_factor(
     klujax: ModuleType,
-    row: Array,
-    col: Array,
-    values: Array,
+    row: Integer[Array, " nse"],
+    col: Integer[Array, " nse"],
+    values: Inexact[Array, " nse"],
     symbol: SymbolToken,
     numeric: NumericToken,
 ) -> NumericToken:
@@ -231,7 +228,7 @@ class KLU(AbstractLinearSolver[KLUState]):
         self,
         operator: AbstractLinearOperator,
         options: SolverOptions,
-        record_boundary: Callable[[_COO], _COO],
+        record_boundary: Callable[[COOArrays], COOArrays],
     ) -> KLUState:
         """Analyze and factor `operator` into a ready-to-solve state.
 
@@ -242,7 +239,7 @@ class KLU(AbstractLinearSolver[KLUState]):
         del options
         check_square_operator(operator, "KLU")
         sparse = convert_to_sparse_operator(operator, "KLU")
-        row, col, values, shape = _extract_coo(sparse)
+        (row, col, values), shape = _extract_coo(sparse)
         row, col, values = record_boundary((row, col, values))
         klujax = import_klujax()
         # This analyzes and factorizes right away, so the state is ready to solve and
@@ -355,7 +352,7 @@ class KLU(AbstractLinearSolver[KLUState]):
     ) -> KLUState:
         del options
         sparse = convert_to_sparse_operator(operator, "KLU")
-        row, col, values, shape = _extract_coo(sparse)
+        (row, col, values), shape = _extract_coo(sparse)
         klujax = import_klujax()
         # Reuse the stored symbolic analysis. The tag asserts the indices match the ones
         # `symbol` was analyzed with.

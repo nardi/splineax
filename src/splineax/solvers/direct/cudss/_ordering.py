@@ -12,7 +12,7 @@ import equinox as eqx
 import jax
 import jax.numpy as jnp
 import jax.tree_util as jtu
-from jaxtyping import Array, ArrayLike, Integer, PyTree
+from jaxtyping import Array, ArrayLike, Integer, PyTree, Shaped
 
 from splineax.profiling._context import profiling_active
 from splineax.profiling._record import ProfileFields
@@ -84,7 +84,7 @@ def record_operation_keeping_structure(
 
 
 @jax.custom_batching.custom_vmap
-def create_ordering_witness(value: Array) -> Array:
+def create_ordering_witness(value: Shaped[Array, "..."]) -> Shaped[Array, ""]:
     """Return a scalar that depends on every element of `value`.
 
     The scalar is a witness for `entangle`. Under `jax.vmap`, it stays unbatched and
@@ -98,7 +98,7 @@ def create_ordering_witness(value: Array) -> Array:
 
 @create_ordering_witness.def_vmap
 def batch_ordering_witness(
-    axis_size: int, in_batched: list[bool], value: Array
-) -> tuple[Array, bool]:
+    axis_size: int, in_batched: list[bool], value: Shaped[Array, "..."]
+) -> tuple[Shaped[Array, ""], bool]:
     del axis_size, in_batched
     return jnp.sum(value), False
