@@ -11,6 +11,7 @@ from jax.experimental.sparse import BCOO
 from splineax import (
     BCOOLinearOperator,
     CuDSS,
+    NotReported,
 )
 from splineax.solvers import CuDSSMatrixType
 from splineax.solvers.direct.cudss._options import select_matrix_type_id
@@ -43,7 +44,7 @@ def test_cudss_psd_tag_is_factored_as_ldlt_to_report(
     state.release()
     assert state.token.mtype_id == 1
     assert bool(state.diagnostics.positive_definite) == definite
-    assert state.diagnostics.positive is not None
+    assert not isinstance(state.diagnostics.positive, NotReported)
 
 
 def test_cudss_psd_tag_still_uses_cholesky_without_diagnostics(
