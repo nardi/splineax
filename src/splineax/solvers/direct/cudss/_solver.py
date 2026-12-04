@@ -4,8 +4,6 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 import equinox as eqx
-import equinox.internal as eqxi
-import jax
 import jax.numpy as jnp
 from jax.experimental.sparse import BCOO, BCSR
 from jaxtyping import Array, Inexact, PyTree
@@ -38,7 +36,6 @@ from splineax.operators._sparsity_patterns import (
 )
 from splineax.solvers._diagnostics import SolverDiagnostics
 from splineax.solvers._prepared_solve import update_then_compute
-from splineax.solvers.direct._klu import _REFACTOR_RCOND_FLOOR
 from splineax.solvers.direct._operation_records import (
     collect_profile_inputs,
     record_init,
@@ -46,6 +43,7 @@ from splineax.solvers.direct._operation_records import (
     record_reused_update,
     record_unchanged_update,
 )
+from splineax.solvers.direct._refactorization import refactorize_or_factorize
 from splineax.solvers.direct._symbolic_analysis import check_symbolic_analysis_reuse
 from splineax.solvers.direct._validation import (
     check_square_operator,
@@ -97,45 +95,23 @@ def _extract_csr(operator: AbstractLinearOperator) -> tuple[CSRArrays, tuple[int
 def _refactorize_or_factorize(
     cudss: Any, token: "FactorToken", values: Inexact[Array, " nse"]
 ) -> "FactorToken":
-    """Refactorize reusing the previous pivots, falling back to a fresh factorize.
+    """Refactorize with the previous pivots, or factorize again if they are unstable.
 
-    `refactorize` is cheaper than `factorize` under the COLAMD reorderings because it
-    reuses the pivots the last factorization chose, but those pivots can be a poor fit for
-    new values. The factor's diagonal from `query` gives the same cheap estimate as
-    `klu_rcond`, the ratio of the smallest to the largest pivot magnitude. A pivot that
-    cuDSS had to perturb to its epsilon also drives the ratio down. Below
-    `_REFACTOR_RCOND_FLOOR`, a fresh `factorize` keeps the analysis and picks new pivots.
-    Falling back is always correct, only slower.
+    The diagonal of the factor from `query` gives the same estimate as `klu_rcond`. A
+    pivot that cuDSS perturbed to its epsilon also makes the ratio small. See
+    `refactorize_or_factorize`.
     """
     refreshed = cudss.refactorize(token, values)
     pivots = jnp.abs(cudss.query(refreshed)["diag"])
     # A zero largest pivot gives NaN, which fails the comparison and so falls back.
     reciprocal_condition = jnp.min(pivots) / jnp.max(pivots)
-    # Reduced across a `vmap` batch so the `cond` below stays a branch (see
-    # `_reuse_or_refresh_numeric`).
-    reuse_is_safe = eqxi.unvmap_all(reciprocal_condition > _REFACTOR_RCOND_FLOOR)
-    floor = _REFACTOR_RCOND_FLOOR
-
-    # Under `vmap` the cond becomes a select that runs both branches, so a record inside a
-    # branch would fire for both. The flag of the chosen branch is a dynamic value of one
-    # record outside the cond, and the host callback picks the reason below.
-    chosen = jax.lax.cond(
-        reuse_is_safe,
-        lambda: refreshed,
+    return refactorize_or_factorize(
+        refreshed,
+        reciprocal_condition,
         lambda: cudss.factorize(refreshed, values),
-    )
-    return record_operation_keeping_structure(
-        chosen,
+        record_operation_keeping_structure,
         "refactorize",
         "CuDSS",
-        dynamic={"reused": reuse_is_safe, "rcond": reciprocal_condition},
-        outputs=lambda values: {
-            "reason": (
-                f"Pivots stable: rcond > {floor:g}"
-                if values["reused"]
-                else f"Pivots unstable: rcond <= {floor:g}, factorized fresh"
-            )
-        },
     )
 
 

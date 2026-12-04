@@ -3,8 +3,6 @@ from collections.abc import Callable
 from typing import Any
 
 import equinox as eqx
-import equinox.internal as eqxi
-import jax
 import jax.numpy as jnp
 from entangle_jax import entangle
 from jaxtyping import Array, Inexact, Integer, PyTree
@@ -44,6 +42,7 @@ from splineax.solvers.direct._operation_records import (
     record_reused_update,
     record_unchanged_update,
 )
+from splineax.solvers.direct._refactorization import refactorize_or_factorize
 from splineax.solvers.direct._symbolic_analysis import (
     check_symbolic_analysis_reuse,
     update_state_for_transposed_operator,
@@ -137,26 +136,7 @@ class KLUState(eqx.Module):
         klujax.free_symbolic(symbol)
 
 
-_REFACTOR_RCOND_FLOOR = 1e-8
-"""Reciprocal condition estimate below which a reused factorization is refreshed.
-
-`klujax.rcond` returns `min|Uii| / max|Uii|`, the ratio of the smallest to
-largest diagonal entry of `U` (`klu_rcond`). It is a cheap lower bound on the
-reciprocal condition number of `U`. `refactor` keeps the pivots the previous
-`factor` chose, so shifted values can leave `U` badly scaled, which shows up as
-a small ratio here. The floor is roughly the square root of double-precision
-machine epsilon. A solve loses about `-log10(rcond)` decimal digits, so `1e-8`
-means about 8/16 digits for a double-precision solve are meaningful. Below this
-rcond value we factor afresh, which is always correct, just slower.
-
-The estimate only reads the diagonal of `U`, so it can miss growth in the
-off-diagonal entries, and an ill-conditioned matrix gives a large residual even
-from a fresh factor. This floor is a conservative guard against reused-pivot
-degradation, not a residual guarantee. A caller that needs a tight residual
-should check it rather than rely on this floor alone."""
-
-
-def _reuse_or_refresh_numeric(
+def _refactor_or_factor(
     klujax: Any,
     row: Array,
     col: Array,
@@ -164,14 +144,10 @@ def _reuse_or_refresh_numeric(
     symbol: SymbolToken,
     numeric: NumericToken,
 ) -> NumericToken:
-    """Refactor reusing the previous pivot order, falling back to a fresh factor.
+    """Refactorize with the previous pivots, or factorize again if they are unstable.
 
-    `refactor` is cheaper than `factor` because it reuses the pivots the last
-    factorization chose, but those pivots can be a poor fit for new values.
-    `refactor_with_status` catches an outright failure without raising, and `rcond` catches
-    pivots that survived but left `U` close to singular (see `_REFACTOR_RCOND_FLOOR`). On
-    either, `factor` from the symbolic analysis instead. Falling back is always correct,
-    only slower.
+    `refactor_with_status` catches a failure without an exception, and `rcond` catches
+    pivots that leave `U` close to singular. See `refactorize_or_factorize`.
     """
     # The third return value is the RebuildReason per left-hand side: it says whether the
     # numeric handle was rebuilt from the token's carried arrays rather than reused from
@@ -181,19 +157,6 @@ def _reuse_or_refresh_numeric(
     )
     dtype = jnp.complex128 if is_complex_dtype(values.dtype) else jnp.float64
     reciprocal_condition = klujax.rcond(symbol, refreshed, dtype=dtype)
-    # Under `vmap` the status and condition are batched. Reducing the predicate across the
-    # batch dimension keeps the `cond` below a real branch, since a batched predicate
-    # would turn it into a select that runs `factor_fresh` at every index. One unstable
-    # index sends the whole batch to a fresh factor, which is correct and no slower than
-    # that select.
-    reuse_is_safe = eqxi.unvmap_all(
-        jnp.all(status == klujax.KLUStatus.OK)
-        & jnp.all(reciprocal_condition > _REFACTOR_RCOND_FLOOR)
-    )
-    floor = _REFACTOR_RCOND_FLOOR
-
-    def reuse() -> NumericToken:
-        return refreshed
 
     def factor_fresh() -> NumericToken:
         # The symbol is batched when a solve it is ordered after is. The batching rule of
@@ -201,26 +164,15 @@ def _reuse_or_refresh_numeric(
         # batch axis over. Outside `vmap` this changes nothing.
         return klujax.factor(row, col, entangle(values, symbol), symbol)
 
-    # Under `vmap` the cond becomes a select that runs both branches, so a record inside a
-    # branch would fire for both. The flag of the chosen branch is a dynamic value of one
-    # record outside the cond, and the host callback picks the reason below.
-    chosen = jax.lax.cond(reuse_is_safe, reuse, factor_fresh)
-    return record_operation(
-        chosen,
+    return refactorize_or_factorize(
+        refreshed,
+        reciprocal_condition,
+        factor_fresh,
+        record_operation,
         "refactor",
         "KLU",
-        dynamic={
-            "reused": reuse_is_safe,
-            "rcond": reciprocal_condition,
-            "rebuild": rebuild,
-        },
-        outputs=lambda values: {
-            "reason": (
-                f"Pivots stable: no error and rcond > {floor:g}"
-                if values["reused"]
-                else f"Pivots unstable: error or rcond <= {floor:g}, factored fresh"
-            )
-        },
+        refactorization_succeeded=status == klujax.KLUStatus.OK,
+        dynamic={"rebuild": rebuild},
     )
 
 
@@ -392,7 +344,7 @@ class KLU(AbstractLinearSolver[KLUState]):
             )
             numeric = klujax.factor(row, col, values, symbol)
         else:
-            numeric = _reuse_or_refresh_numeric(
+            numeric = _refactor_or_factor(
                 klujax, row, col, values, state.symbol, state.numeric
             )
         return KLUState(
