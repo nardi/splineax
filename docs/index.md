@@ -46,7 +46,7 @@ pip install splineax
 ## Quick example
 
 Solve a 10000 x 10000 system. As a dense matrix it would need 10^8 entries, but kept
-sparse it has only ~3 x 10^4 nonzeros, and the solver never materialises the dense form.
+sparse it has only ~3 x 10^4 nonzeros, and the solver never materializes the dense form.
 
 ```python
 import jax.numpy as jnp

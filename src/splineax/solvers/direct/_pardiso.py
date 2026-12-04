@@ -124,7 +124,7 @@ def _extract_csr(
     """Read an operator as a sorted CSR triple with int32 indices and float64 values.
 
     A tagged `lineax.JacobianLinearOperator` or `lineax.FunctionLinearOperator` is
-    materialised as a `BCOO` first. An operator tagged `sparse_indices_sorted` asserts
+    materialized as a `BCOO` first. An operator tagged `sparse_indices_sorted` asserts
     its indices need no sort.
     """
     operator = convert_to_sparse_operator(operator, "Pardiso")
@@ -284,7 +284,7 @@ class PardisoNumericFactorization(eqx.Module):
 
     operator: AbstractLinearOperator
     """The sparse operator of the factorization, so that the state holds only arrays. A
-    tagged lineax operator is stored as the sparse matrix it materialises to."""
+    tagged lineax operator is stored as the sparse matrix it materializes to."""
     csr: CSRArrays
     """The sorted CSR triple."""
     token: "FactorizationToken"

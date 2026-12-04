@@ -31,7 +31,7 @@ def thread_remat(
 ) -> list[JaxprValue]:
     """Thread the state through a `remat` whose body holds a matched solve.
 
-    `remat` is not inlined, since that would drop the rematerialisation it exists for.
+    `remat` is not inlined, since that would drop the rematerialization it exists for.
     Its body instead takes the state's leaves as extra operands and returns the threaded
     state's leaves as extra outputs, and the wrapper is rebound so the checkpointing is
     kept. Unlike a loop, a `remat` runs once and imposes no fixed carry, so a first

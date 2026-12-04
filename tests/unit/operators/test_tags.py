@@ -180,7 +180,7 @@ def test_fixed_coloring_wins_over_jac() -> None:
 
 
 def test_colored_pattern_with_another_direction_is_rejected() -> None:
-    """A precomputed coloring cannot be relabelled with another direction."""
+    """A precomputed coloring cannot be relabeled with another direction."""
     coloring = asdex.jacobian_coloring_from_sparsity(banded_pattern(6), mode="fwd")
     with pytest.raises(ValueError, match="does not match"):
         create_sparsity_coloring_tag(coloring, jac="bwd")
@@ -243,9 +243,9 @@ def test_bcsr_transpose_keeps_a_valid_coloring() -> None:
     np.testing.assert_allclose(jacobian.todense(), SQUARE_MATRIX.T)
 
 
-def test_colored_pattern_tag_materialises_the_jacobian() -> None:
+def test_colored_pattern_tag_materializes_the_jacobian() -> None:
     """A tag built from an `asdex.ColoredPattern` keeps that coloring, so a Jacobian
-    operator with the tag materialises to the dense Jacobian of the function."""
+    operator with the tag materializes to the dense Jacobian of the function."""
     coloring = asdex.jacobian_coloring_from_sparsity(banded_pattern(6), mode="fwd")
     tag = create_sparsity_coloring_tag(coloring)
     point = jnp.linspace(1.0, 2.0, 6)

@@ -42,7 +42,7 @@ _INLINE_PRIMITIVES = frozenset({"pjit", "jit", "closed_call", "core_call"})
 
 Each is a pure staging boundary, so running its body in place computes the same values.
 `lineax` wraps every solve in one of these, so inlining is required, not an
-optimisation.
+optimization.
 """
 
 

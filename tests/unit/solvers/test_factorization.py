@@ -1,14 +1,14 @@
-"""Behavioural factorization-reuse suite, shared across all sparse solvers.
+"""Behavioral factorization-reuse suite, shared across all sparse solvers.
 
 Every solver in this package exposes the same stateful API: `init` and `init_symbolic`
 build a state, `update` folds in a new operator reusing prior work, `release` frees it,
 and `state.track` orders that release after solves. `splineax.linear_solve` ties these
 together and returns a `(solution, state)` tuple. This module checks that contract at the
-public API level, parametrised over the `solver` fixture (spsolve, klu, pardiso, auto)
+public API level, parametrized over the `solver` fixture (spsolve, klu, pardiso, auto)
 from [conftest.py](conftest.py).
 
 Solver-internal lifecycle tests (which factorization each tier reuses, native handle
-behaviour) stay solver-specific in [test_klu.py](test_klu.py) and
+behavior) stay solver-specific in [test_klu.py](test_klu.py) and
 [test_pardiso.py](test_pardiso.py). The basic solve suite lives in
 [test_solvers.py](test_solvers.py).
 """

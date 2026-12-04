@@ -99,7 +99,7 @@ b = jnp.arange(1.0, 6.0)
 solution = lx.linear_solve(operator, b, solver=splx.KLU()).value
 ```
 
-### Sparse materialisation
+### Sparse materialization
 
 To materialize the Jacobian of a function at a point as a sparse matrix, the solvers
 call [`materialise_as_bcoo`][splineax.materialise_as_bcoo]. You can call it yourself
