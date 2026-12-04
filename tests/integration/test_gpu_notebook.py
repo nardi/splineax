@@ -7,6 +7,8 @@ sanity check in-process, with the platform reported as a GPU and `spineax.cudss`
 replaced by the fake from `fake_cudss.py`. That checks everything the cell asserts about
 `splineax`: which solver `AutoSparseLinearSolver` picks, and that a solve through it is
 correct. It cannot check the real CUDA stack, which is what the cell does on a GPU.
+
+The tests also run the functions of the coverage report cell on a small module.
 """
 
 import ast
@@ -14,6 +16,7 @@ import json
 import runpy
 from pathlib import Path
 
+import coverage
 import jax
 import pytest
 
@@ -23,6 +26,7 @@ from tests.fake_cudss import FakeCuDSS
 
 NOTEBOOK = Path(__file__).parents[2] / "notebooks" / "colab_gpu_tests.ipynb"
 SANITY_CHECK_FILE = "gpu_sanity_check.py"
+REPORT_FILE = "gpu_coverage_report.py"
 
 
 def _code_cells() -> list[str]:
@@ -78,3 +82,69 @@ def test_sanity_check_fails_without_cudss(
 
     with pytest.raises(AssertionError, match="expected CuDSS"):
         runpy.run_path(str(script), run_name="__main__")
+
+
+def test_coverage_report_lists_each_unexecuted_gpu_statement(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The report lists a statement with the pragma until the coverage data has it."""
+    monkeypatch.chdir(tmp_path)
+    script = tmp_path / REPORT_FILE
+    script.write_text(_written_script(REPORT_FILE))
+    report_module = runpy.run_path(str(script))
+    source = tmp_path / "module.py"
+    source.write_text(
+        "def solve_on_cpu():\n"
+        "    return 1\n"
+        "\n"
+        "\n"
+        "def solve_on_gpu():  # pragma: gpu only\n"
+        "    return 2\n"
+    )
+    (tmp_path / "project.toml").write_text(
+        '[tool.coverage.run]\ndata_file = "data.coverage"\n'
+        '[tool.coverage.report]\nexclude_also = ["# pragma: gpu only"]\n'
+    )
+    (tmp_path / "gpu.toml").write_text(
+        '[tool.coverage.run]\ndata_file = "data.coverage"\n'
+    )
+
+    unexecuted_lines = []
+    for executed_lines in ([1, 2, 5], [1, 2, 5, 6]):
+        (tmp_path / "data.coverage").unlink(missing_ok=True)
+        data = coverage.CoverageData(basename="data.coverage")
+        data.add_lines({str(source): executed_lines})
+        data.write()
+        measured = coverage.Coverage(config_file="gpu.toml")
+        measured.load()
+        excluding = coverage.Coverage(config_file="project.toml")
+        excluding.load()
+        unexecuted_lines.append(
+            report_module["find_unexecuted_gpu_lines"](measured, excluding, [source])
+        )
+
+    assert unexecuted_lines == [["module.py:6"], []]
+
+
+@pytest.mark.parametrize(
+    ("failed", "unexecuted", "status"),
+    [(0, [], "PASS"), (1, [], "FAIL"), (0, ["module.py:6"], "FAIL")],
+)
+def test_coverage_report_status(
+    tmp_path: Path, failed: int, unexecuted: list[str], status: str
+) -> None:
+    """The status is `PASS` only if no test failed and each GPU statement ran."""
+    script = tmp_path / REPORT_FILE
+    script.write_text(_written_script(REPORT_FILE))
+    report_module = runpy.run_path(str(script))
+    counts = {"passed": 3, "skipped": 1, "failed": failed, "errors": 0}
+
+    report = report_module["format_report"](
+        "src:a tests:b", "c0ffee", counts, unexecuted
+    )
+
+    lines = report.splitlines()
+    assert lines[0] == "<!-- splineax-gpu-report -->"
+    assert lines[-1] == "<!-- /splineax-gpu-report -->"
+    assert f"Status: {status}" in lines
+    assert "Fingerprint: src:a tests:b" in lines

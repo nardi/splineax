@@ -91,6 +91,11 @@ locked environment with the `cudss` extra, and runs the test suite. On any other
 with a CUDA 13 GPU, the same run is `uv run --python 3.12 --extra cudss pytest tests`.
 On a GPU, the tests marked `cpu_only` skip, since they solve through `KLU` or `Pardiso`.
 
+The last cells of the notebook print a coverage report for the lines that run only on a
+GPU. Paste this report into a comment on the pull request. The `gpu-report` status check
+of the pull request passes only for a passing report from a user with write access. The
+report must also be for the current `src`, `tests`, `pyproject.toml` and `uv.lock`.
+
 ## Documentation
 
 Build the docs locally with `uv run zensical serve`, or view the [user guide and API
