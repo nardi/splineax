@@ -34,6 +34,11 @@ Jacobians and using them as operators.
 pip install splineax
 ```
 
+splineax supports JAX 0.10. The code imports private names from `jax._src`, which a new
+JAX minor version can change. Thus a new JAX minor version is supported only after
+the tests pass on it. A JAX minor version that is older than two years is dropped, as
+[SPEC0](https://scientific-python.org/specs/spec-0000/) recommends.
+
 ## Example
 
 Solve a 10000 x 10000 system. As a dense matrix it would need 10^8 entries, but kept
