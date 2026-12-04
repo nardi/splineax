@@ -1,5 +1,4 @@
-"""Tests for `CuDSSState` and its diagnostics in
-`splineax.solvers.direct.cudss._state`."""
+"""Tests for `CuDSSState` and its diagnostics in `splineax.solvers.direct.cudss._state`."""
 
 from __future__ import annotations
 

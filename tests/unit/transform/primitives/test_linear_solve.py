@@ -1,5 +1,4 @@
-"""Tests for the linear solve handlers in
-`splineax.transform.primitives._linear_solve`."""
+"""Tests for the linear solve handlers in `splineax.transform.primitives._linear_solve`."""
 
 from __future__ import annotations
 

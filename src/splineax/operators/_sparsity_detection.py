@@ -1,9 +1,10 @@
-"""Sparsity detection and Jacobian coloring with asdex.
+"""Contains `create_sparsity_coloring_tag`, which creates a tag with a Jacobian
+coloring.
 
-`create_sparsity_coloring_tag` creates a tag that holds a Jacobian coloring. It detects
-the sparsity pattern of a function with asdex, or reads a known pattern, and colors it.
-This module is separate from `_coloring.py`, because it creates tags and the tag classes
-import `_coloring.py`.
+`create_sparsity_coloring_tag` creates a tag that contains a Jacobian coloring. It
+detects the sparsity pattern that a function has with asdex, or reads a known pattern,
+and colors it. This module is separate from `_coloring.py`, because it creates tags and
+the tag classes import `_coloring.py`.
 """
 
 from collections.abc import Callable
@@ -30,7 +31,8 @@ from ._sparsity_patterns import PatternSource, read_concrete_sparsity_pattern
 def create_example_point(
     point: PyTree[Inexact[ArrayLike, "..."] | jax.ShapeDtypeStruct],
 ) -> PyTree[Inexact[Array, "..."]]:
-    """Turn a pytree of arrays or `jax.ShapeDtypeStruct`s into concrete arrays.
+    """Convert a pytree that contains arrays or `jax.ShapeDtypeStruct`s into concrete
+    arrays.
 
     Only the shapes and dtypes are meaningful to the callers, which use the result to
     trace a function.
@@ -50,9 +52,9 @@ def flatten_function(
     function: Callable[[PyTree[Array]], PyTree[Array]],
     point: PyTree[Array],
 ) -> tuple[Callable[[Array], Array], Array]:
-    """Wrap `function` so it maps a flat vector to a flat vector.
+    """Return a function that calls `function` and maps a flat vector to a flat vector.
 
-    Returns the wrapped function and `point` raveled. Inputs and outputs are raveled in
+    Also returns `point` raveled. Inputs and outputs are raveled in
     pytree leaf order, which is the order the splineax solvers ravel vectors in.
     """
     flat_point, unravel_point = ravel_pytree(point)
@@ -89,14 +91,14 @@ def create_sparsity_coloring_tag(
     *,
     jac: JacobianDirection | None = None,
 ) -> ContentSparsityPatternTag:
-    """Create a sparsity-pattern tag that holds a Jacobian coloring.
+    """Create a sparsity-pattern tag that contains a Jacobian coloring.
 
     A tagged `lineax.JacobianLinearOperator` or `lineax.FunctionLinearOperator` is
-    turned into a `BCOO` with one JVP or VJP per color. This tag computes the coloring
-    now, so no solver has to compute it later. The tag compares equal to a
-    [`splineax.create_sparsity_pattern_tag`][] of the same pattern, so operators with
-    either tag will share a factorization. The pattern is conservative, see
-    [`splineax.create_sparsity_pattern_tag`][].
+    materialized as a `BCOO` with one JVP or VJP per color. This function computes the
+    coloring now, so no solver has to compute it later. The tag compares equal to a tag
+    that [`splineax.create_sparsity_pattern_tag`][] creates for the same pattern, so a
+    solver can reuse its analysis for operators with either tag. The pattern is
+    conservative, see [`splineax.create_sparsity_pattern_tag`][].
 
     Coloring runs host-side on numpy data, so call this outside `jax.jit` and close over
     the tag or pass it in as a static value.
@@ -107,12 +109,12 @@ def create_sparsity_coloring_tag(
         pattern is detected with asdex. A known pattern is a `BCOO`, a `BCSR`, a sparse
         operator from this package, an `asdex.SparsityPattern`, a dense boolean mask, or
         an `asdex.ColoredPattern`. A colored pattern is used as it is.
-    - `point`: with a function, a point of the right structure, as arrays or
+    - `point`: with a function, a point that has the right structure, as arrays or
         `jax.ShapeDtypeStruct`s. Only the shapes and dtypes matter. Inputs and outputs
         may be pytrees, which are raveled in leaf order.
     - `args`: with a function, extra arguments to it that are not differentiated.
     - `jac`: `"fwd"` colors columns for JVPs, `"bwd"` colors rows for VJPs. With None,
-        asdex picks whichever needs fewer colors.
+        asdex selects the direction that needs fewer colors.
     """
     if point is not None:
         # The overloads only allow a `point` together with a function.

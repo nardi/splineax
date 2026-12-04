@@ -1,7 +1,8 @@
-"""The state of the `CuDSS` solver and the diagnostics that a factorization reports.
+"""Contains the solver state that `CuDSS` uses and the diagnostics that a factorization
+reports.
 
-The state contains the cuDSS factorization token. Its `track` and `release` use the
-functions of `_ordering.py`, so that the native memory is freed after each tracked
+The solver state contains the cuDSS token. Its `track` and `release` methods use the
+functions in `_ordering.py`, so that the native memory is freed after each tracked
 solve.
 """
 
@@ -37,17 +38,19 @@ if TYPE_CHECKING:
 def read_diagnostics(
     cudss: ModuleType, token: "FactorToken", mtype_id: int
 ) -> SolverDiagnostics:
-    """Read what a factorized `token` reports about its matrix, by the matrix type.
+    """Return the diagnostics that cuDSS reports for a factorized `token`.
 
-    - Type `1` (symmetric, LDL^T): the inertia and the perturbed pivots, both from
-      `query`. A perturbed pivot is counted as positive in the inertia, so a singular
-      matrix has `perturbed_pivots > 0` and is not definite. cuDSS factors a batch as
-      one block-diagonal matrix, so under `vmap` the counts and the pivots are those of
-      the whole batch, which is why the definiteness test asks for at least `n` positive
-      eigenvalues rather than exactly `n`.
-    - Any other type, or any complex matrix: nothing. Cholesky (type `3`) reports no
-      counts and hides a perturbed pivot, and the inertia of a complex symmetric matrix
-      is not defined.
+    The diagnostics depend on the matrix type.
+
+    - Type `1` (symmetric, LDL^T): the numbers of positive and negative eigenvalues and
+        the number of perturbed pivots, from `query`. cuDSS counts a perturbed pivot as
+        positive, so a singular matrix has `perturbed_pivots > 0` and is not definite.
+        cuDSS factorizes a batch as one block-diagonal matrix, so under `jax.vmap` the
+        counts cover the whole batch. Thus the test for a definite matrix requires at
+        least `n` positive eigenvalues, and not exactly `n`.
+    - Each other type and each complex matrix: no diagnostics. Cholesky (type `3`)
+        reports no counts and does not count a perturbed pivot. The numbers of positive
+        and negative eigenvalues are not defined for a complex symmetric matrix.
     """
     if mtype_id != 1 or is_complex_dtype(token.dtype):
         return SolverDiagnostics()
@@ -65,55 +68,58 @@ def read_diagnostics(
 
 
 class CuDSSNumericFactorization(eqx.Module):
-    """The operator and structures of a solvable cuDSS state."""
+    """The operator and its structures in a cuDSS solver state with matrix values."""
 
     operator: AbstractLinearOperator
-    """The sparse operator of the factorization, so that the state holds only arrays. A
-    tagged lineax operator is stored as the sparse matrix it materializes to."""
+    """The sparse operator that was factorized. A tagged Lineax operator is stored as
+    the sparse operator that it materializes to, so that the state contains only arrays
+    and no functions."""
     packed_structures: PackedStructures
-    """The lineax structure for ravel and unravel."""
+    """The input and output structures that the operator has, which `ravel_vector` and
+    `unravel_solution` use to ravel and unravel vectors."""
 
 
 class CuDSSState(eqx.Module):
-    """A cuDSS solver state, carrying its factorization token.
+    """The solver state that `CuDSS` uses.
 
-    A state from `init_symbolic` holds an analyzed-only token, so it is not solvable
-    until `update` folds in an operator. After `init` or `update` it holds a factorized
+    A state from `init_symbolic` has a token with only an analysis, so a solve needs an
+    `update` with an operator first. A state from `init` or `update` has a factorized
     token and a `CuDSSNumericFactorization`.
 
-    Unlike `KLU`, there is no separate symbolic handle to keep alive. cuDSS's numeric
-    phases thread the analysis forward through one token: `factorize` renames the
-    registry entry rather than dropping the analysis, so `update` reuses the analysis by
-    handing the stored token straight back to `factorize`. That rename is why `track`
-    matters here. A solve still holding the old token id must run before the `factorize`
-    that renames it, or the solve rebuilds the factorization from the token's arrays.
+    Unlike `KLU`, the state has one token for the analysis and the factorization.
+    `factorize` renames the token cache entry and keeps the analysis, so `update`
+    passes the token in the state to `factorize`. Thus `track` is needed. A solve with
+    the old token id must run before the `factorize` that renames the entry. Otherwise
+    the solve computes the factorization again from the arrays in the token.
     """
 
     factorization: SymbolicAnalysisOnly | CuDSSNumericFactorization
-    """The operator of the factorization, or `SymbolicAnalysisOnly` before any values
-    are known."""
+    """The `CuDSSNumericFactorization` that contains the operator, or
+    `SymbolicAnalysisOnly` if the state has no matrix values."""
     token: "FactorToken"
-    """The cuDSS token, analyzed-only or factorized. Also carries the CSR arrays and the
-    analyze parameters, which `transpose` reads back."""
+    """The cuDSS token, with an analysis or a factorization. It also contains the CSR
+    arrays and the analysis parameters, which `transpose` reads."""
     shape: tuple[int, ...] = eqx.field(static=True)
     conjugate_solve: bool = eqx.field(static=True, default=False)
     sparsity_tag: object | None = eqx.field(static=True, default=None)
     diagnostics: SolverDiagnostics = eqx.field(default_factory=SolverDiagnostics)
-    """What the factorization reports about its matrix, see `read_diagnostics`. Empty
-    for a symbolic-only state and for the matrix types that report nothing."""
+    """The values that cuDSS reports about the factorization, see `read_diagnostics`.
+    They are empty for a state without matrix values and for the matrix types that
+    report nothing."""
 
     def track(self, solution: PyTree[Array]) -> "CuDSSState":
-        """Return a copy of the state dependent on `solution`.
+        """Return a copy of the state with a data dependency on `solution`.
 
-        Accepts the lineax `Solution` or a bare value pytree. The state becomes
-        dependent on the solution values, so that further operations on it, like the
-        `factorize` in a later `update`, will be ordered after this call.
+        `solution` is a Lineax `Solution` or a pytree that contains solution values.
+        Each later operation that reads the returned state, such as the `factorize` call
+        in a later `update`, is ordered after the computation that creates `solution`.
         """
         value = create_solution_witness(solution, record_operation_keeping_structure)
-        # Each leaf of the witness becomes a scalar that `jax.vmap` does not batch, see
+        # Each leaf in the witness is reduced to a scalar without a batch dimension, see
         # `create_ordering_witness`.
         witness = jtu.tree_map(create_ordering_witness, value)
-        # The structure arrays keep their buffers, see `select_ordered_leaves`.
+        # The CSR structure arrays are not passed to `entangle`, see
+        # `select_ordered_leaves`.
         ordered, structure = eqx.partition(
             self.token, select_ordered_leaves(self.token)
         )
@@ -122,15 +128,15 @@ class CuDSSState(eqx.Module):
         )
 
     def release(self) -> None:
-        """Release the state's cache entry, unless the token id is traced."""
+        """Remove the token cache entry, unless the token id is traced."""
         # `spineax.cudss.release` calls `jax.device_get` on the token id, so it cannot
-        # run under `jit`. cuDSS has no traced release primitive, unlike the handles of
-        # klujax and Pardiso. A skipped release does not give wrong results. The cache
-        # has a size limit and removes old factorizations. If a solve needs a
-        # factorization that was removed, cuDSS computes it again, which
-        # `spineax.cudss.rebuild_count()` counts. Under `jit` the records are events
-        # that state this. Outside `jit` they follow the token like the records of any
-        # other operation.
+        # run under `jax.jit`. Unlike `klujax` and `pardiso_mkl_jax`, cuDSS has no
+        # release primitive that can be traced. A skipped release does not give wrong
+        # results. The cache has a size limit and removes old factorizations. If a solve
+        # needs a factorization that was removed, cuDSS computes it again, which
+        # `spineax.cudss.rebuild_count()` counts. Under `jax.jit`, the records are
+        # events that state that the release was skipped. Outside `jax.jit`, the records
+        # are ordered with the token, like the record that each other operation creates.
         if isinstance(self.token.id, jax.core.Tracer):
             record_event(
                 EventRecord("release"),

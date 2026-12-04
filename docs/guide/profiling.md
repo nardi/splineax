@@ -5,7 +5,7 @@ operations. The solver analyzes a matrix's sparsity pattern, factorizes it, reus
 rebuilds that factorization as the values change, solves against it, and when doing a
 hybrid solve, additional iterative adjustments are performed. When a solve is slower
 than expected, it might be the case that some work is unexpectedly being repeated. For
-example, the solver might decide a new factorization needs to be rebuilt, while
+example, the solver might decide a new factorization needs to be built, while
 according to how your computation is set up, it should be able to reuse the existing
 factorization. The [stateful API](stateful.md) hides these decisions from the user,
 which is convenient, but can make performance problems hard to diagnose.
@@ -72,28 +72,35 @@ sequence 0
 Each operation is formatted as `operation[inputs] => (outputs)`. Each `init` (or
 `init_symbolic`) starts a new **state-sequence**, a number of operations that build on
 the same base factorization. `sparsity_hash` identifies a unique sparsity pattern: two
-operators with the same hash should reuse a single factorization (note that the value of
-the hash is arbitrary and may change between runs). `profile.records` is a flat log of
-operations, and `profile.sequences` slices it into one list per sequence:
+operators with the same hash should reuse a single factorization (note that the hash
+value is arbitrary and may change between runs). `profile.records` is a flat log that
+contains the operations, and `profile.sequences` slices it into one list per sequence:
 
 ```{.python continuation}
 assert len(profile.sequences) == 1
 ```
 
-A *generic* operation is one of the stateful-API steps (`init`, `init_symbolic`,
-`update`, `compute`, `track`, `release`), written bare. Nested under it are the
-*solver-specific* operations it ran, written `SolverType.function`. The first solve
-analyzes and factorizes. The second `update` shares the pattern, so it **reuses** the
-analysis and only refactors. When printed to a terminal, the profile entries have
-different colors, which mark the more expensive operations, such as a new analysis of
-the matrix or a new factorization.
+A *generic* operation is one of the stateful API steps (`init`, `init_symbolic`,
+`update`, `compute`, `track`, `release`). These are the top-level operations. Nested
+under each one are the *solver-specific* operations that were executed inside the
+generic step, displayed as `SolverType.function`. In this example, the first solve has
+the additional work to analyze and factor the matrix. The second solve calls `update`,
+and since the new operator has the same sparsity pattern (tag), it **reuses** the
+symbolic part of the analysis and only does a numerical refactor. Depending on numerical
+properties, this refactor can reuse more or less of the previous factorization. In this
+case it reused the maximum (`reused=True` and `Pivots stable`).
+
+When printed to a terminal, the profile entries have different colors that distinguish
+the more expensive operations, such as a new analysis or a new factorization, from the
+more typical ones.
 
 ## Profiling and JIT
 
-When you profile a compiled function, the first trace of the function must also run
-while a solve profile is active. The record callbacks are added to the traced program
-only while a profile is active. A function that was traced without an active profile
-contains no callbacks, so it records nothing when it runs later, also inside a profile.
+When you profile a compiled function, make sure that JAX traces the function for the
+first time while a solve profile is active. The profiling callbacks are added to the
+traced program only while a profile is active. A function that was traced without an
+active profile contains no callbacks, so it will record nothing when it runs later, also
+inside a profile.
 
 In this case, it is recommended to use the `splineax.profile_solves` decorator. If you
 apply it after `jax.jit`/`equinox.filter_jit`, the function in question will always be
@@ -120,8 +127,7 @@ returns `None` as the profile.
 Note that `jax.jit` compiles a function only once for each shape and then caches it.
 Therefore, if you call the undecorated jitted function directly, or through a second
 wrapper made with `enabled=False`, the first call for a shape may compile without the
-profiling hooks. No later call for that shape will then be profiled, even when it is
-called while a profile is enabled.
+profiling hooks.
 
 ## Record order
 
@@ -131,11 +137,12 @@ written.
 
 When recording an operation the outputs are passed through without modification, which
 forces XLA to order it after the operation itself has been executed, but before any
-further operation that depends on the outputs. XLA allows no stronger ordering. If A is
-executed before B unconditionally (i.e. not depending on compiler internals), then A
-also appears before B in the profile. If B does not consume the inputs of A, their
-ordering is arbitrary in both execution and in the profile, and this ordering does not
-necessarily have to be the same as the actual execution order.
+further operation that depends on the outputs. Under the XLA paradigm, this is the best
+we can do with regard to ordering: if A is executed before B unconditionally (i.e. not
+depending on compiler internals), then A also appears before B in the profile. If B does
+not consume the inputs of A, their ordering is arbitrary in both execution and in the
+profile, and this ordering does not necessarily have to be the same as the actual
+execution order.
 
 When the outputs of an operation are not used at all, XLA can remove the operation (dead
 code elimination), and in this case it has to remove the record in the profile as well.
@@ -150,10 +157,12 @@ otherwise there will only be a single entry.
 ## Unordered records
 
 Some operations produce no XLA outputs at all, for example `init_symbolic` on `Pardiso`
-and `Spsolve`. For consistency, these operations are recorded via a "side effecting"
-call, which means it cannot be removed by XLA. Their order relative to the other records
-is not defined. JAX does not support side effects in a `lax.cond` under `jax.vmap`, so
-calling these operations inside a vmapped function and profiling it will raise an error.
+and `Spsolve`. To avoid confusion, these operations are recorded via a "side effecting"
+call, which means that XLA cannot remove them while a profile is active. Since they also
+do not do any work, this has no effect on behavior. Their order relative to the other
+records is not defined. JAX does not support side effects in a `lax.cond` under
+`jax.vmap`, so calling these operations inside a vmapped function and profiling it will
+raise an error.
 
 ## Reuse mechanics
 
@@ -202,9 +211,11 @@ sequence 0
 
 ## Limitations
 
-- **Cached traces of `lineax.linear_solve`.** `lineax.linear_solve` is compiled with
-  `equinox.filter_jit`, which caches one trace for each solver type and input shape. If
-  the first call for a shape runs without an active profile, the cached trace contains
-  no record callbacks, and the later calls for that shape record nothing, also inside a
-  profile. `splineax.linear_solve` and the functions that `thread_solver_state` returns
-  trace the solve again when a profile becomes active, so they do not have this limit.
+- **Cached `lineax.linear_solve` traces.** `lineax.linear_solve` is compiled with
+  `equinox.filter_jit`, which caches one trace for each unique pytree definition of the
+  arguments (i.e. each combination of solver type and configuration, operator type and
+  sparse layout, and solution shape). If the first call for a shape runs without an
+  active profile, the cached trace contains no record callbacks, and later calls for
+  that shape will record nothing, also inside a profile. `splineax.linear_solve` and the
+  functions that `thread_solver_state` returns trace the solve again when a profile
+  becomes active, so they do not have this limit.

@@ -1,4 +1,5 @@
-"""Jacobian colorings of sparsity patterns, in the direction names of Lineax.
+"""Contains helpers that convert Jacobian coloring directions between asdex and Lineax
+names.
 
 asdex computes the colorings, and names their directions `"fwd"` and `"rev"`. Lineax
 names them `"fwd"` and `"bwd"`. This module converts between the two names, and moves a
@@ -26,7 +27,7 @@ AsdexMode = Literal["fwd", "rev"]
 def convert_direction_to_asdex_mode(
     jac: JacobianDirection | None,
 ) -> AsdexMode | None:
-    """Translate a Lineax direction into the mode name asdex uses."""
+    """Convert a Lineax direction into the mode name that asdex uses."""
     match jac:
         case "bwd":
             return "rev"
@@ -37,7 +38,7 @@ def convert_direction_to_asdex_mode(
 
 
 def convert_asdex_mode_to_direction(mode: str) -> JacobianDirection:
-    """Translate an asdex mode name into the Lineax direction."""
+    """Convert an asdex mode name into the Lineax direction."""
     match mode:
         case "fwd":
             return "fwd"
@@ -65,10 +66,10 @@ def transpose_direction(jac: JacobianDirection | None) -> JacobianDirection | No
 def read_coloring_indices(
     coloring: ColoredPattern,
 ) -> tuple[Integer[np.ndarray, "nse 2"], tuple[int, ...]]:
-    """Read the COO index array and the shape of a coloring as concrete numpy data.
+    """Read the COO index array and the shape from a coloring as concrete numpy data.
 
-    The row and column indices of an asdex coloring are always concrete, so this never
-    reads a traced array.
+    The row and column indices that an asdex coloring contains are always concrete, so
+    this never reads a traced array.
     """
     sparsity = coloring.sparsity
     indices = np.stack([np.asarray(sparsity.rows), np.asarray(sparsity.cols)], axis=1)
@@ -81,11 +82,11 @@ def move_coloring_to_entries(
     shape: tuple[int, ...],
     mode: AsdexMode,
 ) -> ColoredPattern:
-    """Build a coloring with the colors of `coloring` on a new list of entries.
+    """Build a coloring with the colors from `coloring` on a new list of entries.
 
     The colors belong to rows or columns, not to entries. So the same colors stay valid
-    when the entries change order, and also when the pattern is transposed together with
-    a swap of `mode`.
+    when the entries change order, and also when the pattern is transposed and `mode` is
+    swapped at the same time.
     """
     sparsity = SparsityPattern.from_coo(
         indices[:, 0], indices[:, 1], (shape[0], shape[1])
@@ -100,7 +101,8 @@ def move_coloring_to_entries(
 
 
 def find_reusable_mode(coloring: ColoredPattern) -> AsdexMode | None:
-    """Return the mode of a plain row or column coloring, or None for any other kind.
+    """Return the mode that a plain row or column coloring has, or None for any other
+    kind.
 
     Only a plain coloring can move to new entries with `move_coloring_to_entries`. A
     symmetric (star) coloring has extra structure that is tied to its entries.
@@ -117,12 +119,12 @@ def find_reusable_mode(coloring: ColoredPattern) -> AsdexMode | None:
 
 
 def transpose_coloring(coloring: ColoredPattern) -> ColoredPattern | None:
-    """Return a coloring of the transposed pattern, or None if it cannot be reused.
+    """Return a coloring for the transposed pattern, or None if it cannot be reused.
 
-    A column coloring of a matrix is a row coloring of its transpose, so the colors
-    carry over with the mode swapped. A symmetric (star) coloring has extra structure
-    that does not carry over this way, so the result is None and the transposed tag will
-    recolor.
+    A column coloring for a matrix is a row coloring for its transpose, so the colors
+    stay valid when the mode is swapped. A symmetric (star) coloring has extra structure
+    that is not valid for the transpose, so the result is None and the transposed tag is
+    colored again.
     """
     mode = find_reusable_mode(coloring)
     if mode is None:

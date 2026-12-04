@@ -9,12 +9,12 @@ solves.
 The idea is to give the solver information about the operators it will solve, as soon as
 you have it, and then let the solver decide what to recompute. You do not have to ask it
 to factor or refactor explicitly. When given an operator it will reuse whatever it still
-can, depending on the numerical properties of the operator and solver implementation
-details.
+can, depending on the numerical properties that the operator has and on the solver
+implementation details.
 
 If you have a function that already calls `lineax.linear_solve` and you would rather not
 thread the state by hand, there is a `thread_solver_state` function transformation that
-does the threading for you, described in [Transforming existing Lineax
+does it for you, described in [Transforming existing Lineax
 code](transform.md).
 
 ## The stateful solve API
@@ -26,11 +26,11 @@ Every solver in this package exposes the same small API.
   and reuses earlier work where the two operators allow it.
 - `solution, result, stats, state = solver.update_and_compute(state, operator, vector,
   options)` updates the solver state and performs a linear solve in one call. A solver
-  can use it to decide what to rebuild based on the result of the solve. This is the API
-  `splineax.linear_solve` calls, and a solver that does not do anything special may
-  implement it by simply calling `update` and `compute` in sequence.
-- `state.release()` frees the memory of the state when you no longer use it. It is
-  optional, and it has no effect for solvers whose state has no memory.
+  can use it to decide what to rebuild based on the result that the solve returns. This
+  is the API `splineax.linear_solve` calls, and a solver with no post-solve
+  decision can implement it by calling `update`, then `compute`.
+- `state.release()` frees the memory that the state holds once you no longer use the
+  state. It is optional, and it has no effect for solvers whose state has no memory.
 - `state = state.track(solution)` records that a solution depends on the state, so XLA
   cannot order the solve that produces `solution` after other operations on the state,
   such as `release`.
@@ -79,18 +79,18 @@ solution, state = splx.linear_solve(operator, b2, solver, state=state)
 state.release()
 ```
 
-When given no `state`, `splineax.linear_solve` builds one with `init`. With a `state`,
-it calls `update`, so passing the same operator again will cost nothing, and passing a
-matrix with the same structure will reuse the previous analysis. In either case it
-`track`s the solution before returning, so the state you get back is safe to call
-`release` on.
+When not given a `state`, `splineax.linear_solve` builds one with `init`. With a
+`state`, it calls `update`, so passing the same operator again will cost nothing, and
+passing a matrix with the same structure will reuse the previous analysis. In either
+case it `track`s the solution before returning, so the state you get back is safe to
+call `release` on.
 
 The default solver is `AutoSparseLinearSolver`, which selects a solver for the platform
 and precision. Any splineax solver works in its place.
 
 ## Reuse across changing values
 
-Often you know the sparsity pattern before the values, or you solve a family of matrices
+Often you know the sparsity pattern before the values, or you solve several matrices
 that share a pattern. Analyze the pattern once with `init_symbolic`. Then `update`
 reuses that analysis for each matrix:
 
@@ -107,8 +107,9 @@ state.release()
 `init_symbolic` accepts a `BCOO`, `BCSR`, `BCOOLinearOperator`, `BCSRLinearOperator`, a
 sparsity-pattern tag, a tagged `lineax.JacobianLinearOperator` or
 `lineax.FunctionLinearOperator`, or an `asdex.ColoredPattern`. Only its sparsity pattern
-is read. The pattern of a tag or a tagged operator is read without a materialization, so
-`solver.init_symbolic(tag)` works before you know any point to evaluate a Jacobian at.
+is read. The pattern that a tag or a tagged operator has is read without a
+materialization, so `solver.init_symbolic(tag)` works before you know any point to
+evaluate a Jacobian at.
 
 ### Shared patterns between operators
 
@@ -136,7 +137,7 @@ returns a tag that contains only an id. Attach this tag to each operator that ha
 pattern. Jacobian operators at different points that have the same tag from
 [`splineax.create_sparsity_coloring_tag`][] reuse an analysis in the same way (see
 [Operators](operators.md#reuse-across-points)). Some solvers can also reuse the analysis
-for the transpose of a tagged operator.
+for a transposed tagged operator.
 
 There is also a `sparse_indices_sorted` tag. Attaching it to an operator asserts its
 indices are already row-major sorted, so `Pardiso`, `Spsolve` and `CuDSS` skip the sort
@@ -161,10 +162,10 @@ def solve_under_jit(values, b):
 x = solve_under_jit(sparsity.data, b1)
 ```
 
-`state.track` adds a data dependency of the state on the solution, with
-[`entangle-jax`](https://github.com/nardi/entangle-jax). Thus XLA orders each later
-operation that uses the state after the solve. `splineax.linear_solve` calls `track` for
-you.
+`state.track` uses [`entangle-jax`](https://github.com/nardi/entangle-jax) to add a data
+dependency that makes the state depend on the solution. This will ensure that XLA orders
+each later operation that uses the state after this solve, even if the solution is not
+used. `splineax.linear_solve` handles this tracking automatically.
 
 `CuDSS` tracks its state the same way, but for a different reason. Each `factorize`
 renames the token's cache entry, so a solve that still has the old token has to run
@@ -189,58 +190,81 @@ factor. Later updates on the same pattern refactor while reusing that analysis. 
 `KLU`, it reuses the handle for an operator with the transposed pattern.
 
 `CuDSS` has one token that contains its analysis. `init` analyzes and factorizes,
-`init_symbolic` analyzes only, and `update` on a matching pattern reruns the numeric
-factor from the stored token. cuDSS renames the token's cache entry as it advances a
-phase rather than dropping the analysis, so `update` reuses the analysis without
-re-running it. With `CuDSSReordering.COLAMD` or `CuDSSReordering.BTF_COLAMD`, `update`
-also reuses the previous pivots through the refactorization of cuDSS. If the reciprocal
-condition number of the refactorization is too small, `update` creates a new
-factorization, like `KLU` does. Under the other reorderings cuDSS has no cheaper
-refactorization, so `update` always factorizes. `transpose` reuses the factors for a
-symmetric matrix, and creates a factorization of `A^T` for a general one, since cuDSS
-has no transpose solve. For the same reason `update` analyzes an operator with the
-transposed pattern again.
+`init_symbolic` analyzes only, and `update` on a matching pattern reuses the analysis
+and factorizes the new values. Whether `update` also reuses the previous pivots depends
+on the reordering, see [`CuDSS`](solvers.md#cudss). `transpose` reuses the factors for a
+symmetric matrix, and factorizes `A^T` for a general one, since cuDSS has no transpose
+solve. For the same reason, `update` analyzes an operator with the transposed pattern
+again.
 
-`Spsolve` has no separate factorization phase, so its reuse methods do no work, but the
-API is the same. `update` rebuilds the state, `release` frees nothing, and `track`
-returns the state unchanged. Code written against the API runs unchanged on any backend,
-and `AutoSparseLinearSolver` calls the methods of the solver that it selected.
+`Spsolve` has no separate factorization phase, so its reuse methods do no work. Code
+written against the API runs unchanged on any backend, and `AutoSparseLinearSolver`
+calls the methods that the selected solver implements.
 
 ## Diagnostics in a loop
 
-A solve returns the diagnostics of its factorization in `solution.stats["diagnostics"]`
-(see [Factorization diagnostics](solvers.md#factorization-diagnostics)). Inside
-`thread_solver_state` these stats are the way to read them, since the final state only
-comes back at the end. The example below searches for the smallest shift that makes
-`matrix + shift * I` positive definite. It creates a new factorization for every shift,
-and the loop condition reads the flag.
+A solver state contains the factorization diagnostics as `state.diagnostics` (see
+[Factorization diagnostics](solvers.md#factorization-diagnostics)). The diagnostics keep
+a fixed structure, so a loop condition under `jax.jit` can read them. The example below
+searches for the smallest shift that makes `matrix + shift * I` positive definite. Each
+operator in the loop has the same sparsity pattern tag, so `update` reuses the analysis
+and only factorizes the new values.
 
 ```{.python notest}
+import jax
+import jax.numpy as jnp
+import lineax as lx
+from jax.experimental.sparse import BCOO
+
+import splineax as splx
+
+jax.config.update("jax_enable_x64", True)
+
+matrix = jnp.array([[1.0, 2.0, 0.0], [2.0, 1.0, 1.0], [0.0, 1.0, 3.0]])
+b = jnp.ones(3)
 shifts = jnp.array([0.0, 1.0, 2.0, 4.0, 8.0])
 
+# The pattern contains the diagonal, so that each shift keeps the same pattern.
+pattern = BCOO.fromdense(matrix + jnp.eye(3))
+rows, columns = pattern.indices.T
+tags = {lx.symmetric_tag, splx.create_sparsity_pattern_tag(pattern)}
 
-def search():
-    def not_definite(carry):
-        index, definite = carry
-        return ~definite & (index + 1 < len(shifts))
 
-    def next_shift(carry):
-        index = carry[0] + 1
-        shifted = operator_at(shifts[index])
-        solution = lx.linear_solve(shifted, b, splx.Pardiso())
-        return index, solution.stats["diagnostics"].positive_definite
-
-    index, _ = jax.lax.while_loop(
-        not_definite, next_shift, (jnp.int32(0), jnp.bool_(False))
+def create_shifted_operator(shift):
+    values = (matrix + shift * jnp.eye(3))[rows, columns]
+    shifted = BCOO(
+        (values, pattern.indices), shape=(3, 3), indices_sorted=True, unique_indices=True
     )
+    return splx.BCOOLinearOperator(shifted, tags=tags)
+
+
+@jax.jit
+def find_smallest_shift():
+    solver = splx.Pardiso()
+    _, state = splx.linear_solve(create_shifted_operator(shifts[0]), b, solver)
+
+    def is_not_definite(carry):
+        index, state = carry
+        return ~state.diagnostics.positive_definite & (index + 1 < len(shifts))
+
+    def try_next_shift(carry):
+        index, state = carry
+        index = index + 1
+        operator = create_shifted_operator(shifts[index])
+        _, state = splx.linear_solve(operator, b, solver, state=state)
+        return index, state
+
+    index, state = jax.lax.while_loop(is_not_definite, try_next_shift, (0, state))
+    state.release()
     return shifts[index]
 
 
-smallest = jax.jit(splx.thread_solver_state(search))()
+smallest = find_smallest_shift()
 ```
 
-The helper `operator_at` builds the symmetric operator of `matrix + shift * I` on one
-sparsity pattern, so the transform reuses a single analysis.
+Inside a function that `thread_solver_state` transforms, the state is not available
+until the function returns. There, read the diagnostics from the solution as
+`solution.stats["diagnostics"]`.
 
 ## Backend-agnostic code
 

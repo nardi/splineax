@@ -1,4 +1,4 @@
-"""The record of one profiled operation.
+"""Defines `ProfileRecord`, the record that describes one profiled operation.
 
 It is a module of its own, so that `_render` and `_solve_profile` both use it and do not
 import each other.
@@ -8,14 +8,14 @@ import dataclasses
 from collections.abc import Mapping
 
 ProfileValue = bool | int | float | str | tuple[int, ...] | list["ProfileValue"] | None
-"""The value of one field of a record.
+"""The value that one record field has.
 
 A runtime array is converted to a Python scalar, or to a list if it has more than one
 element. A field with the value None is not rendered.
 """
 
 ProfileFields = Mapping[str, ProfileValue]
-"""The input or output fields of a record, by field name."""
+"""The input or output fields that a record has, by field name."""
 
 
 @dataclasses.dataclass(frozen=True)
@@ -24,10 +24,10 @@ class ProfileRecord:
 
     `operation` is the operation name. A **generic** operation (`init`, `init_symbolic`,
     `update`, `compute`, `track`, `release`) has `solver` None. A **solver-specific**
-    operation has `solver` set to the solver type (`KLU`, `Pardiso`, `Spsolve`,
-    `IterativeRefinement`) and `operation` set to the library function it ran
-    (`analyze`, `factor`, `solve_with_numeric`, ...). `inputs` and `outputs` hold the
-    fields rendered as `operation[inputs] => (outputs)`.
+    operation has `solver` set to the solver type, such as `KLU` or `Pardiso`, and
+    `operation` set to the library function it ran (`analyze`, `factor`,
+    `solve_with_numeric`, ...). `inputs` and `outputs` contain the fields rendered as
+    `operation[inputs] => (outputs)`.
     """
 
     operation: str

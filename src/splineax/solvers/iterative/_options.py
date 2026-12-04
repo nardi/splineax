@@ -1,8 +1,9 @@
-"""The options that select the iterative solver of `HybridDirectIterative`.
+"""Contains iterative solver option classes, used to select which Lineax iterative solver
+`HybridDirectIterative` runs and with which settings.
 
-Each option class builds one Lineax solver with the tolerance and step cap that the
-hybrid solver selects. The classes are separate from the hybrid solver, so that a user
-can create them without the hybrid solver.
+The `build` method of each option class creates one Lineax solver, with the tolerance
+and the maximum number of steps that `HybridDirectIterative` passes. The classes do not
+depend on `HybridDirectIterative`, so they are in the `iterative` package.
 """
 
 from typing import Protocol, runtime_checkable
@@ -17,37 +18,41 @@ from splineax.solvers.iterative._richardson import Richardson
 
 @runtime_checkable
 class IterativeOptions(Protocol):
-    """The fields and builder that every iterative solver option type has."""
+    """The fields and the `build` method that each iterative solver option class has."""
 
     max_steps: int
-    """The step cap when the factorization was made for the current operator."""
+    """The maximum number of steps if the factorization is for the current operator."""
     max_steps_stale: int
-    """The step cap when the factorization was made for an earlier operator."""
+    """The maximum number of steps if the factorization is for an earlier operator."""
     max_restarts: int
-    """How many more passes to run from the current solution when a pass ends above the
-    tolerance of the true residual. Zero means one pass."""
+    """The maximum number of additional passes that the iterative solver runs. A pass
+    starts from the current solution, and runs if the true residual is above the
+    tolerance. Zero means one pass."""
 
     def build(
         self, relative_tolerance: float, max_steps: int
     ) -> AbstractLinearSolver[PyTree]:
-        """Build the solver, with a relative tolerance and a step cap."""
+        """Return the Lineax solver with `relative_tolerance` and `max_steps`."""
         ...
 
 
 class RichardsonOptions(eqx.Module):
-    """Options for iterative refinement with the factorization as the preconditioner.
+    """The options for iterative refinement (`Richardson`) with the factorization as the
+    preconditioner.
 
-    Each step costs one back-substitution and one matrix-vector product. It converges
-    when the preconditioned operator is close enough to the identity, so a stale
-    factorization needs few steps only when the operator has changed a little.
+    Each step costs one solve with the factorization and one matrix-vector product. The
+    iteration converges if the preconditioned operator is close to the identity. Thus
+    with the factorization for an earlier operator, the iteration needs few steps only
+    if the operator changed a little.
     """
 
     max_steps: int = eqx.field(default=10, static=True)
-    """The step cap when the factorization was made for the current operator."""
+    """The maximum number of steps if the factorization is for the current operator."""
     max_steps_stale: int = eqx.field(default=3, static=True)
-    """The step cap when the factorization was made for an earlier operator."""
+    """The maximum number of steps if the factorization is for an earlier operator."""
     max_restarts: int = eqx.field(default=0, static=True)
-    """Passes after the first. Richardson checks the true residual itself, so zero."""
+    """The number of passes after the first. `Richardson` checks the true residual, so
+    it is zero."""
 
     def build(
         self, relative_tolerance: float, max_steps: int
@@ -56,23 +61,25 @@ class RichardsonOptions(eqx.Module):
 
 
 class GMRESOptions(eqx.Module):
-    """Options for GMRES with the factorization as the preconditioner.
+    """The options for GMRES with the factorization as the preconditioner.
 
-    GMRES finds the best correction in a Krylov space, so it can converge when the
-    factorization is too stale for Richardson iteration.
+    GMRES computes the correction with the smallest residual in a Krylov space. Thus it
+    can converge with the factorization for an earlier operator for which `Richardson`
+    does not converge.
     """
 
     restart: int = eqx.field(default=20, static=True)
-    """The size of the Krylov space built before a restart."""
+    """The Krylov space dimension before a restart."""
     stagnation_iters: int = eqx.field(default=20, static=True)
-    """How many restarts without a decrease of the residual end the solve."""
+    """The number of restarts without a residual decrease after which the solve stops."""
     max_steps: int = eqx.field(default=100, static=True)
-    """The step cap when the factorization was made for the current operator."""
+    """The maximum number of steps if the factorization is for the current operator."""
     max_steps_stale: int = eqx.field(default=10, static=True)
-    """The step cap when the factorization was made for an earlier operator."""
+    """The maximum number of steps if the factorization is for an earlier operator."""
     max_restarts: int = eqx.field(default=2, static=True)
-    """Passes after the first. GMRES stops on a preconditioned residual, so the true
-    residual can end above the target and a pass from the current solution fixes it."""
+    """The number of passes after the first. GMRES stops when the preconditioned
+    residual is below the tolerance, so the true residual can be above it. Then a new
+    pass from the current solution can reduce it."""
 
     def build(
         self, relative_tolerance: float, max_steps: int
@@ -87,21 +94,23 @@ class GMRESOptions(eqx.Module):
 
 
 class CGOptions(eqx.Module):
-    """Options for conjugate gradients with the factorization as the preconditioner.
+    """The options for conjugate gradients with the factorization as the preconditioner.
 
-    The operator must be symmetric and positive definite, and carry
-    `lineax.positive_semidefinite_tag`. The factorization of an earlier matrix of that
-    kind is a positive definite preconditioner. Each step needs one matrix-vector
-    product and one solve, with short recurrences and no growing Krylov space.
+    The operator must be symmetric and positive definite, and have
+    `lineax.positive_semidefinite_tag`. Then the factorization for an earlier matrix
+    with these properties is a positive definite preconditioner. Each step needs one
+    matrix-vector product and one solve. Unlike GMRES between restarts, its memory does
+    not increase with the number of steps.
     """
 
     max_steps: int = eqx.field(default=100, static=True)
-    """The step cap when the factorization was made for the current operator."""
+    """The maximum number of steps if the factorization is for the current operator."""
     max_steps_stale: int = eqx.field(default=10, static=True)
-    """The step cap when the factorization was made for an earlier operator."""
+    """The maximum number of steps if the factorization is for an earlier operator."""
     max_restarts: int = eqx.field(default=2, static=True)
-    """Passes after the first. CG stops on a preconditioned residual, so the true
-    residual can end above the target and a pass from the current solution fixes it."""
+    """The number of passes after the first. CG stops when the preconditioned residual
+    is below the tolerance, so the true residual can be above it. Then a new pass from
+    the current solution can reduce it."""
 
     def build(
         self, relative_tolerance: float, max_steps: int
@@ -110,19 +119,20 @@ class CGOptions(eqx.Module):
 
 
 class BiCGStabOptions(eqx.Module):
-    """Options for BiCGStab with the factorization as the preconditioner.
+    """The options for BiCGStab with the factorization as the preconditioner.
 
-    BiCGStab handles a nonsymmetric operator with short recurrences. Each step needs two
-    matrix-vector products and two solves.
+    BiCGStab solves with a nonsymmetric operator, and its memory does not increase with
+    the number of steps. Each step needs two matrix-vector products and two solves.
     """
 
     max_steps: int = eqx.field(default=100, static=True)
-    """The step cap when the factorization was made for the current operator."""
+    """The maximum number of steps if the factorization is for the current operator."""
     max_steps_stale: int = eqx.field(default=10, static=True)
-    """The step cap when the factorization was made for an earlier operator."""
+    """The maximum number of steps if the factorization is for an earlier operator."""
     max_restarts: int = eqx.field(default=2, static=True)
-    """Passes after the first. BiCGStab stops on a preconditioned residual, so the true
-    residual can end above the target and a pass from the current solution fixes it."""
+    """The number of passes after the first. BiCGStab stops when the preconditioned
+    residual is below the tolerance, so the true residual can be above it. Then a new
+    pass from the current solution can reduce it."""
 
     def build(
         self, relative_tolerance: float, max_steps: int

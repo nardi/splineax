@@ -4,33 +4,31 @@ Sparse linear operators and direct solvers for
 [Lineax](https://github.com/patrick-kidger/lineax).
 
 `splineax` lets you solve a linear system in a sparse format
-(`jax.experimental.sparse.BCOO` or `BCSR`) without a dense matrix. Its sparse *direct*
-solvers work with `lineax.linear_solve`.
+(`jax.experimental.sparse.BCOO` or `BCSR`) without constructing a dense matrix. It
+provides interfaces to sparse *direct* solvers that work with `lineax.linear_solve`.
 
 It provides:
 
-- **Operators** that contain a sparse matrix and implement
-  `lineax.AbstractLinearOperator`: [`BCOOLinearOperator`][splineax.BCOOLinearOperator]
-  and [`BCSRLinearOperator`][splineax.BCSRLinearOperator].
+- **Operators** that wrap a sparse array into a `lineax.AbstractLinearOperator`:
+  [`BCOOLinearOperator`][splineax.BCOOLinearOperator] and
+  [`BCSRLinearOperator`][splineax.BCSRLinearOperator].
 - **Sparse Jacobians**: a `lineax.JacobianLinearOperator` or
-  `lineax.FunctionLinearOperator` can be tagged with a
+  `lineax.FunctionLinearOperator` can be tagged via
   [`create_sparsity_coloring_tag`][splineax.create_sparsity_coloring_tag], in which case
   the sparse solvers materialize the operator as a sparse matrix via
   [asdex](https://github.com/adrhill/asdex).
 - **Stateful solver protocols**: [`StatefulSolver`][splineax.StatefulSolver] and
   [`SparseLinearSolver`][splineax.SparseLinearSolver] allow for writing solver-agnostic
   code that reuses factorizations over multiple solves with multiple operators.
-- **Solver library bindings**: [`Spsolve`][splineax.Spsolve] (any backend, calls
-  `jax.experimental.sparse.linalg.spsolve`), [`KLU`][splineax.KLU] (CPU-only, calls the
-  SuiteSparse KLU library), [`Pardiso`][splineax.Pardiso] (CPU-only, calls Intel oneMKL
-  Pardiso, installed as extra) and [`CuDSS`][splineax.CuDSS] (CUDA GPU-only, calls
-  NVIDIA cuDSS, installed as extra). `KLU`, `Pardiso` and `CuDSS` reuse their
-  factorization across solves.
+- **Solver library bindings**: [`Spsolve`][splineax.Spsolve] (any backend),
+  [`KLU`][splineax.KLU] (CPU-only, SuiteSparse KLU), [`Pardiso`][splineax.Pardiso]
+  (CPU-only, Intel oneMKL Pardiso, extra) and [`CuDSS`][splineax.CuDSS] (CUDA GPU-only,
+  NVIDIA cuDSS, extra). `KLU`, `Pardiso` and `CuDSS` reuse their factorization.
 - **Higher-level solvers**: [`AutoSparseLinearSolver`][splineax.AutoSparseLinearSolver],
   which selects an appropriate solver based on platform and settings, and
   [`HybridDirectIterative`][splineax.HybridDirectIterative], which combines a direct
   solver with an iterative solver that uses the factorization as its preconditioner. It
-  can reuse an old factorization for new operators, and
+  can reuse a stale factorization for new operators, and
   [`IterativeRefinement`][splineax.IterativeRefinement] is a special case of it.
 - **Lineax code interop**:
   [`thread_solver_state`][splineax.thread_solver_state] rewrites a function that
@@ -96,3 +94,5 @@ state.release()
   the explicit stateful solve API.
 - [Transforming existing Lineax code](guide/transform.md): thread solver state through a
   function's `lineax.linear_solve` calls automatically.
+- [Profiling solves](guide/profiling.md): get insight into the low-level solver
+  operations that are executed.

@@ -1,18 +1,18 @@
 # Operators
 
-An *operator* is a `lineax.AbstractLinearOperator` that contains a sparse matrix, so you
-can use the matrix with `lineax.linear_solve` and the other Lineax functions. `splineax`
-has one operator for each JAX sparse format.
+An *operator* is a sparse matrix wrapped in the `lineax.AbstractLinearOperator`
+interface, so you can use the matrix with `lineax.linear_solve` and other Lineax
+functions. `splineax` provides one operator type for each JAX sparse format.
 
 | Operator | Matrix type | Storage |
 | --- | --- | --- |
 | [`BCOOLinearOperator`][splineax.BCOOLinearOperator] | `jax.experimental.sparse.BCOO` | coordinate (row, col, value) |
 | [`BCSRLinearOperator`][splineax.BCSRLinearOperator] | `jax.experimental.sparse.BCSR` | compressed sparse row |
 
-Both contain a two-dimensional sparse matrix of shape `(a, b)`. `mv` takes a vector of
-shape `(b,)` and returns a vector of shape `(a,)`.
+Both contain a two-dimensional sparse matrix that has the shape `(a, b)`. `mv` takes a
+vector that has the shape `(b,)` and returns a vector that has the shape `(a,)`.
 
-## Constructing operators
+## Operator construction
 
 ```python
 import jax.numpy as jnp
@@ -33,14 +33,14 @@ a linear solve needs an inexact dtype.
 
 ## Supported operations
 
-Both operators implement the methods of `AbstractLinearOperator`:
+Both operators implement the methods that `AbstractLinearOperator` defines:
 
 - `operator.mv(vector)` computes the sparse matrix-vector product.
 - `operator.as_matrix()` returns a dense array, for example to debug or to use dense
   linear algebra methods.
 - `operator.T` and `operator.transpose()` return the transpose, which stays sparse.
-- `operator.in_structure()` and `operator.out_structure()` return the shape and dtype of
-  the input vector and of the output vector of `mv`.
+- `operator.in_structure()` and `operator.out_structure()` return the shape and dtype
+  that the `mv` input vector and output vector have.
 - `lineax.conj(operator)` returns the conjugate, which Lineax uses to differentiate
   complex solves.
 
@@ -66,13 +66,14 @@ operator = splx.BCOOLinearOperator(
 ## Jacobian operators
 
 A `lineax.JacobianLinearOperator` represents the Jacobian `d(fn)/dx` of a function at a
-point without forming the matrix. If you give it a sparsity tag, the splineax solvers
-materialize it as a sparse `BCOO` matrix with [asdex](https://github.com/adrhill/asdex).
-The tag contains the sparsity pattern of the Jacobian and a coloring of it. A coloring
-splits the columns (or rows) into groups whose nonzero elements never overlap, so the
-matrix costs one JVP (or VJP) per color instead of one per column or row. For example, a
-function that operates elementwise has a diagonal Jacobian. All of its columns fit in
-one color, so a single JVP computes the whole matrix.
+point without forming the matrix. If an operator of this type has a sparsity tag, the
+splineax solvers will materialize it as a sparse `BCOO` matrix with
+[asdex](https://github.com/adrhill/asdex). A sparsity tag contains the sparsity pattern
+of the Jacobian (the entries that can be nonzero), and a coloring for that pattern. A
+coloring splits the columns (or rows) into groups whose nonzero elements never overlap,
+so the matrix costs one JVP (or VJP) per color instead of one per column or row. For
+example, a function that operates elementwise has a diagonal Jacobian. All of its
+columns fit in one color, so a single JVP computes the whole matrix.
 
 ```python
 import jax
@@ -91,7 +92,7 @@ def residual(y, args):
 
 y0 = jnp.linspace(0.5, 1.5, 5)
 
-# Detect the sparsity pattern of `residual` and color it.
+# Detect the sparsity pattern that `residual` has and color it.
 tag = splx.create_sparsity_coloring_tag(residual, y0)
 operator = lx.JacobianLinearOperator(residual, y0, tags=tag)
 
@@ -101,15 +102,15 @@ solution = lx.linear_solve(operator, b, solver=splx.KLU()).value
 
 ### Sparse materialization
 
-To materialize the Jacobian of a function at a point as a sparse matrix, the solvers
-call [`materialise_as_bcoo`][splineax.materialise_as_bcoo]. You can call it yourself
-when you want the matrix directly:
+To materialize the Jacobian matrix of a function at a point as a sparse matrix, the
+solvers call [`materialise_as_bcoo`][splineax.materialise_as_bcoo]. You can call it
+yourself when you want the matrix directly:
 
 ```{.python continuation}
 jacobian = splx.materialise_as_bcoo(operator).matrix
 ```
 
-The entries of the `BCOO` come out in the same order as the indices in the tag.
+The `BCOO` entries come out in the same order as the indices in the tag.
 
 ### Pattern tags and coloring tags
 
@@ -123,12 +124,12 @@ pattern:
   pattern right away. It takes a known pattern (a `BCOO`, a `BCSR`, a sparse operator,
   an `asdex.SparsityPattern`, a dense boolean mask, or an `asdex.ColoredPattern`), or a
   function and a point, and then it detects the pattern first. Only the shape and dtype
-  of the point matter, so a `jax.ShapeDtypeStruct` works as well.
+  that the point has matter, so a `jax.ShapeDtypeStruct` works as well.
 
 Both kinds of tag compare equal when their patterns match, so a solver can reuse its
 analysis for operators that have either tag (see [Stateful solves](stateful.md)). For
-example, the Jacobian of `residual` has a diagonal, a subdiagonal and one corner entry,
-and a tag of that known pattern equals the detected tag:
+example, `residual` has a Jacobian with a diagonal, a subdiagonal and one corner entry,
+and a tag that you create from that known pattern equals the detected tag:
 
 ```{.python continuation}
 from jax.experimental.sparse import BCOO
@@ -140,12 +141,12 @@ assert splx.create_sparsity_pattern_tag(pattern) == tag
 ### Coloring direction
 
 With `jac="fwd"` the tag colors columns and the materialization uses JVPs. With
-`jac="bwd"` it colors rows and uses VJPs. These names match the `jac` argument of
-`lineax.JacobianLinearOperator`. A tag that contains a precomputed coloring always uses
-that coloring. For a tag without a coloring, the materialization uses the `jac` of the
-operator. If `jac` is None, asdex selects the direction that needs fewer colors. A
-function that only defines a `jax.custom_vjp` has no forward derivative, so give its
-operator `jac="bwd"`:
+`jac="bwd"` it colors rows and uses VJPs. These names match the `jac` argument that
+`lineax.JacobianLinearOperator` takes. A tag that contains a precomputed coloring always
+uses that coloring. For a tag without a coloring, the materialization uses the `jac`
+that the operator has. If `jac` is None, asdex selects the direction that needs fewer
+colors. A function that only defines a `jax.custom_vjp` has no forward derivative, so
+give its operator `jac="bwd"`:
 
 ```{.python continuation}
 row_tag = splx.create_sparsity_coloring_tag(residual, y0, jac="bwd")
@@ -155,9 +156,9 @@ row_operator = lx.JacobianLinearOperator(residual, y0, tags=row_tag, jac="bwd")
 ### Function operators
 
 A `lineax.FunctionLinearOperator` with a tag is materialized in the same way. This
-operator represents a linear function, so its matrix is exactly the Jacobian of `mv` at
-any point. Thus a function operator of the JVP of `residual` has the same indices and
-values as the Jacobian operator above:
+operator represents a linear function, so its matrix is exactly the Jacobian matrix of
+`mv` at any point. Thus a function operator that applies `jax.jvp` to `residual` has the
+same indices and values as the Jacobian operator above:
 
 ```{.python continuation}
 def residual_jvp(tangent):
@@ -173,30 +174,32 @@ assert jnp.array_equal(function_jacobian.indices, jacobian.indices)
 assert jnp.allclose(function_jacobian.data, jacobian.data)
 ```
 
-`lineax.linearise` of a tagged Jacobian operator returns a function operator with the
-same tags, so it is materialized in the same way.
+If you call `lineax.linearise` on a tagged Jacobian operator, it returns a function
+operator with the same tags, so that operator is materialized in the same way.
 
 ### Sparsity patterns
 
-A sparsity pattern is the set of indices of a matrix where its values can be nonzero.
-Sparsity patterns in splineax are *conservative*. An entry in the pattern can be zero or
-nonzero, and an entry that is not in the pattern is always zero. Thus a dense pattern,
-which contains all entries of the matrix, is always correct, but it is inefficient. If a
-pattern has many more entries than the matrix has nonzeros, the coloring needs more
-colors, and the sparse solvers store and factor the extra entries as zeros.
+A sparsity pattern is the set of matrix indices where a value can be nonzero. Sparsity
+patterns in splineax are *conservative*. An entry in the pattern can be zero or nonzero,
+but an entry that is not in the pattern is always zero. Thus a dense pattern, which
+contains all matrix entries, is always correct, but inefficient. If a pattern has many
+more entries than the matrix has nonzeros, the associated coloring will need more
+colors, and sparse solvers will have to store and factor the extra entries as zeros.
 
-If the Jacobian of a tagged operator has a nonzero entry outside the pattern of the tag,
-its sparse matrix is incorrect, and no error is raised. The JVP or VJP of one color sums
-the columns or rows of that color, so the value of an entry outside the pattern is added
-to an entry in the pattern. [asdex has
-tools](https://adrianhill.de/asdex/how-to/verification/) to verify a coloring. A
-coloring that asdex detects is always valid, unless asdex has a bug.
+If a tagged operator has a Jacobian with a nonzero entry outside the tag pattern, its
+materialized sparse matrix will be silently incorrect. The JVP or VJP for one color sums
+the columns or rows that have that color, so each value that is outside the pattern will
+be added to some value in the pattern. [asdex has some
+tooling](https://adrianhill.de/asdex/how-to/verification/) to verify a coloring.
+Sparsity patterns that asdex detects are conservative as well, unless asdex has a bug.
 
-`BCOO.fromdense` keeps only the nonzero entries by default. Assume that a function
-creates dense matrices that have the same structure, but for some inputs a value of the
-matrix is zero by coincidence. Then the sparse matrix that `fromdense` creates has a
-smaller pattern and a different tag, so a solver cannot recognize it as a matrix with
-the same structure. Read the values at fixed indices to keep each entry in the pattern:
+`BCOO.fromdense` keeps only the nonzero entries by default. Suppose that you have a
+function that creates dense matrices which all have the same structure but different
+values, and for some inputs a matrix value becomes zero by coincidence. Then the sparse
+matrix that `fromdense` creates will have a smaller pattern and a different tag, so a
+solver will not be able to recognize it as a matrix with the same structure as the rest.
+To keep each entry in the pattern, read the matrix values at fixed indices and create a
+`BCOO` manually:
 
 ```{.python continuation}
 dense_values = jnp.eye(3) + jnp.eye(3, k=1)
@@ -214,11 +217,11 @@ assert splx.create_sparsity_pattern_tag(kept) == fixed_tag
 
 ### Reuse across points
 
-The sparsity pattern depends on the computation graph of the function and not on the
-point. Create the tag once and use it at every point, for example in a Newton iteration.
-Tags are static data of an operator, so a jitted function compiles once for all
-operators that have the same tag. If the tag is the same, the `update` of a solver can
-also reuse its analysis.
+The sparsity pattern depends on the computation graph that the function defines and not
+on the point. Create the tag once and use it at every point, for example in a Newton
+iteration. Tags are static data that an operator has, so a jitted function compiles once
+for all operators that have the same tag. If the tag is the same, the solver `update`
+can also reuse its analysis.
 
 ```{.python continuation}
 import equinox as eqx
@@ -241,10 +244,10 @@ state.release()
 
 ### Transposed operators
 
-When an operator is transposed, its tags are transposed as well. The transpose of a
-tagged `lineax.JacobianLinearOperator` is a `lineax.FunctionLinearOperator` of the VJP,
-and its tag has the transposed pattern. The coloring of the tag is kept, with its
-direction swapped, because a column coloring of a matrix is a row coloring of its
+When an operator is transposed, its tags are transposed as well. A tagged
+`lineax.JacobianLinearOperator` transposes to a `lineax.FunctionLinearOperator` that
+computes VJPs, and its tag has the transposed pattern. The tag keeps its coloring, with
+the direction swapped, because a column coloring for a matrix is a row coloring for its
 transpose. `BCOOLinearOperator` and `BCSRLinearOperator` transpose their tags in the
 same way.
 
@@ -269,7 +272,7 @@ is already in.
 
 - [`Spsolve`][splineax.Spsolve] and [`Pardiso`][splineax.Pardiso] need CSR with sorted
   column indices. They convert a `BCOO` and sort an unsorted `BCSR`. This work repeats
-  on each solve of the same operator, so an unsorted matrix emits a
+  on each solve that uses the same operator, so an unsorted matrix emits a
   [`PerformanceWarning`][splineax.PerformanceWarning]. For a `BCOO`, call
   `.sort_indices()` one time to avoid the cost and the warning.
 - [`KLU`][splineax.KLU] reads coordinate triples in any index order. It converts a

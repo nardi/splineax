@@ -1,8 +1,7 @@
-"""Records of the operations of the direct solvers for a solve profile.
+"""Contains functions that record a direct solver's `init` and `update` operations.
 
-Each direct solver records its `init`, `update` and factorization steps with the same
-inputs. They are collected here, so that a profile shows the same fields for each
-solver.
+The functions are in a shared module, so that a solve profile shows the same fields for
+each direct solver.
 """
 
 from collections.abc import Callable, Mapping
@@ -27,12 +26,11 @@ def collect_profile_inputs(
     tag: object | None,
     shape: tuple[int, ...] | None = None,
 ) -> dict[str, ProfileValue]:
-    """Build the `shape`/`nse`/`sparsity_hash` inputs a solve profile records for an
-    operation.
+    """Return the `shape`, `nse` and `sparsity_hash` inputs for a profile record.
 
-    Reads the pattern's concrete indices (None under `jit`) for `nse`, and hashes `tag`
-    for `sparsity_hash`. Meant to be called lazily (only when a profile is active),
-    since reading the index array is not free.
+    `nse` is None if the indices are traced. `sparsity_hash` is the hash that
+    `hash_sparsity_pattern` returns for `tag`. Call this function only while a profile
+    is active, because it reads the index array.
     """
     indices, index_shape = read_concrete_sparsity_pattern(pattern)
     nse = None if indices is None else int(indices.shape[0])
@@ -48,10 +46,12 @@ CarrierT = TypeVar("CarrierT")
 
 
 class OperationRecorder(Protocol):
-    """A function that records a generic operation, such as `record_operation`.
+    """A function that records an operation that each solver has, such as
+    `record_operation`.
 
-    CuDSS passes its own function, which does not order the structure arrays of its
-    token. The other direct solvers pass `record_operation`.
+    `CuDSS` passes its own function, which does not pass the CSR structure arrays in its
+    token to `entangle` (see `cudss/_ordering.py`). The other direct solvers pass
+    `record_operation`.
     """
 
     def __call__(
@@ -69,7 +69,7 @@ def record_init(
     operator: AbstractLinearOperator,
     record: OperationRecorder = record_operation,
 ) -> CarrierT:
-    """Record the `init` of a direct solver for `operator`."""
+    """Record the `init` operation that a direct solver runs for `operator`."""
     return record(
         carrier,
         "init",
@@ -87,8 +87,8 @@ def record_unchanged_update(
     shape: tuple[int, ...] | None,
     record: OperationRecorder = record_operation,
 ) -> CarrierT:
-    """Record an `update` that received the operator of the state, and so does
-    nothing."""
+    """Record an `update` that returns the state unchanged, because it received the
+    operator that the state has."""
     return record(
         carrier,
         "update",
@@ -106,7 +106,7 @@ def record_reused_update(
     shape: tuple[int, ...] | None,
     record: OperationRecorder = record_operation,
 ) -> CarrierT:
-    """Record an `update` that reuses the symbolic analysis of the state."""
+    """Record an `update` that keeps the symbolic analysis that the state has."""
     return record(
         carrier,
         "update",
@@ -123,10 +123,9 @@ def record_rebuilt_update(
     reason: str,
     record: OperationRecorder = record_operation,
 ) -> CarrierT:
-    """Record an `update` that analyzes `operator` again, for the given reason.
+    """Record an `update` that analyzes `operator` again, with `reason` in the record.
 
-    The record is an `update` and not an `init`, so the profile attributes the analysis
-    that follows to the update.
+    The analysis that follows is recorded under this `update`, and not as an `init`.
     """
     return record(
         carrier,

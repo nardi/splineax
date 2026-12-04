@@ -1,5 +1,4 @@
-"""Tests for the sparsity pattern tags in
-`splineax.operators._sparsity_pattern_tags`."""
+"""Tests for the sparsity pattern tags in `splineax.operators._sparsity_pattern_tags`."""
 
 import asdex
 import jax

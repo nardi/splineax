@@ -1,7 +1,8 @@
-"""The `Richardson` solver, which is preconditioned iterative refinement.
+"""Contains the `Richardson` solver, which performs preconditioned iterative refinement.
 
 Lineax has no Richardson iteration. `HybridDirectIterative` uses it to refine a solution
-with a factorization as the preconditioner, and it is also public as a Lineax solver.
+with a factorization as the preconditioner, and it is also exposed for use as a Lineax
+solver.
 """
 
 import equinox as eqx
@@ -25,23 +26,23 @@ from splineax.solvers.iterative._residual import (
 
 
 class _RichardsonState(eqx.Module):
-    """The state of a `Richardson` solve, which is the operator being solved."""
+    """The solver state that `Richardson` uses, which contains only the operator."""
 
     operator: AbstractLinearOperator
-    """The operator that residuals are formed with."""
+    """The operator with which the residuals are computed."""
 
 
 class Richardson(AbstractLinearSolver[_RichardsonState]):
-    """Preconditioned Richardson iteration, which is iterative refinement.
+    """Preconditioned Richardson iteration, also known as iterative refinement.
 
     Starting from `y0`, each step adds the preconditioner applied to the residual,
     `y = y + M (b - A y)`. With the inverse of a factorization as the preconditioner,
-    every step is one back-substitution and one matrix-vector product.
+    each step is one solve with the factorization and one matrix-vector product.
 
-    It takes the same `options` as the Krylov solvers in `lineax`. A `preconditioner`
-    operator defaults to the identity, and `y0` defaults to zeros. The iteration stops
+    It accepts the same `options` as the Lineax Krylov solvers. The default
+    `preconditioner` is the identity, and the default `y0` is zeros. The iteration stops
     when `||b - A y|| <= rtol * ||b|| + atol`, or after `max_steps` steps. The relative
-    part has a floor of 100 times the machine epsilon of the working precision.
+    part has a floor that is 100 times the machine epsilon for the working precision.
     """
 
     rtol: float = eqx.field(static=True)
@@ -67,9 +68,10 @@ class Richardson(AbstractLinearSolver[_RichardsonState]):
             compute_convergence_threshold(operator, vector, self.rtol) + self.atol
         )
 
-        # A start that already meets the tolerance runs no step, and records nothing so
-        # that the profile looks as if no refinement was used. The gate is a dynamic
-        # value instead of a branch, since a record inside a cond breaks `vmap`.
+        # If the initial guess is within the tolerance, no step runs and nothing is
+        # recorded, so the profile shows no refinement. The `condition` that
+        # `record_operation` receives is a traced value and not a `jax.lax.cond`,
+        # because a record in a branch would be made for both branches under `jax.vmap`.
         started = (compute_tree_norm(initial_residual) > threshold) & (
             self.max_steps > 0
         )

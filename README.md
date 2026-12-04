@@ -4,10 +4,10 @@ Sparse linear operators and direct solvers for
 [Lineax](https://github.com/patrick-kidger/lineax).
 
 `splineax` lets you solve a linear system in a sparse format
-(`jax.experimental.sparse.BCOO` or `BCSR`) without a dense matrix. Its sparse *direct*
-solvers work with `lineax.linear_solve`. It also interfaces with
-[asdex](https://github.com/adrhill/asdex) for calculating sparse Jacobians and using
-them as operators.
+(`jax.experimental.sparse.BCOO` or `BCSR`) without constructing a dense matrix. It
+provides interfaces to sparse *direct* solvers that work with `lineax.linear_solve`. It
+also interfaces with [asdex](https://github.com/adrhill/asdex) for calculating sparse
+Jacobians and using them as operators.
 
 - **Operators**: `BCOOLinearOperator` and `BCSRLinearOperator` that contain sparse
   matrices, and tags for `lineax.JacobianLinearOperator` and
@@ -79,17 +79,18 @@ state.release()
 
 ## Testing on a GPU
 
-`CuDSS` calls the cuDSS library of NVIDIA, which is CUDA-only, so its tests skip on
+`CuDSS` calls the NVIDIA cuDSS library, which is CUDA-only, so its tests skip on
 ordinary (CPU) CI. The easiest way to run them for real is
 [`notebooks/colab_gpu_tests.ipynb`](notebooks/colab_gpu_tests.ipynb):
 
 [![Open In
 Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/nardi/splineax/blob/main/notebooks/colab_gpu_tests.ipynb)
 
-Open it, pick a GPU runtime, and choose *Run all*. It clones a branch, installs the
-locked environment with the `cudss` extra, and runs the test suite. On any other machine
-with a CUDA 13 GPU, the same run is `uv run --python 3.12 --extra cudss pytest tests`.
-On a GPU, the tests marked `cpu_only` skip, since they solve through `KLU` or `Pardiso`.
+To run the test suite just open it, pick a GPU runtime, and choose *Run all*. It clones
+the main branch (or another if you specify it), installs the locked environment with the
+`cudss` extra, and runs the test suite. On any other machine with a CUDA 13 GPU, the same
+run can be manually started as `uv run --python 3.12 --extra cudss pytest tests`. On a
+GPU, the tests marked `cpu_only` skip, since they solve through `KLU` or `Pardiso`.
 
 ## Documentation
 

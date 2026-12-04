@@ -1,5 +1,4 @@
-"""Tests for the profile stack and the thread lookup in
-`splineax.profiling._context`."""
+"""Tests for the profile stack and the thread lookup in `splineax.profiling._context`."""
 
 from __future__ import annotations
 

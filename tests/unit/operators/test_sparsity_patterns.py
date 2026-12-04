@@ -1,5 +1,4 @@
-"""Tests for the sparsity pattern functions in
-`splineax.operators._sparsity_patterns`."""
+"""Tests for the sparsity pattern functions in `splineax.operators._sparsity_patterns`."""
 
 from __future__ import annotations
 

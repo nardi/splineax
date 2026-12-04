@@ -1,5 +1,4 @@
-"""Tests for `create_sparsity_coloring_tag` in
-`splineax.operators._sparsity_detection`."""
+"""Tests for `create_sparsity_coloring_tag` in `splineax.operators._sparsity_detection`."""
 
 import jax
 import jax.numpy as jnp

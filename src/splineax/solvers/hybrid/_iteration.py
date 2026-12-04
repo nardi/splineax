@@ -1,9 +1,10 @@
-"""The iterative solve of `HybridDirectIterative` with a factorization as
+"""Contains the iterative solve of `HybridDirectIterative` with a factorization as the
 preconditioner.
 
-The hybrid solver runs the same iteration with a stale and with a current factorization,
-with different step caps. This module contains that iteration, so that the solver module
-contains only the decisions between the two.
+`HybridDirectIterative` runs the same iteration with a stale factorization and with a
+factorization for the current operator, with different maximum numbers of steps. The
+iteration is in this module, so that `_solver.py` contains only the decisions between
+the two.
 """
 
 import jax
@@ -32,15 +33,16 @@ def iterate_with_factorization(
     max_restarts: int,
     positive_semidefinite: bool,
 ) -> tuple[PyTree[Array], Integer[Array, ""]]:
-    """Solve with the iterative solver, preconditioned by the factorization.
+    """Solve with the iterative solver, with the factorization of `inner_state` as the
+    preconditioner.
 
-    The start is one direct solve. Each pass of the iterative solver then starts from
-    the current solution, and runs while the true residual is above `threshold`. The
-    loop allows one pass and up to `max_restarts` more. A start that is already
-    within the threshold runs no pass, which also keeps a Krylov method away from a
-    residual of exactly zero. Returns the solution and the number of steps taken.
+    The initial guess is one solve with the factorization. Each pass of the iterative
+    solver starts from the current solution, and runs only if the true residual is above
+    `threshold`. The loop runs at most `1 + max_restarts` passes. If the initial guess
+    is within the threshold, no pass runs. This also prevents a Krylov solver from a
+    start with a residual of exactly zero. Returns the solution and the number of steps.
 
-    `direct` is the solver of `inner_state`. Set `positive_semidefinite` when the
+    `direct` is the solver of `inner_state`. Set `positive_semidefinite` if the
     iterative solver needs a positive semidefinite preconditioner, such as `CG`.
     """
     inverse = FactorizationInverse(

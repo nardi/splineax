@@ -1,5 +1,4 @@
-"""Tests for `SolveProfile` and `profile_solves` in
-`splineax.profiling._solve_profile`."""
+"""Tests for `SolveProfile` and `profile_solves` in `splineax.profiling._solve_profile`."""
 
 from __future__ import annotations
 

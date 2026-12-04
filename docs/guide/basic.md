@@ -4,7 +4,7 @@
 `lineax.linear_solve` with a *solver*. The only difference is that the operator contains
 a sparse matrix and the solver is a sparse solver.
 
-## Solving a system
+## A single solve
 
 ```python
 import jax.numpy as jnp
@@ -66,7 +66,7 @@ xs = jax.vmap(solve)(bs)
 jacobian = jax.jacrev(solve)(b)
 ```
 
-## Reusing work across right-hand sides
+## Reuse across right-hand sides
 
 It is common to solve `Ax = b` for the same `A` and many different `b`. Lineax lets you
 compute the operator-only part once with `init`, then reuse the resulting `state`:
@@ -79,8 +79,10 @@ x1 = lx.linear_solve(operator, b, solver=solver, state=state).value
 x2 = lx.linear_solve(operator, b[::-1], solver=solver, state=state).value
 ```
 
-`init` analyzes the matrix and creates its factorization. Each solve that receives the
-`state` uses this factorization, so only the triangular solves run again. This applies
-to `KLU`, `Pardiso`, `CuDSS` and `HybridDirectIterative`. `Spsolve` factors the matrix
-in each solve. To reuse a factorization for an operator with different values, see
-[Stateful solves](stateful.md).
+Here, `init` runs the symbolic and numeric analysis of the given operator, and for `KLU`
+it creates a factorization object that is attached to `state`. Each solve that receives
+`state` can reuse this factorization, which makes it more efficient to solve for
+multiple right-hand side vectors. `KLU`, `Pardiso` and `CuDSS` apply this reuse, while
+the "fallback" `Spsolve` factors the matrix again in each solve. To reuse a
+factorization for multiple operators with the same sparse layout but different values,
+another API is available, see [Stateful solves](stateful.md).
