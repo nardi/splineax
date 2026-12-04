@@ -92,7 +92,7 @@ def test_klu_nests_native_operations_in_order(
     assert select_records(profile, "analyze")[0].solver == "KLU"
     # The solve reports the rebuild reason: the resident factorization was a cache hit.
     solves = select_records(profile, "solve_with_numeric", "KLU")
-    assert solves[0].outputs["rebuild"] == 0
+    assert solves[0].outputs["rebuild"] == "none"
     # The native free operations nest under `release`.
     assert select_records(profile, "free_numeric", "KLU") and select_records(
         profile, "free_symbolic", "KLU"

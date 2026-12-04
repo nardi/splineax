@@ -7,7 +7,7 @@ the pivots are unstable.
 """
 
 import dataclasses
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from types import ModuleType
 from typing import assert_never
 
@@ -42,6 +42,7 @@ from splineax.operators._sparsity_patterns import (
     create_sparsity_pattern_tag,
     read_sparsity_pattern,
 )
+from splineax.profiling._record import ProfileFields
 from splineax.profiling._recording import compute_scope, record_operation
 from splineax.solvers._diagnostics import SolverDiagnostics
 from splineax.solvers._prepared_solve import update_then_compute
@@ -78,6 +79,26 @@ def import_klujax() -> ModuleType:
     import klujax
 
     return klujax
+
+
+def _name_rebuild_reason(fields: ProfileFields) -> ProfileFields:
+    """Return the `rebuild` field of a record with the name of its `RebuildReason`.
+
+    A code that is not in the map below stays an integer in the profile.
+    """
+    reason = import_klujax().RebuildReason
+    names: Mapping[int, str] = {
+        reason.NONE: "none",
+        reason.EVICTED: "evicted",
+        reason.FREED: "freed",
+        reason.SUPERSEDED: "superseded",
+        reason.DTYPE: "dtype",
+        reason.UNKNOWN: "unknown",
+        reason.STALE: "stale",
+    }
+    code = fields["rebuild"]
+    assert isinstance(code, int)
+    return {"rebuild": names.get(code, code)}
 
 
 def _upcast(values: Inexact[Array, " nse"]) -> Inexact[Array, " nse"]:
@@ -211,6 +232,7 @@ def _refactor_or_factor(
         "KLU",
         refactorization_succeeded=status == klujax.KLUStatus.OK,
         dynamic={"rebuild": rebuild},
+        convert_dynamic_fields=_name_rebuild_reason,
     )
 
 
@@ -440,7 +462,13 @@ class KLU(AbstractLinearSolver[KLUState]):
                     klujax.solve_with_numeric_with_status,
                 )
             x, rebuild = solve(numeric, b, state.symbol)
-            x = record_operation(x, operation, "KLU", dynamic={"rebuild": rebuild})
+            x = record_operation(
+                x,
+                operation,
+                "KLU",
+                dynamic={"rebuild": rebuild},
+                outputs=_name_rebuild_reason,
+            )
             solution = unravel_solution(x, factorization.packed_structures)
             return solution, RESULTS.successful, {"diagnostics": state.diagnostics}
 

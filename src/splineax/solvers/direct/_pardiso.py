@@ -8,7 +8,7 @@ Each other operator is factorized as a nonsymmetric matrix.
 
 import dataclasses
 import importlib.util
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from types import ModuleType
 from typing import TYPE_CHECKING, assert_never
 
@@ -53,6 +53,7 @@ from splineax.operators._sparsity_patterns import (
     read_sparsity_pattern,
     select_upper_triangle,
 )
+from splineax.profiling._record import ProfileFields
 from splineax.profiling._recording import (
     EventRecord,
     compute_scope,
@@ -107,6 +108,26 @@ def import_pardiso_mkl_jax() -> ModuleType:
     import pardiso_mkl_jax
 
     return pardiso_mkl_jax
+
+
+def _name_rebuild_reason(fields: ProfileFields) -> ProfileFields:
+    """Return the `rebuild` field of a record with the name of its `RebuildReason`.
+
+    A code that is not in the map below stays an integer in the profile.
+    """
+    reason = import_pardiso_mkl_jax().RebuildReason
+    names: Mapping[int, str] = {
+        reason.NONE: "none",
+        reason.EVICTED: "evicted",
+        reason.FREED: "freed",
+        reason.SUPERSEDED: "superseded",
+        reason.DTYPE: "dtype",
+        reason.UNKNOWN: "unknown",
+        reason.STALE: "stale",
+    }
+    code = fields["rebuild"]
+    assert isinstance(code, int)
+    return {"rebuild": names.get(code, code)}
 
 
 def _reject_complex(dtype: jnp.dtype) -> None:
@@ -639,6 +660,7 @@ class Pardiso(AbstractLinearSolver[PardisoState]):
                 "Pardiso",
                 inputs={"transposed": state.transposed} if state.transposed else None,
                 dynamic={"rebuild": rebuild},
+                outputs=_name_rebuild_reason,
             )
             solution = unravel_solution(solution[0], factorization.packed_structures)
             return solution, RESULTS.successful, {"diagnostics": state.diagnostics}

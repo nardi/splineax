@@ -10,7 +10,7 @@ import sys
 
 from splineax.profiling._record import ProfileFields, ProfileRecord, ProfileValue
 
-# ANSI colors for the pretty tree. Kept tiny and dependency-free.
+# ANSI colors for the pretty tree.
 _RESET = "\033[0m"
 _DIM = "\033[2m"
 # Yellow: a factorization built anew.
@@ -33,21 +33,9 @@ _REUSED_OPS = frozenset(
 # The floating-point output fields shown in scientific notation.
 _SCI_FIELDS = frozenset({"rcond", "residual_norm", "threshold"})
 
-# The rebuild-reason codes, shared by klujax and pardiso_mkl_jax (their RebuildReason
-# enums use the same numbering). Rendered by name so a profile line reads
-# `rebuild="none"` rather than `rebuild=0`. An unknown code falls back to the raw
-# integer.
-_REBUILD_REASON_NAMES = (
-    "none",
-    "evicted",
-    "freed",
-    "superseded",
-    "dtype",
-    "unknown",
-    "stale",
-)
-# Free-text output fields, quoted so a space-joined line stays readable.
-_TEXT_FIELDS = frozenset({"reason", "note"})
+# Free-text output fields, quoted so a space-joined line stays readable. The solvers
+# record `rebuild` as the name of a rebuild reason.
+_TEXT_FIELDS = frozenset({"reason", "note", "rebuild"})
 
 # A canonical display order for fields, so a line reads the same regardless of dict
 # order (the runtime `dynamic` values come back from the callback in JAX's sorted-key
@@ -102,12 +90,6 @@ def select_record_color(record: ProfileRecord) -> str:
 def _format_value(field: str, value: ProfileValue) -> str:
     if field in _SCI_FIELDS and isinstance(value, (int, float)):
         return f"{field}={value:.3e}"
-    if (
-        field == "rebuild"
-        and isinstance(value, int)
-        and 0 <= value < len(_REBUILD_REASON_NAMES)
-    ):
-        return f'{field}="{_REBUILD_REASON_NAMES[value]}"'
     if field in _TEXT_FIELDS:
         return f'{field}="{value}"'
     return f"{field}={value}"
