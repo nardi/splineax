@@ -263,7 +263,7 @@ def test_filter_primitive_round_trip() -> None:
     change in equinox's private encoding is caught here."""
     from lineax._solve import linear_solve_p
 
-    from splineax._stateful_transform import (
+    from splineax.transform._transform import (
         _reconstruct_solve_arguments,
         _StateThreadingInterpreter,
     )
