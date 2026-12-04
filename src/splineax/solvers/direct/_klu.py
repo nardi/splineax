@@ -9,6 +9,7 @@ the pivots are unstable.
 import dataclasses
 from collections.abc import Callable
 from types import ModuleType
+from typing import assert_never
 
 import equinox as eqx
 import jax.numpy as jnp
@@ -149,6 +150,8 @@ class KLUState(eqx.Module):
             case KLUNumericFactorization():
                 numeric = add_solution_dependency(factorization.numeric, witness)
                 factorization = dataclasses.replace(factorization, numeric=numeric)
+            case _:
+                assert_never(factorization)
         return dataclasses.replace(self, factorization=factorization, symbol=symbol)
 
     def release(self) -> None:
@@ -165,6 +168,8 @@ class KLUState(eqx.Module):
                     (factorization.numeric, symbol), "free_numeric", "KLU"
                 )
                 klujax.free_numeric(numeric)
+            case _:
+                assert_never(factorization)
         symbol = record_operation(symbol, "free_symbolic", "KLU")
         klujax.free_symbolic(symbol)
 
@@ -338,6 +343,8 @@ class KLU(AbstractLinearSolver[KLUState]):
                 return self._refactor(state, operator, tag, options)
             case SymbolicAnalysisNotReusable(reason=reason):
                 pass
+            case unmatched:
+                assert_never(unmatched)
         match compare_transposed_patterns(state.sparsity_tag, tag):
             case AlignedTranspose() | ReorderedTranspose() as transpose:
                 return update_state_for_transposed_operator(
@@ -345,6 +352,8 @@ class KLU(AbstractLinearSolver[KLUState]):
                 )
             case NotTransposed():
                 pass
+            case unmatched:
+                assert_never(unmatched)
         # Cannot reuse the analysis, so analyze from scratch. Recorded as a rebuild,
         # with the reason, so the analyze below is attributed to it rather than read as
         # a first init.
@@ -384,6 +393,8 @@ class KLU(AbstractLinearSolver[KLUState]):
                 numeric = _refactor_or_factor(
                     klujax, row, col, values, state.symbol, previous_numeric
                 )
+            case _:
+                assert_never(state.factorization)
         return KLUState(
             KLUNumericFactorization(
                 sparse, (row, col, values), numeric, pack_structures(operator)
@@ -456,6 +467,8 @@ class KLU(AbstractLinearSolver[KLUState]):
                         factorization.packed_structures
                     ),
                 )
+            case _:
+                assert_never(factorization)
         transposed_state = dataclasses.replace(
             state,
             factorization=factorization,
@@ -474,6 +487,8 @@ class KLU(AbstractLinearSolver[KLUState]):
                 return state, {}
             case KLUNumericFactorization():
                 pass
+            case _:
+                assert_never(factorization)
         row, col, values = factorization.coo
         if not is_complex_dtype(values.dtype):
             # Real values, so conj is a no-op.
