@@ -20,7 +20,6 @@ from lineax._solver.misc import (
 
 from splineax._devices import ensure_device_platform
 from splineax._dtypes import is_complex_dtype
-from splineax._profile import compute_scope, record_operation
 from splineax.operators._coercion import convert_to_sparse_operator
 from splineax.operators._sparse_formats import extract_coo_arrays
 from splineax.operators._sparsity_pattern_tags import operator_pattern_tag
@@ -33,6 +32,7 @@ from splineax.operators._sparsity_patterns import (
     read_sparsity_pattern,
     sparsity_pattern_tag,
 )
+from splineax.profiling._recording import compute_scope, record_operation
 from splineax.solvers._diagnostics import SolverDiagnostics
 from splineax.solvers._prepared_solve import update_then_compute
 from splineax.solvers.direct._factorization_tokens import (

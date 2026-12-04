@@ -9,7 +9,7 @@ from jax import make_jaxpr
 from jax.extend.core import Jaxpr
 from jaxtyping import PyTree
 
-from splineax._profile import profiling_active
+from splineax.profiling._context import profiling_active
 from splineax.transform._equations import SolverFilter
 from splineax.transform._interpreter import StateThreadingInterpreter
 from splineax.transform._jaxprs import prune_dead_equations

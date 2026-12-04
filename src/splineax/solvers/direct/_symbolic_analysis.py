@@ -12,7 +12,6 @@ import equinox as eqx
 import jax.numpy as jnp
 from lineax import AbstractLinearOperator
 
-from splineax._profile import record_operation
 from splineax.operators._coercion import (
     convert_to_sparse_operator,
     create_operator_from_sparsity_pattern,
@@ -23,6 +22,7 @@ from splineax.operators._sparsity_patterns import (
     AlignedTranspose,
     ReorderedTranspose,
 )
+from splineax.profiling._recording import record_operation
 from splineax.solvers.direct._operation_records import collect_profile_inputs
 
 

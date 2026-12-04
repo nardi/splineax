@@ -19,11 +19,16 @@ from lineax._solver.misc import (
     unravel_solution,
 )
 
-from splineax._profile import EventRecord, compute_scope, record_event, record_operation
 from splineax.operators._coercion import convert_to_sparse_operator
 from splineax.operators._sparse_formats import sort_to_bcsr, transpose_bcsr
 from splineax.operators._sparsity_pattern_tags import operator_pattern_tag
 from splineax.operators._sparsity_patterns import SparsityPatternLike
+from splineax.profiling._recording import (
+    EventRecord,
+    compute_scope,
+    record_event,
+    record_operation,
+)
 from splineax.solvers._diagnostics import SolverDiagnostics
 from splineax.solvers._prepared_solve import update_then_compute
 from splineax.solvers.direct._operation_records import (
