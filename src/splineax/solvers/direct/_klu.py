@@ -25,7 +25,11 @@ from splineax.operators._coercion import convert_to_sparse_operator
 from splineax.operators._sparse_formats import extract_coo_arrays
 from splineax.operators._sparsity_pattern_tags import operator_pattern_tag
 from splineax.operators._sparsity_patterns import (
+    AlignedTranspose,
+    NotTransposed,
+    ReorderedTranspose,
     SparsityPatternLike,
+    compare_transposed_patterns,
     read_sparsity_pattern,
     sparsity_pattern_tag,
 )
@@ -44,7 +48,9 @@ from splineax.solvers.direct._operation_records import (
 )
 from splineax.solvers.direct._refactorization import refactorize_or_factorize
 from splineax.solvers.direct._symbolic_analysis import (
+    SymbolicAnalysisNotReusable,
     SymbolicAnalysisOnly,
+    SymbolicAnalysisReusable,
     check_symbolic_analysis_reuse,
     is_factorized_operator,
     update_state_for_transposed_operator,
@@ -315,24 +321,27 @@ class KLU(AbstractLinearSolver[KLUState]):
             # Nothing changed, so this is a no-op.
             return record_unchanged_update(state, operator, state.shape)
         tag = operator_pattern_tag(operator)
-        reuse_block = check_symbolic_analysis_reuse(state.sparsity_tag, tag)
-        if reuse_block is not None:
-            transposed_state = update_state_for_transposed_operator(
-                self, state, operator, tag, options, "KLU"
-            )
-            if transposed_state is not None:
-                return transposed_state
-        if reuse_block is None:
-            # Same pattern, new values. Reuse the symbolic analysis.
-            state = record_reused_update(state, operator, tag, state.shape)
-            return self._refactor(state, operator, tag, options)
+        match check_symbolic_analysis_reuse(state.sparsity_tag, tag):
+            case SymbolicAnalysisReusable():
+                # Same pattern, new values. Reuse the symbolic analysis.
+                state = record_reused_update(state, operator, tag, state.shape)
+                return self._refactor(state, operator, tag, options)
+            case SymbolicAnalysisNotReusable(reason=reason):
+                pass
+        match compare_transposed_patterns(state.sparsity_tag, tag):
+            case AlignedTranspose() | ReorderedTranspose() as transpose:
+                return update_state_for_transposed_operator(
+                    self, state, operator, tag, transpose, options, "KLU"
+                )
+            case NotTransposed():
+                pass
         # Cannot reuse the analysis, so analyze from scratch. Recorded as a rebuild, with the
         # reason, so the analyze below is attributed to it rather than read as a first init.
         return self._analyze_and_factor(
             operator,
             options,
             lambda coordinates: record_rebuilt_update(
-                coordinates, operator, tag, state.shape, reuse_block
+                coordinates, operator, tag, state.shape, reason
             ),
         )
 

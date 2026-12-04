@@ -46,7 +46,9 @@ from splineax.solvers.direct._operation_records import (
 )
 from splineax.solvers.direct._refactorization import refactorize_or_factorize
 from splineax.solvers.direct._symbolic_analysis import (
+    SymbolicAnalysisNotReusable,
     SymbolicAnalysisOnly,
+    SymbolicAnalysisReusable,
     check_symbolic_analysis_reuse,
     is_factorized_operator,
 )
@@ -344,28 +346,33 @@ class CuDSS(AbstractLinearSolver[CuDSSState]):
                 state, operator, state.shape, record_operation_keeping_structure
             )
         tag = operator_pattern_tag(operator)
-        reuse_block = check_symbolic_analysis_reuse(state.sparsity_tag, tag)
-        if reuse_block is None:
-            # Same pattern, new values. Reuse the analysis the stored token carries.
-            state = record_reused_update(
-                state, operator, tag, state.shape, record_operation_keeping_structure
-            )
-            return self._refactor(state, operator, tag)
-        # Cannot reuse the analysis, so analyze from scratch. Recorded as a rebuild, with
-        # the reason, so the analyze below is attributed to it rather than read as a
-        # first init.
-        return self._analyze_and_factor(
-            operator,
-            options,
-            lambda csr: record_rebuilt_update(
-                csr,
-                operator,
-                tag,
-                state.shape,
-                reuse_block,
-                record_operation_keeping_structure,
-            ),
-        )
+        match check_symbolic_analysis_reuse(state.sparsity_tag, tag):
+            case SymbolicAnalysisReusable():
+                # Same pattern, new values. Reuse the analysis the stored token carries.
+                state = record_reused_update(
+                    state,
+                    operator,
+                    tag,
+                    state.shape,
+                    record_operation_keeping_structure,
+                )
+                return self._refactor(state, operator, tag)
+            case SymbolicAnalysisNotReusable(reason=reason):
+                # Cannot reuse the analysis, so analyze from scratch. Recorded as a
+                # rebuild, with the reason, so the analyze below is attributed to it
+                # rather than read as a first init.
+                return self._analyze_and_factor(
+                    operator,
+                    options,
+                    lambda csr: record_rebuilt_update(
+                        csr,
+                        operator,
+                        tag,
+                        state.shape,
+                        reason,
+                        record_operation_keeping_structure,
+                    ),
+                )
 
     def _refactor(
         self, state: CuDSSState, operator: AbstractLinearOperator, tag: object
