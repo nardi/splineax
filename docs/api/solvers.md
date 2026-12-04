@@ -102,6 +102,10 @@ The values that a solver reports about its factorization, in `state.diagnostics`
 
 ::: splineax.SolverDiagnostics
 
+---
+
+::: splineax.NotReported
+
 ## Solver state threading
 
 Threads a solver state through the `lineax.linear_solve` calls that a function makes, so

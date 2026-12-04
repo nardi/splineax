@@ -14,6 +14,7 @@ from splineax._operators import PerformanceWarning as PerformanceWarning
 from splineax._operators import sparse_indices_sorted as sparse_indices_sorted
 
 from ._auto import AutoSparseLinearSolver as AutoSparseLinearSolver
+from ._diagnostics import NotReported as NotReported
 from ._diagnostics import SolverDiagnostics as SolverDiagnostics
 from ._linear_solve import linear_solve as linear_solve
 from ._prepared_solve import solve_factorization as solve_factorization
@@ -50,6 +51,7 @@ __all__ = [
     "PerformanceWarning",
     "sparse_indices_sorted",
     "AutoSparseLinearSolver",
+    "NotReported",
     "SolverDiagnostics",
     "linear_solve",
     "solve_factorization",

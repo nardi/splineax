@@ -95,6 +95,9 @@ from ._solvers import (
     IterativeRefinementSettings as IterativeRefinementSettings,
 )
 from ._solvers import (
+    NotReported as NotReported,
+)
+from ._solvers import (
     Pardiso as Pardiso,
 )
 from ._solvers import (
@@ -159,6 +162,7 @@ __all__ = [
     "SparseLinearSolver",
     "SolutionTrackingSolverState",
     "SolverDiagnostics",
+    "NotReported",
     "SymbolicAnalysisOnly",
     "PerformanceWarning",
     "BCOOLinearOperator",

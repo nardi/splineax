@@ -1,10 +1,11 @@
 """Tests for the factorization diagnostics that solver states and solves report.
 
 `Pardiso` and `CuDSS` report the inertia of a symmetric matrix, which these tests check
-against `numpy.linalg.eigvalsh`. A solver that reports nothing holds an all-`None`
-`SolverDiagnostics`. The tests that take the `diagnostics_solver` fixture run on both
-solvers, and `CuDSS` runs only on a GPU. The `CuDSS` logic is also tested eagerly
-against the fake `spineax.cudss` module, which runs on CPU.
+against `numpy.linalg.eigvalsh`. A solver that reports nothing holds a
+`SolverDiagnostics` whose fields are all `NotReported`. The tests that take the
+`diagnostics_solver` fixture run on both solvers, and `CuDSS` runs only on a GPU. The
+`CuDSS` logic is also tested eagerly against the fake `spineax.cudss` module, which runs
+on CPU.
 """
 
 from __future__ import annotations
@@ -18,7 +19,7 @@ from jax.experimental.sparse import BCOO
 
 import splineax as splx
 from splineax import KLU, Spsolve
-from splineax._solvers._diagnostics import SolverDiagnostics
+from splineax._solvers._diagnostics import NotReported, SolverDiagnostics
 
 from ..conftest import (
     DEFINITE_MATRIX,
@@ -71,16 +72,28 @@ def _shifted_operator_factory(dense: np.ndarray):
 def test_empty_diagnostics_has_no_leaves() -> None:
     """An empty `SolverDiagnostics` has no leaves.
 
-    A `SolverDiagnostics` without values has no pytree leaves. An all-`None` instance
-    does not change a loop carry.
+    A `SolverDiagnostics` without values has no pytree leaves. An instance whose fields
+    are all `NotReported` does not change a loop carry.
     """
     assert jax.tree.leaves(SolverDiagnostics()) == []
+
+
+def test_not_reported_field_raises_in_a_boolean_check() -> None:
+    """A field that is not reported raises an error in a boolean check.
+
+    A field of `SolverDiagnostics` that the solver does not report is `NotReported`.
+    A boolean check of it raises `TypeError`, because the check has no answer.
+    """
+    field = SolverDiagnostics().positive_definite
+    assert isinstance(field, NotReported)
+    with pytest.raises(TypeError, match="does not report"):
+        bool(field)
 
 
 @pytest.mark.parametrize(
     "solver_type", [Spsolve, pytest.param(KLU, marks=pytest.mark.cpu_only)]
 )
-def test_solvers_without_diagnostics_report_none(
+def test_solvers_without_diagnostics_report_nothing(
     solver_type: type[Spsolve] | type[KLU],
     make_operator: OperatorFactory,
     enable_x64: None,

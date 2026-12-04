@@ -151,8 +151,9 @@ A direct solver can report extra information about the factorization it is using
 as whether the matrix is positive definite. A solve returns this information as
 `solution.stats["diagnostics"]`, and a solver state contains it as `state.diagnostics`.
 
-[`SolverDiagnostics`][splineax.SolverDiagnostics] has four fields. A field is `None`
-when the solver does not report it.
+[`SolverDiagnostics`][splineax.SolverDiagnostics] has four fields. A field is
+[`NotReported()`][splineax.NotReported] when the solver does not report it. If you use a
+`NotReported` field as a boolean, it raises `TypeError`.
 
 | Field | Meaning |
 | --- | --- |
