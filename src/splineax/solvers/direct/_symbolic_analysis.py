@@ -8,6 +8,7 @@ reused, and update a state for a transposed operator.
 
 from typing import Any, Protocol, TypeVar
 
+import equinox as eqx
 import jax.numpy as jnp
 from lineax import AbstractLinearOperator
 
@@ -40,11 +41,41 @@ def check_symbolic_analysis_reuse(
     return None
 
 
+class SymbolicAnalysisOnly(eqx.Module):
+    """The factorization of a state that has only a symbolic analysis.
+
+    A state from `init_symbolic` has the analysis of a sparsity pattern, but no matrix
+    values. It is not solvable until `update` gives it an operator. The class has no
+    fields, so like `None` it has no pytree leaves.
+    """
+
+
+class NumericFactorization(Protocol):
+    """The part of a solvable state that holds the operator of its factorization."""
+
+    @property
+    def operator(self) -> AbstractLinearOperator:
+        """The sparse operator of the factorization, compared by identity in `update`."""
+        ...
+
+
+def is_factorized_operator(
+    factorization: SymbolicAnalysisOnly | NumericFactorization,
+    operator: AbstractLinearOperator,
+) -> bool:
+    """Whether `factorization` was built on `operator` itself."""
+    match factorization:
+        case SymbolicAnalysisOnly():
+            return False
+        case _:
+            return factorization.operator is operator
+
+
 class TransposableState(Protocol):
     """The fields of a solver state that an update with a transposed operator reads."""
 
     @property
-    def operator(self) -> AbstractLinearOperator | None: ...
+    def factorization(self) -> SymbolicAnalysisOnly | NumericFactorization: ...
 
     @property
     def transposed(self) -> bool: ...
@@ -104,10 +135,11 @@ def update_state_for_transposed_operator(
     if not is_transpose or not solver.transposes_cheaply(state):
         return None
     operator_matrix = convert_to_sparse_operator(operator, solver_name)
+    factorization = state.factorization
     if (
         entry_order is None
-        and state.operator is not None
-        and shares_values(operator_matrix, state.operator)
+        and not isinstance(factorization, SymbolicAnalysisOnly)
+        and shares_values(operator_matrix, factorization.operator)
     ):
         state = record_operation(
             state,

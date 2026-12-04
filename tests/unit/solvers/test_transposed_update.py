@@ -27,6 +27,7 @@ from splineax.operators._sparsity_pattern_tags import (
 )
 from splineax.operators._sparsity_patterns import compare_transposed_patterns
 from splineax.solvers.direct._symbolic_analysis import (
+    SymbolicAnalysisOnly,
     update_state_for_transposed_operator,
 )
 
@@ -45,10 +46,17 @@ TRIANGULAR_MATRIX = jnp.array(np.triu(np.ones((4, 4))) + np.eye(4))
 
 
 @dataclasses.dataclass(frozen=True)
+class StubFactorization:
+    """The numeric factorization of a stub state, which holds only its operator."""
+
+    operator: lx.AbstractLinearOperator
+
+
+@dataclasses.dataclass(frozen=True)
 class StubState:
     """The fields of a solver state that the shared update reads."""
 
-    operator: lx.AbstractLinearOperator | None
+    factorization: SymbolicAnalysisOnly | StubFactorization
     transposed: bool
     sparsity_tag: object
     shape: tuple[int, ...]
@@ -79,7 +87,7 @@ class StubSolver:
     ) -> StubState:
         del options
         self.updates.append(operator)
-        return dataclasses.replace(state, operator=operator)
+        return dataclasses.replace(state, factorization=StubFactorization(operator))
 
 
 def content_tag_of(operator: BCOOLinearOperator) -> ContentSparsityPatternTag:
@@ -89,7 +97,9 @@ def content_tag_of(operator: BCOOLinearOperator) -> ContentSparsityPatternTag:
 
 
 def state_built_on(operator: BCOOLinearOperator) -> StubState:
-    return StubState(operator, False, content_tag_of(operator), (4, 4))
+    return StubState(
+        StubFactorization(operator), False, content_tag_of(operator), (4, 4)
+    )
 
 
 def fold_in(

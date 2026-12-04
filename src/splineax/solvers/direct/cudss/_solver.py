@@ -1,5 +1,6 @@
 """The `CuDSS` solver, which runs the cuDSS phases on a CUDA GPU."""
 
+import dataclasses
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
@@ -43,8 +44,13 @@ from splineax.solvers.direct._operation_records import (
     record_unchanged_update,
 )
 from splineax.solvers.direct._refactorization import refactorize_or_factorize
-from splineax.solvers.direct._symbolic_analysis import check_symbolic_analysis_reuse
+from splineax.solvers.direct._symbolic_analysis import (
+    SymbolicAnalysisOnly,
+    check_symbolic_analysis_reuse,
+    is_factorized_operator,
+)
 from splineax.solvers.direct._validation import (
+    check_numeric_factorization,
     check_square_operator,
     check_square_sparsity_pattern,
 )
@@ -59,7 +65,11 @@ from splineax.solvers.direct.cudss._options import (
     select_matrix_type_id_for_sparsity_pattern,
 )
 from splineax.solvers.direct.cudss._ordering import record_operation_keeping_structure
-from splineax.solvers.direct.cudss._state import CuDSSState, read_diagnostics
+from splineax.solvers.direct.cudss._state import (
+    CuDSSNumericFactorization,
+    CuDSSState,
+    read_diagnostics,
+)
 
 if TYPE_CHECKING:
     # Only for type annotations. The real import is lazy, see `import_spineax_cudss`.
@@ -251,9 +261,8 @@ class CuDSS(AbstractLinearSolver[CuDSSState]):
         )
         token = cudss.factorize(token, values)
         return CuDSSState(
-            sparse,
+            CuDSSNumericFactorization(sparse, pack_structures(operator)),
             token,
-            pack_structures(operator),
             shape,
             False,
             operator_pattern_tag(operator),
@@ -288,7 +297,7 @@ class CuDSS(AbstractLinearSolver[CuDSSState]):
             ),
         )
         return CuDSSState(
-            None, token, None, shape, False, sparsity_pattern_tag(sparsity)
+            SymbolicAnalysisOnly(), token, shape, False, sparsity_pattern_tag(sparsity)
         )
 
     def update_and_compute(
@@ -313,7 +322,7 @@ class CuDSS(AbstractLinearSolver[CuDSSState]):
         shares the state's sparsity tag, the stored token's analysis is reused and only
         the numeric factorization is redone. Otherwise the operator is analyzed afresh.
         """
-        if operator is state.operator:
+        if is_factorized_operator(state.factorization, operator):
             # Nothing changed, so this is a no-op.
             return record_unchanged_update(
                 state, operator, state.shape, record_operation_keeping_structure
@@ -377,9 +386,8 @@ class CuDSS(AbstractLinearSolver[CuDSSState]):
             )
             token = cudss.factorize(state_token, values)
         return CuDSSState(
-            sparse,
+            CuDSSNumericFactorization(sparse, pack_structures(operator)),
             token,
-            pack_structures(operator),
             shape,
             False,
             tag,
@@ -392,14 +400,10 @@ class CuDSS(AbstractLinearSolver[CuDSSState]):
         vector: PyTree[Array],
         options: dict[str, Any],
     ) -> tuple[PyTree[Array], RESULTS, dict[str, Any]]:
-        if state.packed_structures is None:
-            raise ValueError(
-                "`CuDSS` cannot solve with a symbolic-only state; call `update` with an "
-                "operator first."
-            )
+        factorization = check_numeric_factorization(state.factorization, "CuDSS")
         with compute_scope(vector, after=state) as vector:
             cudss = _binding.import_spineax_cudss()
-            b = ravel_vector(vector, state.packed_structures)
+            b = ravel_vector(vector, factorization.packed_structures)
             b = ensure_device_platform(
                 b,
                 "cuda",
@@ -419,18 +423,24 @@ class CuDSS(AbstractLinearSolver[CuDSSState]):
                 "CuDSS",
                 inputs={"conjugated": True} if state.conjugate_solve else None,
             )
-            solution = unravel_solution(x, state.packed_structures)
+            solution = unravel_solution(x, factorization.packed_structures)
             return solution, RESULTS.successful, {"diagnostics": state.diagnostics}
 
     def transpose(
         self, state: CuDSSState, options: dict[str, Any]
     ) -> tuple[CuDSSState, dict[str, Any]]:
         del options
-        packed_structures = (
-            None
-            if state.packed_structures is None
-            else transpose_packed_structures(state.packed_structures)
-        )
+        factorization = state.factorization
+        match factorization:
+            case SymbolicAnalysisOnly():
+                pass
+            case CuDSSNumericFactorization():
+                factorization = dataclasses.replace(
+                    factorization,
+                    packed_structures=transpose_packed_structures(
+                        factorization.packed_structures
+                    ),
+                )
         token = state.token
         if token.mtype_id == 0:
             # General matrix: A^T needs a genuinely re-analyzed, re-factorized token,
@@ -459,15 +469,14 @@ class CuDSS(AbstractLinearSolver[CuDSSState]):
                 reordering=token.reordering_id,
                 memory=token.memory_id,
             )
-            if state.packed_structures is not None:
+            if isinstance(factorization, CuDSSNumericFactorization):
                 new_token, values_T = record_operation_keeping_structure(
                     (new_token, csr_T[2]), "factorize", "CuDSS"
                 )
                 new_token = cudss.factorize(new_token, values_T)
             return CuDSSState(
-                state.operator,
+                factorization,
                 new_token,
-                packed_structures,
                 state.shape[::-1],
                 False,
                 state.sparsity_tag,
@@ -477,9 +486,8 @@ class CuDSS(AbstractLinearSolver[CuDSSState]):
         # and the `select_matrix_type_id` docstring for why they are currently unreachable here.
         conjugate_solve = token.mtype_id in (2, 4)
         return CuDSSState(
-            state.operator,
+            factorization,
             token,
-            packed_structures,
             state.shape[::-1],
             conjugate_solve,
             state.sparsity_tag,
@@ -490,7 +498,9 @@ class CuDSS(AbstractLinearSolver[CuDSSState]):
         self, state: CuDSSState, options: dict[str, Any]
     ) -> tuple[CuDSSState, dict[str, Any]]:
         del options
-        if state.packed_structures is None or not is_complex_dtype(state.token.dtype):
+        if isinstance(
+            state.factorization, SymbolicAnalysisOnly
+        ) or not is_complex_dtype(state.token.dtype):
             # Symbolic-only, or real values, so conj is a no-op. A symbolic-only state is
             # never handed to lineax to solve, so its conjugation is deferred to the
             # `update` that folds in the operator's real values.
@@ -506,15 +516,7 @@ class CuDSS(AbstractLinearSolver[CuDSSState]):
             outputs={"reason": "Conjugated values"},
         )
         new_token = cudss.refactorize(token, jnp.conj(values))
-        return CuDSSState(
-            state.operator,
-            new_token,
-            state.packed_structures,
-            state.shape,
-            False,
-            state.sparsity_tag,
-            state.diagnostics,
-        ), {}
+        return dataclasses.replace(state, token=new_token, conjugate_solve=False), {}
 
     def assume_full_rank(self) -> bool:
         return True

@@ -53,10 +53,13 @@ from splineax.solvers.direct._operation_records import (
     record_unchanged_update,
 )
 from splineax.solvers.direct._symbolic_analysis import (
+    SymbolicAnalysisOnly,
     check_symbolic_analysis_reuse,
+    is_factorized_operator,
     update_state_for_transposed_operator,
 )
 from splineax.solvers.direct._validation import (
+    check_numeric_factorization,
     check_square_operator,
     check_square_sparsity_pattern,
 )
@@ -233,24 +236,30 @@ def _reanalyze_if_unstable(
     return jax.lax.cond(unstable, refresh, lambda: (token, iparm))
 
 
+class PardisoNumericFactorization(eqx.Module):
+    """The matrix values and factorization token of a solvable Pardiso state."""
+
+    operator: AbstractLinearOperator
+    """The sparse operator of the factorization, so that the state holds only arrays. A
+    tagged lineax operator is stored as the sparse matrix it materialises to."""
+    csr: _CSR
+    """The sorted CSR triple."""
+    token: Any
+    """The `pardiso_mkl_jax` FactorizationToken."""
+    packed_structures: PackedStructures
+    """The lineax structure for ravel and unravel."""
+
+
 class PardisoState(eqx.Module):
     """A Pardiso solver state, carrying its factorization token.
 
-    A state from `init_symbolic` holds only the shape and tag, with `token` None, since
-    Pardiso defers analysis under weighted matching (see `Pardiso.init_symbolic`). After
-    `init` or `update` it holds the CSR matrix and a factorized token, ready to solve.
+    A state from `init_symbolic` holds only the shape and tag, because Pardiso defers the
+    analysis under weighted matching (see `Pardiso.init_symbolic`). After `init` or
+    `update` it holds a `PardisoNumericFactorization`, ready to solve.
     """
 
-    operator: AbstractLinearOperator | None
-    """The sparse operator this state was built on, so that the state holds only arrays. A
-    tagged lineax operator is stored as the sparse matrix it materialises to. Compared by
-    identity in `update`."""
-    csr: _CSR | None
-    """The sorted CSR triple, or None for a symbolic-only state."""
-    token: Any
-    """The `pardiso_mkl_jax` FactorizationToken, or None before any analysis."""
-    packed_structures: PackedStructures | None
-    """The lineax structure for ravel and unravel, None for a symbolic-only state."""
+    factorization: SymbolicAnalysisOnly | PardisoNumericFactorization
+    """The factorization, or `SymbolicAnalysisOnly` before any analysis."""
     shape: tuple[int, ...] = eqx.field(static=True)
     transposed: bool = eqx.field(static=True, default=False)
     sparsity_tag: object | None = eqx.field(static=True, default=None)
@@ -267,16 +276,24 @@ class PardisoState(eqx.Module):
         has run yet. The state becomes dependent on the solution values, so that further
         operations on it will be ordered after this call.
         """
-        if self.token is None:
-            return self
-        token = add_solution_dependency(self.token, create_solution_witness(solution))
-        return dataclasses.replace(self, token=token)
+        match self.factorization:
+            case SymbolicAnalysisOnly():
+                return self
+            case PardisoNumericFactorization(token=token):
+                token = add_solution_dependency(
+                    token, create_solution_witness(solution)
+                )
+                factorization = dataclasses.replace(self.factorization, token=token)
+                return dataclasses.replace(self, factorization=factorization)
 
     def release(self) -> None:
         """Free the native factorization, ordered after any tracked solves."""
-        if self.token is None:
-            return
-        token = record_operation(self.token, "release")
+        match self.factorization:
+            case SymbolicAnalysisOnly():
+                return
+            case PardisoNumericFactorization(token=token):
+                pass
+        token = record_operation(token, "release")
         token = record_operation(token, "release", "Pardiso")
         import_pardiso_mkl_jax().primitive.release(token)
 
@@ -350,10 +367,7 @@ class Pardiso(AbstractLinearSolver[PardisoState]):
             token, indptr, indices, values, matrix_type=matrix_type
         )
         return PardisoState(
-            sparse,
-            csr,
-            token,
-            pack_structures(operator),
+            PardisoNumericFactorization(sparse, csr, token, pack_structures(operator)),
             shape,
             False,
             tag,
@@ -397,10 +411,7 @@ class Pardiso(AbstractLinearSolver[PardisoState]):
             )
         )
         return PardisoState(
-            None,
-            None,
-            None,
-            None,
+            SymbolicAnalysisOnly(),
             shape,
             False,
             sparsity_pattern_tag(sparsity),
@@ -428,16 +439,17 @@ class Pardiso(AbstractLinearSolver[PardisoState]):
         the state's pattern and an analysis already exists, only the numeric factorization
         is redone. Otherwise the operator is analyzed from scratch.
         """
-        if operator is state.operator:
+        if is_factorized_operator(state.factorization, operator):
             # Nothing changed, so this is a no-op.
             return record_unchanged_update(state, operator, state.shape)
         tag = operator_pattern_tag(operator)
-        if state.token is None:
-            # A symbolic-only state from `init_symbolic` deferred the analysis, so the first
-            # update must analyze from scratch regardless of the tag.
-            reuse_block: str | None = "Symbolic-only state"
-        else:
-            reuse_block = check_symbolic_analysis_reuse(state.sparsity_tag, tag)
+        match state.factorization:
+            case SymbolicAnalysisOnly():
+                # A symbolic-only state from `init_symbolic` deferred the analysis, so the
+                # first update must analyze from scratch regardless of the tag.
+                reuse_block: str | None = "Symbolic-only state"
+            case PardisoNumericFactorization():
+                reuse_block = check_symbolic_analysis_reuse(state.sparsity_tag, tag)
         if reuse_block is not None:
             transposed_state = update_state_for_transposed_operator(
                 self, state, operator, tag, options, "Pardiso"
@@ -464,6 +476,7 @@ class Pardiso(AbstractLinearSolver[PardisoState]):
         operator: AbstractLinearOperator,
         tag: object,
     ) -> PardisoState:
+        factorization = check_numeric_factorization(state.factorization, "Pardiso")
         sparse, csr, shape, symmetric = _factorization_inputs(
             operator, tag, state.symmetric
         )
@@ -474,7 +487,7 @@ class Pardiso(AbstractLinearSolver[PardisoState]):
         # matching, and returns a fresh token for the new values. That matching was tuned
         # for the previous values, so it can be a poor fit for these ones.
         token, iparm = pmj.primitive.factor(
-            state.token, indptr, indices, values, matrix_type=matrix_type
+            factorization.token, indptr, indices, values, matrix_type=matrix_type
         )
         # `perturbed_pivots`/`zero_pivot` (iparm[13]/iparm[29]) are used to decide whether
         # the factorization is still usable, or whether it needs to be rebuilt. `reused` is True
@@ -506,10 +519,7 @@ class Pardiso(AbstractLinearSolver[PardisoState]):
                 pmj, token, iparm, indptr, indices, values
             )
         return PardisoState(
-            sparse,
-            csr,
-            token,
-            pack_structures(operator),
+            PardisoNumericFactorization(sparse, csr, token, pack_structures(operator)),
             shape,
             False,
             tag,
@@ -524,13 +534,9 @@ class Pardiso(AbstractLinearSolver[PardisoState]):
         options: dict[str, Any],
     ) -> tuple[PyTree[Array], RESULTS, dict[str, Any]]:
         del options
-        if state.csr is None or state.token is None or state.packed_structures is None:
-            raise ValueError(
-                "`Pardiso` cannot solve with a symbolic-only state; call `update` with "
-                "an operator first."
-            )
+        factorization = check_numeric_factorization(state.factorization, "Pardiso")
         with compute_scope(vector, after=state) as vector:
-            b = ravel_vector(vector, state.packed_structures)
+            b = ravel_vector(vector, factorization.packed_structures)
             b = ensure_device_platform(
                 b,
                 "cpu",
@@ -540,7 +546,7 @@ class Pardiso(AbstractLinearSolver[PardisoState]):
             b = b.astype(jnp.float64)
             pmj = import_pardiso_mkl_jax()
             primitive = pmj.primitive
-            indptr, indices, values = state.csr
+            indptr, indices, values = factorization.csr
             # `solve_stateful` reuses the stored factorization, solving A^T when transposed.
             # The third return value is the RebuildReason: whether the factorization was a
             # cache hit or rebuilt from the token's carried arrays. A rebuild is still
@@ -548,7 +554,7 @@ class Pardiso(AbstractLinearSolver[PardisoState]):
             # on it. The middle value is the final iparm, already decoded into the
             # `perturbed_pivots`/`zero_pivot` flags the refactor path records.
             solution, _, rebuild = primitive.solve_stateful(
-                state.token,
+                factorization.token,
                 indptr,
                 indices,
                 values,
@@ -564,7 +570,7 @@ class Pardiso(AbstractLinearSolver[PardisoState]):
                 inputs={"transposed": state.transposed} if state.transposed else None,
                 dynamic={"rebuild": rebuild},
             )
-            solution = unravel_solution(solution[0], state.packed_structures)
+            solution = unravel_solution(solution[0], factorization.packed_structures)
             return solution, RESULTS.successful, {"diagnostics": state.diagnostics}
 
     def transposes_cheaply(self, state: PardisoState) -> bool:
@@ -579,18 +585,22 @@ class Pardiso(AbstractLinearSolver[PardisoState]):
         # `pardiso_mkl_jax` solves against A^T natively with the same factorization, so
         # transposing is pure metadata: flip `transposed`, transpose the packed
         # structures, and swap `shape`. The token carries over unchanged.
-        transposed_state = PardisoState(
-            state.operator,
-            state.csr,
-            state.token,
-            transpose_packed_structures(state.packed_structures)
-            if state.packed_structures is not None
-            else None,
-            state.shape[::-1],
-            not state.transposed,
-            state.sparsity_tag,
-            state.symmetric,
-            state.diagnostics,
+        factorization = state.factorization
+        match factorization:
+            case SymbolicAnalysisOnly():
+                pass
+            case PardisoNumericFactorization():
+                factorization = dataclasses.replace(
+                    factorization,
+                    packed_structures=transpose_packed_structures(
+                        factorization.packed_structures
+                    ),
+                )
+        transposed_state = dataclasses.replace(
+            state,
+            factorization=factorization,
+            shape=state.shape[::-1],
+            transposed=not state.transposed,
         )
         return transposed_state, {}
 

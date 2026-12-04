@@ -26,7 +26,8 @@ from jax.experimental.sparse import BCOO, BCSR
 import splineax as splx
 from splineax import KLU, BCOOLinearOperator
 from splineax.solvers._diagnostics import SolverDiagnostics
-from splineax.solvers.direct._klu import KLUState
+from splineax.solvers.direct._klu import KLUNumericFactorization, KLUState
+from splineax.solvers.direct._symbolic_analysis import SymbolicAnalysisOnly
 
 from .conftest import COMPLEX_MATRIX, RIGHT_HAND_SIDE, SQUARE_MATRIX, OperatorFactory
 
@@ -57,6 +58,12 @@ def _spy(function_name: str) -> Generator[list[bool], None, None]:
         yield call_log
     finally:
         setattr(klu, function_name, original)
+
+
+def _numeric_factorization(state: KLUState) -> KLUNumericFactorization:
+    """Return the numeric factorization of a solvable `state`."""
+    assert isinstance(state.factorization, KLUNumericFactorization)
+    return state.factorization
 
 
 @pytest.mark.cpu_only
@@ -163,7 +170,10 @@ def test_transpose_reuses_factorization_via_tsolve() -> None:
         state = solver.init(operator, {})
         transposed, _ = solver.transpose(state, {})
         assert transposed.symbol is state.symbol
-        assert transposed.numeric is state.numeric
+        assert (
+            _numeric_factorization(transposed).numeric
+            is _numeric_factorization(state).numeric
+        )
         solution = solver.compute(transposed, RIGHT_HAND_SIDE, {})[0]
     assert tsolve_calls, "transpose did not use tsolve_with_numeric_with_status"
     assert len(analyze_calls) == 1, "transpose re-analyzed the pattern"
@@ -190,9 +200,12 @@ def test_conj_complex_reuses_symbol_creates_new_numeric() -> None:
     conjugated, _ = solver.conj(state, {})
     assert isinstance(conjugated, KLUState)
     assert conjugated.symbol is state.symbol, "conj did not reuse the symbolic token"
-    assert conjugated.numeric is not state.numeric, "conj reused the old numeric token"
-    assert conjugated.coo is not None and state.coo is not None
-    assert jnp.allclose(conjugated.coo[2], state.coo[2].conj())
+    conjugated_factorization = _numeric_factorization(conjugated)
+    factorization = _numeric_factorization(state)
+    assert conjugated_factorization.numeric is not factorization.numeric, (
+        "conj reused the old numeric token"
+    )
+    assert jnp.allclose(conjugated_factorization.coo[2], factorization.coo[2].conj())
 
 
 @pytest.mark.cpu_only
@@ -216,7 +229,7 @@ def test_track_keeps_every_field() -> None:
     state = dataclasses.replace(state, diagnostics=diagnostics)
     tracked = state.track(RIGHT_HAND_SIDE)
     assert tracked.diagnostics is diagnostics
-    assert tracked.coo is state.coo
+    assert _numeric_factorization(tracked).coo is _numeric_factorization(state).coo
     state.release()
 
 
@@ -226,10 +239,10 @@ def test_init_symbolic_defers_numeric() -> None:
     one until `update` folds in an operator."""
     solver = KLU()
     state = solver.init_symbolic(BCOO.fromdense(SQUARE_MATRIX))
-    assert state.numeric is None
+    assert isinstance(state.factorization, SymbolicAnalysisOnly)
     operator = BCOOLinearOperator(BCOO.fromdense(SQUARE_MATRIX))
     updated = solver.update(state, operator)
-    assert updated.numeric is not None
+    assert isinstance(updated.factorization, KLUNumericFactorization)
 
 
 def _transposed_solution(matrix: jax.Array) -> jax.Array:

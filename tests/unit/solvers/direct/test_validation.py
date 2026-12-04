@@ -4,7 +4,9 @@ import jax.numpy as jnp
 import lineax as lx
 import pytest
 
+from splineax.solvers.direct._symbolic_analysis import SymbolicAnalysisOnly
 from splineax.solvers.direct._validation import (
+    check_numeric_factorization,
     check_square_operator,
     check_square_sparsity_pattern,
 )
@@ -33,3 +35,19 @@ def test_check_square_sparsity_pattern_names_the_solver_and_shape() -> None:
     shape for a sparsity pattern that is not square."""
     with pytest.raises(ValueError, match=r"`KLU.init_symbolic`.*\(2, 3\)"):
         check_square_sparsity_pattern((2, 3), "KLU")
+
+
+def test_check_numeric_factorization_returns_the_factorization() -> None:
+    """`check_numeric_factorization` returns a numeric factorization unchanged."""
+    factorization = object()
+    assert check_numeric_factorization(factorization, "KLU") is factorization
+
+
+@pytest.mark.parametrize("factorization", [SymbolicAnalysisOnly(), None])
+def test_check_numeric_factorization_rejects_a_symbolic_only_state(
+    factorization: SymbolicAnalysisOnly | None,
+) -> None:
+    """`check_numeric_factorization` raises `ValueError` with the solver name for a
+    symbolic-only state."""
+    with pytest.raises(ValueError, match="`Spsolve` cannot solve"):
+        check_numeric_factorization(factorization, "Spsolve")
