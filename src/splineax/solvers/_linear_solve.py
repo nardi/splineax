@@ -316,10 +316,17 @@ def linear_solve(
     opts = {} if options is None else options
     if not isinstance(solver, StatefulSolver):
         # The solver is not a `StatefulSolver`, so `lineax.linear_solve` solves and the
-        # `state` argument is returned unchanged.
-        solution = _lx_linear_solve(
-            operator, vector, solver, options=opts, state=state, throw=throw
-        )
+        # `state` argument is returned unchanged. Lineax reads each `state` argument as
+        # a solver state, so a `state` that is None is not passed.
+        match state:
+            case None:
+                solution = _lx_linear_solve(
+                    operator, vector, solver, options=opts, throw=throw
+                )
+            case _:
+                solution = _lx_linear_solve(
+                    operator, vector, solver, options=opts, state=state, throw=throw
+                )
         return solution, state
     # The arrays in a solver state can depend on the previous operator values. The
     # solution does not depend on these values, because `update` adapts the state to the
