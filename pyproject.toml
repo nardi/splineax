@@ -7,7 +7,11 @@ authors = [{ name = "Nardi Lam", email = "mail@nardilam.nl" }]
 requires-python = ">=3.11"
 dependencies = [
     "lineax>=0.1.1",
-    "jax>=0.4",
+    # The JAX range follows SPEC0. Lineax, entangle-jax and pardiso-mkl-jax need at
+    # least 0.10. splineax imports private names from `jax._src`, which a new minor
+    # version of JAX can change. Thus the upper limit goes up only after the tests pass
+    # on the next minor version.
+    "jax>=0.10,<0.11",
     "equinox>=0.11",
     "jaxtyping>=0.2",
     "splineax-klujax>=0.5.0.post8",
