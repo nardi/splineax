@@ -85,6 +85,62 @@ class JacobiSolver(lx.AbstractLinearSolver[JacobiState]):
         return True
 
 
+class UntrackedJacobiSolver(lx.AbstractLinearSolver[JacobiState]):
+    """A Jacobi solver with the stateful API, whose state has no `track` method.
+
+    The solvers of splineax all return trackable states. With this solver, the tests reach
+    the code for a state that does not track solutions.
+    """
+
+    full_rank: bool = True
+    """The value that `assume_full_rank` returns."""
+    jacobi: JacobiSolver = JacobiSolver()
+    """The solver that does the work of each method."""
+
+    def init(
+        self, operator: lx.AbstractLinearOperator, options: SolverOptions
+    ) -> JacobiState:
+        return self.jacobi.init(operator, options)
+
+    def update(
+        self,
+        state: JacobiState,
+        operator: lx.AbstractLinearOperator,
+        options: SolverOptions,
+    ) -> JacobiState:
+        return self.jacobi.update(state, operator, options)
+
+    def compute(
+        self, state: JacobiState, vector: PyTree[Array], options: SolverOptions
+    ) -> tuple[PyTree[Array], RESULTS, SolveStatistics]:
+        return self.jacobi.compute(state, vector, options)
+
+    def update_and_compute(
+        self,
+        state: JacobiState,
+        operator: lx.AbstractLinearOperator,
+        vector: PyTree[Array],
+        options: SolverOptions,
+    ) -> tuple[PyTree[Array], RESULTS, SolveStatistics, JacobiState]:
+        """Update the state, then compute the solution."""
+        updated = self.update(state, operator, options)
+        value, result, stats = self.compute(updated, vector, options)
+        return value, result, stats, updated
+
+    def transpose(
+        self, state: JacobiState, options: SolverOptions
+    ) -> tuple[JacobiState, SolverOptions]:
+        return self.jacobi.transpose(state, options)
+
+    def conj(
+        self, state: JacobiState, options: SolverOptions
+    ) -> tuple[JacobiState, SolverOptions]:
+        return self.jacobi.conj(state, options)
+
+    def assume_full_rank(self) -> bool:
+        return self.full_rank
+
+
 def create_jacobi_refinement(
     tol: float, max_steps: int
 ) -> HybridDirectIterative[JacobiState]:

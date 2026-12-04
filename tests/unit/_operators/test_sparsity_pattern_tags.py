@@ -158,6 +158,17 @@ class TestIdentityTags:
         assert isinstance(tag, SparsityPatternTag)
         assert not isinstance(lx.symmetric_tag, SparsityPatternTag)
 
+    def test_content_tag_differs_from_identity_tag(self) -> None:
+        """A content tag and an identity tag are never equal.
+
+        A `ContentSparsityPatternTag` and an `IdentitySparsityPatternTag` compare as not
+        equal in both argument orders.
+        """
+        content = create_sparsity_pattern_tag(BCOO.fromdense(SQUARE_MATRIX))
+        identity = create_sparsity_pattern_tag()
+        assert content != identity
+        assert identity != content
+
 
 class TestTransposes:
     """A transposed operator has the transposed tag.
@@ -318,6 +329,34 @@ class TestColoringTags:
         reverse = transposed.get_jacobian_coloring("bwd")
         assert reverse.mode == "rev"
         np.testing.assert_array_equal(reverse.colors, forward.colors)
+
+    def test_symmetric_cached_coloring_is_not_transposed(self) -> None:
+        """A cached symmetric coloring does not carry over to the transpose.
+
+        A `ContentSparsityPatternTag` caches a symmetric coloring for the direction
+        `None`. This coloring has no transposed coloring, so the transposed tag computes
+        a new coloring on first use. The new coloring is not symmetric.
+        """
+        pattern = create_banded_pattern(6)
+        tag = create_sparsity_pattern_tag(pattern)
+        assert isinstance(tag, ContentSparsityPatternTag)
+        tag._colorings[None] = asdex.jacobian_coloring_from_sparsity(
+            pattern, symmetric=True
+        )
+        transposed = tag.transpose()
+        assert transposed.get_jacobian_coloring(None).symmetric is False
+
+    def test_sorting_drops_a_symmetric_coloring(self) -> None:
+        """Sorting the entries of a tag drops a symmetric coloring.
+
+        A symmetric coloring cannot move to sorted entries. The `sort_row_major` method
+        of a tag with a symmetric coloring returns a tag without a coloring.
+        """
+        coloring = asdex.jacobian_coloring_from_sparsity(
+            create_banded_pattern(6), symmetric=True
+        )
+        tag = create_sparsity_coloring_tag(coloring)
+        assert tag.sort_row_major().coloring is None
 
     def test_colored_pattern_tag_materializes_the_jacobian(
         self,

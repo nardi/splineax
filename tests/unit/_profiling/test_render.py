@@ -11,6 +11,12 @@ _CREATED_CODE = "\033[33m"
 _REUSED_CODE = "\033[32m"
 """The ANSI code that marks a reused analysis or factorization."""
 
+_DIM_CODE = "\033[2m"
+"""The ANSI code that marks an operation that neither creates nor reuses."""
+
+_RESET_CODE = "\033[0m"
+"""The ANSI code that ends a colored text."""
+
 
 def test_render_profile_draws_a_tree_without_color() -> None:
     """A profile renders as an indented tree.
@@ -125,3 +131,49 @@ def test_render_profile_decides_color_from_the_environment(
     monkeypatch.setenv("NO_COLOR", "1")
     sequences = [[ProfileRecord("analyze", "KLU")]]
     assert "\033[" not in render_profile(sequences, color=None)
+
+
+def test_render_profile_paints_the_color_key_in_the_header() -> None:
+    """The header shows the color key in color.
+
+    `render_profile` writes the first line `solve profile   key: created / reused` when
+    the argument `color` is True. The word `created` has the created code and the word
+    `reused` has the reused code. Each word ends with the reset code.
+    """
+    record = ProfileRecord("factor", "KLU", outputs={"reused": False})
+    text = render_profile([[record]], color=True)
+    assert text.splitlines()[0] == (
+        "solve profile   key: "
+        f"{_CREATED_CODE}created{_RESET_CODE} / {_REUSED_CODE}reused{_RESET_CODE}"
+    )
+
+
+def test_render_profile_dims_an_update_with_another_outcome() -> None:
+    """An update with an unknown outcome is dim.
+
+    `render_profile` uses the dim code for a generic `update` record when the outcome
+    is neither `reused` nor `rebuilt`. The test uses the outcome `skipped`.
+    """
+    record = ProfileRecord("update", outputs={"outcome": "skipped"})
+    text = render_profile([[record]], color=True)
+    assert f"{_DIM_CODE}update" in text
+    assert _CREATED_CODE not in text.split("\n", 1)[1]
+    assert _REUSED_CODE not in text.split("\n", 1)[1]
+
+
+@pytest.mark.parametrize(
+    ("reused", "expected_code", "other_code"),
+    [(False, _CREATED_CODE, _REUSED_CODE), (True, _REUSED_CODE, _CREATED_CODE)],
+)
+def test_render_profile_colors_a_refactor_by_its_reuse(
+    reused: bool, expected_code: str, other_code: str
+) -> None:
+    """A refactor is colored by whether it reused a factorization.
+
+    A `refactor` record of a solver is created if its output `reused` is false and
+    reused if the output is true. The test checks the color code in the rendered text.
+    """
+    record = ProfileRecord("refactor", solver="KLU", outputs={"reused": reused})
+    body = render_profile([[record]], color=True).split("\n", 1)[1]
+    assert f"{expected_code}KLU.refactor" in body
+    assert other_code not in body

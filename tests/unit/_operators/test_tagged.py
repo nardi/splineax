@@ -24,6 +24,8 @@ from splineax._operators._sparsity_pattern_tags import (
 from splineax._operators._sparsity_patterns import create_sparsity_pattern_tag
 from splineax._operators._tagged import materialise_as_bcoo
 
+from .conftest import SQUARE_MATRIX
+
 
 def elementwise_function(point: jax.Array, args: object) -> jax.Array:
     """An elementwise map, whose Jacobian is diagonal."""
@@ -211,6 +213,20 @@ class TestConversion:
         np.testing.assert_allclose(
             materialized.as_matrix(), dense_jacobian(banded_function, EVALUATION_POINT)
         )
+
+    def test_tagged_sparse_operator_adds_the_tags(self) -> None:
+        """A `lineax.TaggedLinearOperator` adds its tags to a sparse operator.
+
+        `materialise_as_bcoo` converts a `lineax.TaggedLinearOperator` around a
+        `BCOOLinearOperator` to a `BCOOLinearOperator`. The result has
+        `lineax.symmetric_tag` and the dense matrix of the wrapped operator.
+        """
+        tagged = lx.TaggedLinearOperator(
+            BCOOLinearOperator(BCOO.fromdense(SQUARE_MATRIX)), lx.symmetric_tag
+        )
+        result = materialise_as_bcoo(tagged)
+        assert lx.symmetric_tag in result.tags
+        np.testing.assert_allclose(result.as_matrix(), SQUARE_MATRIX)
 
     def test_unsorted_tag_sets_the_entry_order(
         self,

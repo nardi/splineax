@@ -158,6 +158,20 @@ class TestMatrixTypeSelection:
         state.release()
         assert state.token.mtype_id == 1
 
+    def test_init_symbolic_reads_the_matrix_type_from_an_operator(
+        self,
+        fake_cudss: FakeCuDSS,
+    ) -> None:
+        """A symbolic initialization selects the matrix type from the tags.
+
+        `init_symbolic` receives a symmetric operator. The token of the state has the
+        matrix type ID 1, which is `CuDSSMatrixType.SYMMETRIC`.
+        """
+        operator = create_symmetric_operator(DEFINITE_MATRIX)
+        state = CuDSS().init_symbolic(operator, {})
+        state.release()
+        assert state.token.mtype_id == 1
+
 
 class TestPositiveDefiniteTags:
     """Diagnostics change the factorization of a positive definite matrix.

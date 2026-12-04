@@ -17,6 +17,7 @@ from jax.experimental.sparse import BCOO, BCSR
 from pardiso_mkl_jax import _ffi, primitive
 
 import splineax as splx
+import splineax._solvers.direct._pardiso as _pardiso_module
 from splineax import KLU, BCOOLinearOperator
 from splineax._solvers.direct._pardiso import (
     Pardiso,
@@ -193,6 +194,30 @@ class TestStateLifecycle:
             state.release()
         assert len(release_calls) == 1
 
+    @pytest.mark.usefixtures("enable_x64")
+    @pytest.mark.cpu_only
+    def test_track_symbolic_state_returns_it_unchanged(self) -> None:
+        """A tracked symbolic state is unchanged.
+
+        `track` on a state from `init_symbolic` returns the same state object. No native
+        handle depends on the solution.
+        """
+        state = Pardiso().init_symbolic(BCOO.fromdense(SQUARE_MATRIX))
+        assert state.track(RIGHT_HAND_SIDE) is state
+
+    @pytest.mark.usefixtures("enable_x64")
+    @pytest.mark.cpu_only
+    def test_release_symbolic_state_calls_no_native_release(self) -> None:
+        """A released symbolic state frees no native handle.
+
+        `release` on a state from `init_symbolic` does not call `primitive.release`. The
+        state has no native handle.
+        """
+        state = Pardiso().init_symbolic(BCOO.fromdense(SQUARE_MATRIX))
+        with _spy("release") as release_calls:
+            state.release()
+        assert not release_calls
+
 
 class TestTransposedOperators:
     """A `Pardiso` state follows a transposed operator.
@@ -337,6 +362,32 @@ class TestTransposedOperators:
         assert jnp.allclose(solution, expected, atol=1e-5)
         updated.release()
 
+    @pytest.mark.usefixtures("enable_x64")
+    @pytest.mark.cpu_only
+    def test_transpose_symbolic_state_keeps_the_analysis(self) -> None:
+        """A transposed symbolic state keeps its analysis.
+
+        `transpose` on a state from `init_symbolic` sets `transposed` and keeps the
+        `SymbolicAnalysisOnly` factorization. The analysis stays deferred.
+        """
+        solver = Pardiso()
+        state = solver.init_symbolic(BCOO.fromdense(SQUARE_MATRIX))
+        transposed, _ = solver.transpose(state, {})
+        assert transposed.transposed
+        assert isinstance(transposed.factorization, SymbolicAnalysisOnly)
+
+    @pytest.mark.usefixtures("enable_x64")
+    @pytest.mark.cpu_only
+    def test_transposes_cheaply_is_true(self) -> None:
+        """`Pardiso` reports a cheap transpose.
+
+        `transposes_cheaply` returns `True` for a state from `init_symbolic`. `Pardiso`
+        solves the transpose with the same factorization.
+        """
+        solver = Pardiso()
+        state = solver.init_symbolic(BCOO.fromdense(SQUARE_MATRIX))
+        assert solver.transposes_cheaply(state)
+
 
 class TestSymmetryAndDiagnostics:
     """The tags select the symmetric factorization of `Pardiso`.
@@ -462,6 +513,20 @@ class TestSymmetryAndDiagnostics:
         np.testing.assert_allclose(
             jax.jit(jax.grad(sparse_loss))(1.5), jax.grad(dense_loss)(1.5), rtol=1e-8
         )
+
+    def test_select_factored_triangle_factors_the_full_matrix_for_a_non_square_tag(
+        self,
+    ) -> None:
+        """A non-square pattern tag selects the full matrix.
+
+        `_select_factored_triangle` returns `_FullMatrix` for a symmetric operator with
+        a non-square pattern tag. The tag stores 12 entries, so the entry count check
+        passes.
+        """
+        operator = BCOOLinearOperator(BCOO.fromdense(jnp.eye(4)), lx.symmetric_tag)
+        wide_tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(jnp.ones((3, 4))))
+        selected = _pardiso_module._select_factored_triangle(operator, wide_tag, 12)
+        assert isinstance(selected, _pardiso_module._FullMatrix)
 
 
 class TestAccuracy:

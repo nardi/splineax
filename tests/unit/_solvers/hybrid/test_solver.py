@@ -201,6 +201,31 @@ class TestConvergence:
 
         assert solution.result == lx.RESULTS.nonfinite_input
 
+    @pytest.mark.cpu_only
+    def test_update_and_compute_keeps_the_factorization_of_the_same_operator(
+        self, enable_x64: None
+    ) -> None:
+        """A solve with the operator of the state needs no new factorization.
+
+        `update_and_compute` with the operator that the state already has solves without
+        a new factorization. The result is successful, the stats report `refactored` as
+        false, and the solution matches the dense solution with an absolute tolerance of
+        `1e-5`.
+        """
+        operator = BCOOLinearOperator(BCOO.fromdense(SQUARE_MATRIX))
+        solver = HybridDirectIterative(KLU())
+        state = solver.init(operator, {})
+        solution, result, stats, new_state = solver.update_and_compute(
+            state, operator, RIGHT_HAND_SIDE, {}
+        )
+        expected = jnp.linalg.solve(
+            np.asarray(SQUARE_MATRIX), np.asarray(RIGHT_HAND_SIDE)
+        )
+        assert result == lx.RESULTS.successful
+        assert not bool(stats["refactored"])
+        assert jnp.allclose(solution, expected, atol=1e-5)
+        new_state.release()
+
 
 class TestTransforms:
     """`HybridDirectIterative` works under JAX transforms.
@@ -476,6 +501,22 @@ class TestTransposeAndConjugate:
         assert jnp.allclose(
             solution, jnp.linalg.solve(jnp.conj(complex_matrix), vector), atol=1e-8
         )
+
+    @pytest.mark.cpu_only
+    def test_transpose_of_a_symbolic_state_has_no_operator(
+        self, enable_x64: None
+    ) -> None:
+        """A transposed symbolic state has no operator.
+
+        `transpose` of a state from `init_symbolic` keeps the state without an operator.
+        The transposed state has the `transposed` flag set.
+        """
+        solver = HybridDirectIterative(KLU())
+        state = solver.init_symbolic(BCOO.fromdense(SQUARE_MATRIX), {})
+        transposed, _ = solver.transpose(state, {})
+        assert transposed.operator is None
+        assert bool(transposed.transposed)
+        state.release()
 
 
 class TestSymmetricOperators:

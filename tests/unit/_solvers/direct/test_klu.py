@@ -234,6 +234,48 @@ class TestStateLifecycle:
         assert _numeric_factorization(tracked).coo is _numeric_factorization(state).coo
         state.release()
 
+    @pytest.mark.usefixtures("enable_x64")
+    @pytest.mark.cpu_only
+    def test_track_symbolic_state_keeps_the_analysis(self) -> None:
+        """A tracked symbolic state keeps its analysis.
+
+        `track` on a state from `init_symbolic` keeps the `SymbolicAnalysisOnly`
+        factorization.
+        """
+        state = KLU().init_symbolic(BCOO.fromdense(SQUARE_MATRIX))
+        tracked = state.track(RIGHT_HAND_SIDE)
+        assert isinstance(tracked.factorization, SymbolicAnalysisOnly)
+
+    @pytest.mark.usefixtures("enable_x64")
+    @pytest.mark.cpu_only
+    def test_release_symbolic_state_frees_only_the_symbol(self) -> None:
+        """A released symbolic state frees only the analysis.
+
+        `release` on a state from `init_symbolic` calls `free_symbolic` once. It does
+        not call `free_numeric`, because the state has no numeric factorization.
+        """
+        state = KLU().init_symbolic(BCOO.fromdense(SQUARE_MATRIX))
+        with (
+            _spy("free_numeric") as numeric_calls,
+            _spy("free_symbolic") as symbolic_calls,
+        ):
+            state.release()
+        assert not numeric_calls
+        assert len(symbolic_calls) == 1
+
+    @pytest.mark.usefixtures("enable_x64")
+    @pytest.mark.cpu_only
+    def test_conj_symbolic_state_is_a_no_op(self) -> None:
+        """A conjugate keeps a symbolic state.
+
+        `conj` on a state from `init_symbolic` returns the same state. The state has no
+        matrix values to conjugate.
+        """
+        solver = KLU()
+        state = solver.init_symbolic(BCOO.fromdense(SQUARE_MATRIX))
+        conjugated, _ = solver.conj(state, {})
+        assert conjugated is state
+
 
 class TestReuseOnUpdate:
     """`KLU.update` reuses the symbolic analysis.
@@ -603,3 +645,29 @@ class TestTransposedOperators:
         assert jnp.allclose(
             solution.value, _transposed_solution(other_matrix), atol=1e-5
         )
+
+    @pytest.mark.usefixtures("enable_x64")
+    @pytest.mark.cpu_only
+    def test_transpose_symbolic_state_keeps_the_analysis(self) -> None:
+        """A transposed symbolic state keeps its analysis.
+
+        `transpose` on a state from `init_symbolic` sets `transposed` and keeps the
+        `SymbolicAnalysisOnly` factorization.
+        """
+        solver = KLU()
+        state = solver.init_symbolic(BCOO.fromdense(SQUARE_MATRIX))
+        transposed, _ = solver.transpose(state, {})
+        assert transposed.transposed
+        assert isinstance(transposed.factorization, SymbolicAnalysisOnly)
+
+    @pytest.mark.usefixtures("enable_x64")
+    @pytest.mark.cpu_only
+    def test_transposes_cheaply_is_true(self) -> None:
+        """`KLU` reports a cheap transpose.
+
+        `transposes_cheaply` returns `True` for a state from `init_symbolic`. A
+        transpose of a `KLU` state reuses the factorization.
+        """
+        solver = KLU()
+        state = solver.init_symbolic(BCOO.fromdense(SQUARE_MATRIX))
+        assert solver.transposes_cheaply(state)
