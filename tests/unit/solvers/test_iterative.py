@@ -45,9 +45,9 @@ from splineax import (
     RichardsonOptions,
     Spsolve,
 )
-from splineax.solvers._iterative import HybridState
 from splineax.solvers._protocols import SparseLinearSolver
 from splineax.solvers.direct._pardiso import is_pardiso_available
+from splineax.solvers.hybrid._state import HybridState
 
 from .conftest import RIGHT_HAND_SIDE, SQUARE_MATRIX, OperatorFactory
 

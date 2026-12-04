@@ -18,26 +18,16 @@ whenever a direct solve followed by refinement would.
 
 import dataclasses
 from functools import cached_property
-from typing import Any, Generic, Self, TypeVar
+from typing import Any
 
 import equinox as eqx
 import equinox.internal as eqxi
-import jax
 import jax.numpy as jnp
 import jax.tree_util as jtu
-from jaxtyping import Array, Bool, Float, Int, PyTree
+from jaxtyping import Array, PyTree
 from lineax import (
     AbstractLinearOperator,
     conj,
-    has_unit_diagonal,
-    is_diagonal,
-    is_lower_triangular,
-    is_negative_semidefinite,
-    is_positive_semidefinite,
-    is_symmetric,
-    is_tridiagonal,
-    is_upper_triangular,
-    linearise,
 )
 from lineax._misc import inexact_asarray
 from lineax._solution import RESULTS
@@ -45,24 +35,27 @@ from lineax._solve import AbstractLinearSolver
 
 from splineax._profile import compute_scope, record_operation
 from splineax.operators._coercion import prepare_solver_state_operator
-from splineax.operators._sparsity_pattern_tags import operator_pattern_tag
 from splineax.operators._sparsity_patterns import SparsityPatternLike
 from splineax.solvers._control_flow import (
     conditional_update,
     select_pytree,
     skip_unless,
 )
-from splineax.solvers._diagnostics import SolverDiagnostics
-from splineax.solvers._protocols import SparseLinearSolver, TrackingSolverState
-from splineax.solvers.direct._symbolic_analysis import (
-    SymbolicAnalysisNotReusable,
-    check_symbolic_analysis_reuse,
-)
+from splineax.solvers._protocols import SparseLinearSolver
 from splineax.solvers.direct._validation import check_numeric_factorization
+from splineax.solvers.hybrid._factorization_reuse import (
+    FactorizationReuseDisabled,
+    ReuseOptions,
+    is_factorization_reusable,
+    select_reuse_options,
+    should_try_stale_factorization,
+    update_reuse_counters,
+)
+from splineax.solvers.hybrid._iteration import iterate_with_factorization
+from splineax.solvers.hybrid._state import HybridState, create_initial_hybrid_state
 from splineax.solvers.iterative._options import (
     CGOptions,
     GMRESOptions,
-    RichardsonOptions,
     SupportedIterativeOptions,
 )
 from splineax.solvers.iterative._residual import (
@@ -71,154 +64,6 @@ from splineax.solvers.iterative._residual import (
     compute_residual_norm,
     replace_with_nan_unless_accepted,
 )
-
-_StateT = TypeVar("_StateT")
-
-
-class ReuseOptions(eqx.Module):
-    """Options for when `HybridDirectIterative` keeps a factorization for a new operator."""
-
-    max_reuses: int | None = eqx.field(default=None, static=True)
-    """How many solves in a row may use the same factorization before it is made again.
-    `None` sets no limit."""
-    slow_fraction: float | None = eqx.field(default=0.5, static=True)
-    """The fraction of `max_steps_stale` that a solve with an old factorization may use
-    before the next solve makes a new one. `None` never makes one for this reason."""
-
-
-class _FactorizationInverse(AbstractLinearOperator):
-    """The inverse of the matrix in a direct solver state, as a linear operator.
-
-    Applying it is a solve against the stored factorization. It is the preconditioner
-    of the iterative solver.
-    """
-
-    solver: SparseLinearSolver[Any] = eqx.field(static=True)
-    """The direct solver. Its state type depends on the solver, so it is not narrowed."""
-    state: PyTree[Array]
-    """The state of the direct solver."""
-    options: dict[str, Any] = eqx.field(static=True)
-    """The options that the direct solver receives on each solve."""
-    structure: PyTree[jax.ShapeDtypeStruct] = eqx.field(static=True)
-    """The structure of the vectors, which is the same on both sides for a square matrix."""
-    positive_semidefinite: bool = eqx.field(default=False, static=True)
-    """Whether the inverse is symmetric and positive semidefinite, which holds when the
-    matrix is. A conjugate gradient solver needs this of its preconditioner."""
-
-    def mv(self, vector: PyTree[Array]) -> PyTree[Array]:
-        solution, _, _ = self.solver.compute(self.state, vector, self.options)
-        # A direct solver may work in a higher precision than the vector.
-        return jtu.tree_map(
-            lambda leaf, reference: leaf.astype(reference.dtype),
-            solution,
-            self.structure,
-        )
-
-    def as_matrix(self) -> Array:
-        raise NotImplementedError(
-            "The inverse of a factorization is only available as a matrix-vector product."
-        )
-
-    def transpose(self) -> "_FactorizationInverse":
-        state, options = self.solver.transpose(self.state, self.options)
-        return _FactorizationInverse(
-            self.solver, state, options, self.structure, self.positive_semidefinite
-        )
-
-    def in_structure(self) -> PyTree[jax.ShapeDtypeStruct]:
-        return self.structure
-
-    def out_structure(self) -> PyTree[jax.ShapeDtypeStruct]:
-        return self.structure
-
-
-@linearise.register(_FactorizationInverse)
-def _linearise_factorization_inverse(
-    operator: _FactorizationInverse,
-) -> _FactorizationInverse:
-    """The operator is applied through a solve, which is already linear and not traced."""
-    return operator
-
-
-@is_symmetric.register(_FactorizationInverse)
-@is_positive_semidefinite.register(_FactorizationInverse)
-def _is_symmetric_factorization_inverse(operator: _FactorizationInverse) -> bool:
-    return operator.positive_semidefinite
-
-
-@is_negative_semidefinite.register(_FactorizationInverse)
-@is_diagonal.register(_FactorizationInverse)
-@is_tridiagonal.register(_FactorizationInverse)
-@is_lower_triangular.register(_FactorizationInverse)
-@is_upper_triangular.register(_FactorizationInverse)
-@has_unit_diagonal.register(_FactorizationInverse)
-def _has_no_tag_factorization_inverse(operator: _FactorizationInverse) -> bool:
-    return False
-
-
-class HybridState(eqx.Module, Generic[_StateT]):
-    """The state of a `HybridDirectIterative` solve.
-
-    It wraps the state of the direct solver, together with the operator being solved and
-    the bookkeeping for the reuse of a factorization. A state straight from
-    `init_symbolic` has no operator and is not solvable until `update` gives it one.
-    """
-
-    inner_state: _StateT
-    """The state of the direct solver. Its factorization may be stale."""
-    operator: AbstractLinearOperator | None
-    """The operator that this state represents. `None` for a symbolic-only state."""
-    stale: Bool[Array, ""]
-    """Whether the factorization was made for an earlier operator."""
-    reuses: Int[Array, ""]
-    """How many solves in a row have used the current factorization while it was stale."""
-    refactor_next: Bool[Array, ""]
-    """Whether the next solve makes a new factorization before solving."""
-    transposed: bool = eqx.field(default=False, static=True)
-    """Whether this state solves the transposed system. A transposed state always has a
-    current factorization, since `transpose` makes a new one where it was stale."""
-
-    def track(self, solution: PyTree[Array]) -> Self:
-        """Order a later `release` after `solution`, through the inner state.
-
-        This does nothing for an inner state that owns no memory.
-        """
-        inner = self.inner_state
-        tracked = (
-            inner.track(solution) if isinstance(inner, TrackingSolverState) else inner
-        )
-        return dataclasses.replace(self, inner_state=tracked)
-
-    def release(self) -> None:
-        """Release the inner state, which owns any memory that this state holds."""
-        inner = self.inner_state
-        if isinstance(inner, TrackingSolverState):
-            inner.release()
-
-    @property
-    def diagnostics(self) -> SolverDiagnostics:
-        """The diagnostics of the inner state.
-
-        They describe the inner factorization, which is stale while `stale` is true, so
-        they belong to an earlier operator until the next refactorization.
-        """
-        inner = self.inner_state
-        if isinstance(inner, TrackingSolverState):
-            return inner.diagnostics
-        return SolverDiagnostics()
-
-
-def _initial_state(
-    inner_state: _StateT, operator: AbstractLinearOperator | None
-) -> HybridState[_StateT]:
-    """A state whose factorization matches `operator`."""
-    return HybridState(
-        inner_state,
-        None if operator is None else prepare_solver_state_operator(operator),
-        jnp.array(False),
-        jnp.array(0, dtype=jnp.int32),
-        jnp.array(False),
-    )
 
 
 class HybridDirectIterative(AbstractLinearSolver[HybridState[Any]]):
@@ -264,22 +109,16 @@ class HybridDirectIterative(AbstractLinearSolver[HybridState[Any]]):
         return self.iterative.build(self.tol, self.iterative.max_steps)
 
     @cached_property
-    def _reuse_options(self) -> ReuseOptions | None:
-        """The options for reuse, or `None` when every new operator is factored."""
-        match self.reuse_direct:
-            case True:
-                return ReuseOptions()
-            case False:
-                return None
-            case ReuseOptions() as reuse_options:
-                return reuse_options
-            case _:
-                raise TypeError("`reuse_direct` must be a boolean or `ReuseOptions`.")
+    def _reuse_options(self) -> FactorizationReuseDisabled | ReuseOptions:
+        """The options for reuse, read from `reuse_direct`."""
+        return select_reuse_options(self.reuse_direct)
 
     def init(
         self, operator: AbstractLinearOperator, options: dict[str, Any] = {}
     ) -> HybridState[Any]:
-        return _initial_state(self.direct.init(operator, options), operator)
+        return create_initial_hybrid_state(
+            self.direct.init(operator, options), operator
+        )
 
     def init_symbolic(
         self, sparsity: SparsityPatternLike, options: dict[str, Any] = {}
@@ -289,7 +128,9 @@ class HybridDirectIterative(AbstractLinearSolver[HybridState[Any]]):
         The state has no operator, so `update` must give it one before a solve. This raises
         `AttributeError` if the direct solver has no symbolic phase.
         """
-        return _initial_state(self.direct.init_symbolic(sparsity, options), None)
+        return create_initial_hybrid_state(
+            self.direct.init_symbolic(sparsity, options), None
+        )
 
     def update(
         self,
@@ -305,7 +146,7 @@ class HybridDirectIterative(AbstractLinearSolver[HybridState[Any]]):
         inner_state = self.direct.update(state.inner_state, operator, options)
         if inner_state is state.inner_state:
             return state
-        return _initial_state(inner_state, operator)
+        return create_initial_hybrid_state(inner_state, operator)
 
     def update_and_compute(
         self,
@@ -324,16 +165,7 @@ class HybridDirectIterative(AbstractLinearSolver[HybridState[Any]]):
         factored_by_update = False
         if operator is previous:
             updated_state = state
-        elif (
-            self._reuse_options is None
-            or previous is None
-            or isinstance(
-                check_symbolic_analysis_reuse(
-                    operator_pattern_tag(previous), operator_pattern_tag(operator)
-                ),
-                SymbolicAnalysisNotReusable,
-            )
-        ):
+        elif not is_factorization_reusable(self._reuse_options, previous, operator):
             updated_state = self.update(state, operator, options)
             factored_by_update = True
         else:
@@ -367,61 +199,6 @@ class HybridDirectIterative(AbstractLinearSolver[HybridState[Any]]):
             solution, result, stats, _ = self._solve(state, vector, options)
         return solution, result, stats
 
-    def _iterate(
-        self,
-        solver: AbstractLinearSolver[Any],
-        operator: AbstractLinearOperator,
-        vector: PyTree[Array],
-        inner_state: PyTree[Array],
-        options: dict[str, Any],
-        threshold: Float[Array, ""],
-        max_restarts: int,
-    ) -> tuple[PyTree[Array], Int[Array, ""]]:
-        """Solve with the iterative solver, preconditioned by the factorization.
-
-        The start is one direct solve. Each pass of the iterative solver then starts from
-        the current solution, and runs while the true residual is above `threshold`. The
-        loop allows one pass and up to `max_restarts` more. A start that is already
-        within the threshold runs no pass, which also keeps a Krylov method away from a
-        residual of exactly zero. Returns the solution and the number of steps taken.
-        """
-        inverse = _FactorizationInverse(
-            self.direct,
-            inner_state,
-            options,
-            operator.in_structure(),
-            isinstance(self.iterative, CGOptions),
-        )
-
-        def above_target(solution: PyTree[Array]) -> Bool[Array, ""]:
-            return ~(compute_residual_norm(operator, solution, vector) <= threshold)
-
-        def needs_pass(
-            carry: tuple[PyTree[Array], Int[Array, ""], Int[Array, ""]],
-        ) -> Bool[Array, ""]:
-            solution, _, passes = carry
-            return (passes < 1 + max_restarts) & above_target(solution)
-
-        def run_pass(
-            carry: tuple[PyTree[Array], Int[Array, ""], Int[Array, ""]],
-        ) -> tuple[PyTree[Array], Int[Array, ""], Int[Array, ""]]:
-            solution, steps, passes = carry
-            iterative_state = solver.init(operator, {"preconditioner": inverse})
-            new_solution, _, stats = solver.compute(
-                iterative_state,
-                vector,
-                {"preconditioner": inverse, "y0": solution},
-            )
-            new_steps = jnp.asarray(stats["num_steps"], dtype=jnp.int32)
-            return new_solution, steps + new_steps, passes + 1
-
-        solution, steps, _ = jax.lax.while_loop(
-            needs_pass,
-            run_pass,
-            (inverse.mv(vector), jnp.array(0, dtype=jnp.int32), jnp.array(0)),
-        )
-        return solution, steps
-
     def _solve(
         self,
         state: HybridState[Any],
@@ -440,9 +217,11 @@ class HybridDirectIterative(AbstractLinearSolver[HybridState[Any]]):
         check_vector_structure(operator, vector)
         threshold = compute_convergence_threshold(operator, vector, self.tol)
         reuse_options = self._reuse_options
+        positive_semidefinite = isinstance(self.iterative, CGOptions)
 
-        if reuse_options is None or state.transposed:
-            solution, steps = self._iterate(
+        if isinstance(reuse_options, FactorizationReuseDisabled) or state.transposed:
+            solution, steps = iterate_with_factorization(
+                self.direct,
                 self._fresh_solver,
                 operator,
                 vector,
@@ -450,6 +229,7 @@ class HybridDirectIterative(AbstractLinearSolver[HybridState[Any]]):
                 options,
                 threshold,
                 self.iterative.max_restarts,
+                positive_semidefinite,
             )
             accepted = compute_residual_norm(operator, solution, vector) <= threshold
             stats = {
@@ -463,14 +243,12 @@ class HybridDirectIterative(AbstractLinearSolver[HybridState[Any]]):
             )
             return checked, result, stats, state
 
-        # The attempt is skipped when a new factorization is already due.
-        attempt = state.stale & ~state.refactor_next
-        if reuse_options.max_reuses is not None:
-            attempt = attempt & (state.reuses < reuse_options.max_reuses)
+        attempt = should_try_stale_factorization(state, reuse_options)
 
         solution_stale, steps_stale = skip_unless(
             attempt,
-            lambda: self._iterate(
+            lambda: iterate_with_factorization(
+                self.direct,
                 self._stale_solver,
                 operator,
                 vector,
@@ -478,6 +256,7 @@ class HybridDirectIterative(AbstractLinearSolver[HybridState[Any]]):
                 options,
                 threshold,
                 0,
+                positive_semidefinite,
             ),
         )
         accepted_stale = attempt & (
@@ -505,7 +284,8 @@ class HybridDirectIterative(AbstractLinearSolver[HybridState[Any]]):
         )
         solution_fresh, steps_fresh = skip_unless(
             ~accepted_stale,
-            lambda: self._iterate(
+            lambda: iterate_with_factorization(
+                self.direct,
                 self._fresh_solver,
                 operator,
                 vector,
@@ -513,6 +293,7 @@ class HybridDirectIterative(AbstractLinearSolver[HybridState[Any]]):
                 options,
                 threshold,
                 self.iterative.max_restarts,
+                positive_semidefinite,
             ),
         )
         accepted_fresh = ~accepted_stale & (
@@ -532,19 +313,14 @@ class HybridDirectIterative(AbstractLinearSolver[HybridState[Any]]):
             condition=~accepted_stale,
         )
 
-        slow_steps = (
-            jnp.inf
-            if reuse_options.slow_fraction is None
-            else reuse_options.slow_fraction * self.iterative.max_steps_stale
-        )
-        new_state = dataclasses.replace(
+        new_state = update_reuse_counters(
             state,
-            inner_state=inner_state,
-            stale=state.stale & ~refactor,
-            reuses=jnp.where(
-                refactor, 0, jnp.where(state.stale, state.reuses + 1, state.reuses)
-            ),
-            refactor_next=accepted_stale & (steps_stale > slow_steps),
+            inner_state,
+            refactor,
+            accepted_stale,
+            steps_stale,
+            reuse_options,
+            self.iterative.max_steps_stale,
         )
         solution = select_pytree(accepted_stale, solution_stale, solution_fresh)
         stats = {
@@ -610,64 +386,3 @@ HybridDirectIterative.__init__.__doc__ = """**Arguments:**
     floored at machine precision, so a tolerance tighter than the working precision can
     reach still succeeds. Defaults to `1e-10`.
 """
-
-
-class IterativeRefinementSettings(eqx.Module):
-    """The `tol` and `max_steps` of an iterative refinement, without a solver bound yet.
-
-    A solver that offers refinement as an option, such as `AutoSparseLinearSolver`, takes
-    one of these instead of separate tolerance and step-cap arguments. See
-    `IterativeRefinement` for what each does.
-    """
-
-    tol: float = eqx.field(default=1e-10, static=True)
-    """Target relative residual, `||b - A x|| <= tol * ||b||`."""
-    max_steps: int = eqx.field(default=10, static=True)
-    """Maximum correction steps before returning NaN."""
-
-
-class HybridSettings(eqx.Module):
-    """The options of a `HybridDirectIterative`, without a direct solver bound yet."""
-
-    iterative: SupportedIterativeOptions = GMRESOptions()
-    """The iterative solver and its options."""
-    reuse_direct: bool | ReuseOptions = True
-    """Whether to try the factorization of the previous operator first."""
-    tol: float = eqx.field(default=1e-10, static=True)
-    """Target relative residual, `||b - A x|| <= tol * ||b||`."""
-
-
-def IterativeRefinement(
-    solver: SparseLinearSolver[Any], tol: float = 1e-10, max_steps: int = 10
-) -> HybridDirectIterative:
-    """Wrap a stateful solver so that each solve is refined with iterative refinement.
-
-    The wrapped `solver` supplies the factorization. Each solve starts from one direct
-    solve and then corrects it with the residual until `||b - A x|| <= tol * ||b||`, or
-    returns NaN after `max_steps` corrections. Every new operator is factored, so this is
-    a `HybridDirectIterative` with `RichardsonOptions` and `reuse_direct=False`.
-
-    **Arguments:**
-
-    - `solver`: the stateful solver to wrap. It must be square and nonsingular.
-    - `tol`: the target relative residual. Defaults to `1e-10`.
-    - `max_steps`: the maximum number of correction steps. Defaults to `10`.
-    """
-    return HybridDirectIterative(
-        solver,
-        RichardsonOptions(max_steps=max_steps),
-        reuse_direct=False,
-        tol=tol,
-    )
-
-
-def _hybrid_from_settings(
-    solver: SparseLinearSolver[Any],
-    settings: HybridSettings | IterativeRefinementSettings,
-) -> HybridDirectIterative:
-    """Bind a direct solver to settings."""
-    match settings:
-        case HybridSettings(iterative, reuse_direct, tol):
-            return HybridDirectIterative(solver, iterative, reuse_direct, tol)
-        case IterativeRefinementSettings(tol, max_steps):
-            return IterativeRefinement(solver, tol, max_steps)
