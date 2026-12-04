@@ -120,26 +120,41 @@ def _extract_csr(
     return indptr, indices, values.astype(jnp.float64), matrix_bcsr.shape
 
 
-def _symmetric_tag(
+class _FullMatrix(eqx.Module):
+    """Factor all entries of the matrix as a nonsymmetric matrix."""
+
+
+class _UpperTriangle(eqx.Module):
+    """Factor the upper triangle of the matrix as a symmetric matrix."""
+
+    tag: ContentSparsityPatternTag
+    """The tag of the full matrix, which selects the entries of the upper triangle."""
+
+
+class _InferSymmetryFromTags(eqx.Module):
+    """Select the factored triangle from the tags of the operator."""
+
+
+def _select_factored_triangle(
     operator: AbstractLinearOperator, tag: object | None, nse: int
-) -> ContentSparsityPatternTag | None:
-    """The tag to select the upper triangle with, or None if `operator` is factored as is.
+) -> _FullMatrix | _UpperTriangle:
+    """Select the part of `operator` to factor.
 
     The symmetric matrix types need the pattern on the host. An operator that is tagged
     symmetric but has no tag with concrete indices, or whose tag does not describe a matrix
     with `nse` stored entries, is factored as a nonsymmetric matrix instead.
     """
     if not lx.is_symmetric(operator):
-        return None
+        return _FullMatrix()
     if not isinstance(tag, ContentSparsityPatternTag) or tag.indices.shape[0] != nse:
-        return None
+        return _FullMatrix()
     if tag.shape[0] != tag.shape[1]:
-        return None
-    return tag
+        return _FullMatrix()
+    return _UpperTriangle(tag)
 
 
-def _matrix_type(pmj: Any, symmetric: bool) -> Any:
-    """The Pardiso matrix type for a state, indefinite for every symmetric matrix.
+def _select_matrix_type(pmj: Any, symmetric: bool) -> Any:
+    """Select the Pardiso matrix type for a state, indefinite for every symmetric matrix.
 
     The indefinite type is also used for a positive semidefinite matrix, since only it
     reports the eigenvalue counts.
@@ -149,32 +164,36 @@ def _matrix_type(pmj: Any, symmetric: bool) -> Any:
     return pmj.MatrixType.REAL_NONSYMMETRIC
 
 
-def _factorization_inputs(
+def _read_factorization_inputs(
     operator: AbstractLinearOperator,
     tag: object | None,
-    symmetric: bool | None,
+    symmetry: bool | _InferSymmetryFromTags,
 ) -> tuple[AbstractLinearOperator, _CSR, tuple[int, ...], bool]:
     """Read `operator` as the CSR matrix to factor.
 
     Returns the sparse operator, the CSR triple, the shape and whether the matrix is
-    symmetric. A symmetric matrix is reduced to its upper triangle. Pass `symmetric` to
-    follow an existing state, and None to decide from the operator's tags.
+    symmetric. A symmetric matrix is reduced to its upper triangle. Pass the `symmetric`
+    field of an existing state as `symmetry` to factor the same triangle as that state.
     """
     sparse = convert_to_sparse_operator(operator, "Pardiso")
     indptr, indices, values, shape = _extract_csr(sparse)
     csr = (indptr, indices, values)
-    pattern_tag = tag if symmetric else None
-    if symmetric is None:
-        pattern_tag = _symmetric_tag(operator, tag, values.shape[0])
-    if pattern_tag is None:
-        return sparse, csr, shape, False
-    assert isinstance(pattern_tag, ContentSparsityPatternTag)
-    return (
-        sparse,
-        gather_upper_triangle(csr, select_upper_triangle(pattern_tag)),
-        shape,
-        True,
-    )
+    match symmetry:
+        case _InferSymmetryFromTags():
+            triangle = _select_factored_triangle(operator, tag, values.shape[0])
+        case True:
+            # A symmetric state was analyzed with a tag that has indices, and the operator
+            # has the same tag.
+            assert isinstance(tag, ContentSparsityPatternTag)
+            triangle = _UpperTriangle(tag)
+        case False:
+            triangle = _FullMatrix()
+    match triangle:
+        case _FullMatrix():
+            return sparse, csr, shape, False
+        case _UpperTriangle(tag=pattern_tag):
+            upper_triangle = select_upper_triangle(pattern_tag)
+            return sparse, gather_upper_triangle(csr, upper_triangle), shape, True
 
 
 def _read_diagnostics(iparm: Array, size: int, symmetric: bool) -> SolverDiagnostics:
@@ -354,12 +373,14 @@ class Pardiso(AbstractLinearSolver[PardisoState]):
         Shared by `init` and by `update`'s rebuild path. Each of them passes the function
         that records its own generic operation, so a rebuild does not record an `init`.
         """
-        sparse, csr, shape, symmetric = _factorization_inputs(operator, tag, None)
+        sparse, csr, shape, symmetric = _read_factorization_inputs(
+            operator, tag, _InferSymmetryFromTags()
+        )
         csr = record_boundary(csr)
         indptr, indices, values = csr
         pmj = import_pardiso_mkl_jax()
         primitive = pmj.primitive
-        matrix_type = _matrix_type(pmj, symmetric)
+        matrix_type = _select_matrix_type(pmj, symmetric)
         # `analyze` and `factor` return `(token, final_iparm)`. The iparm of `factor` holds
         # the diagnostics.
         indptr, indices, values = record_operation(
@@ -487,12 +508,12 @@ class Pardiso(AbstractLinearSolver[PardisoState]):
         tag: object,
     ) -> PardisoState:
         factorization = check_numeric_factorization(state.factorization, "Pardiso")
-        sparse, csr, shape, symmetric = _factorization_inputs(
+        sparse, csr, shape, symmetric = _read_factorization_inputs(
             operator, tag, state.symmetric
         )
         indptr, indices, values = csr
         pmj = import_pardiso_mkl_jax()
-        matrix_type = _matrix_type(pmj, symmetric)
+        matrix_type = _select_matrix_type(pmj, symmetric)
         # `factor` reuses the analysis stored under the token's id, including the weighted
         # matching, and returns a fresh token for the new values. That matching was tuned
         # for the previous values, so it can be a poor fit for these ones.
@@ -569,7 +590,7 @@ class Pardiso(AbstractLinearSolver[PardisoState]):
                 indices,
                 values,
                 b[None, :],
-                matrix_type=_matrix_type(pmj, state.symmetric),
+                matrix_type=_select_matrix_type(pmj, state.symmetric),
                 # A symmetric matrix is its own transpose.
                 transpose=state.transposed and not state.symmetric,
             )
