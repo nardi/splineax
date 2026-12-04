@@ -208,7 +208,7 @@ def _reanalyze_if_unstable(
     """
     primitive = pmj.primitive
     # Reduced across a `vmap` batch so the `cond` below stays a branch (see
-    # `_reuse_or_refresh_numeric`).
+    # `refactorize_or_factorize`).
     unstable = eqxi.unvmap_any((iparm[13] > 0) | (iparm[29] != 0))
 
     def refresh() -> tuple[Any, Array]:
