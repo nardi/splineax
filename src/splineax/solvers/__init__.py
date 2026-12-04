@@ -24,6 +24,7 @@ from .direct._klu import KLU as KLU
 from .direct._pardiso import Pardiso as Pardiso
 from .direct._spsolve import Spsolve as Spsolve
 from .direct._spsolve import SpsolveReordering as SpsolveReordering
+from .direct._symbolic_analysis import SymbolicAnalysisOnly as SymbolicAnalysisOnly
 from .direct.cudss import CuDSS as CuDSS
 from .direct.cudss import CuDSSMatrixType as CuDSSMatrixType
 from .direct.cudss import CuDSSMemory as CuDSSMemory

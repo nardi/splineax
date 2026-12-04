@@ -112,6 +112,9 @@ from .solvers import (
     SupportedIterativeOptions as SupportedIterativeOptions,
 )
 from .solvers import (
+    SymbolicAnalysisOnly as SymbolicAnalysisOnly,
+)
+from .solvers import (
     linear_solve as linear_solve,
 )
 from .transform import (
