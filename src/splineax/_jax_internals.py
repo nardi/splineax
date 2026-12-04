@@ -16,7 +16,6 @@ It also describes the `scan` operands with flat trees in place of `num_consts` a
 from collections.abc import Mapping, Sequence
 from typing import Protocol, assert_never, cast
 
-from jax._src.deprecations import deprecation_getattr as deprecation_getattr
 from jax._src.interpreters.partial_eval import dce_jaxpr as dce_jaxpr
 from jax._src.interpreters.partial_eval import separate_consts as separate_consts
 from jax.extend.core import ClosedJaxpr, Jaxpr
@@ -30,7 +29,6 @@ __all__ = [
     "as_closed_jaxpr",
     "close_rule_jaxpr",
     "dce_jaxpr",
-    "deprecation_getattr",
     "extend_scan_layout",
     "match_jaxpr_type",
     "read_backward_cotangents",

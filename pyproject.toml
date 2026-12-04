@@ -81,14 +81,9 @@ ignore = ["F722"]
 # which finds undefined or unused names. I: import sorting.
 select = ["E4", "E7", "E9", "F", "I"]
 
-# The `TYPE_CHECKING` blocks for the deprecated names alias a renamed object back to its
-# old name (`from . import New as Old`), which ruff reads as an unused import.
 [tool.ruff.lint.per-file-ignores]
 "src/splineax/**/__init__.py" = ["F401"]
 "src/splineax/__init__.py" = ["F401"]
-# These modules only re-export names, partly under `typing.TYPE_CHECKING`.
-"src/splineax/operators.py" = ["F401"]
-"src/splineax/solvers.py" = ["F401"]
 
 [tool.presmod]
 test-root = "tests/unit"

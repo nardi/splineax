@@ -13,17 +13,11 @@ which records the operations that the solvers perform.
 
 Each private package re-exports the names that the other packages import. The module
 `solvers` contains the option enums of `CuDSS` and `Spsolve`, which this package does
-not export. The modules `operators` and `solvers` also contain the deprecated import
-paths of version 0.4.2.
+not export.
 """
 
-import typing
-
-from splineax._jax_internals import deprecation_getattr
-
-# `import splineax` also imports these modules, so that `splineax.solvers.KLU` works
-# without a separate import, as it did when they were packages.
-from . import operators as operators
+# `import splineax` also imports this module, so that `splineax.solvers.CuDSSReordering`
+# works without a separate import.
 from . import solvers as solvers
 from ._operators import (
     BCOOLinearOperator as BCOOLinearOperator,
@@ -177,52 +171,3 @@ __all__ = [
     "profile_solves",
     "solvers",
 ]
-
-_deprecations = {
-    "stateful_solve_transform": (
-        "splineax.stateful_solve_transform is deprecated. "
-        "Use splineax.thread_solver_state.",
-        thread_solver_state,
-    ),
-    "sparsity_pattern_tag": (
-        "splineax.sparsity_pattern_tag is deprecated. "
-        "Use splineax.create_sparsity_pattern_tag.",
-        create_sparsity_pattern_tag,
-    ),
-    "sparsity_coloring_tag": (
-        "splineax.sparsity_coloring_tag is deprecated. "
-        "Use splineax.create_sparsity_coloring_tag.",
-        create_sparsity_coloring_tag,
-    ),
-    "TrackingSolverState": (
-        "splineax.TrackingSolverState is deprecated. "
-        "Use splineax.SolutionTrackingSolverState.",
-        SolutionTrackingSolverState,
-    ),
-    "ReuseOptions": (
-        "splineax.ReuseOptions is deprecated. Use splineax.FactorizationReuseOptions.",
-        FactorizationReuseOptions,
-    ),
-}
-"""The names that this module deprecates. Each name maps to a warning message and to the
-object that the name refers to."""
-
-__getattr__ = deprecation_getattr(__name__, _deprecations)
-
-# The type checker does not read `__getattr__`, so it gets the deprecated names here.
-if typing.TYPE_CHECKING:
-    from ._operators import (
-        create_sparsity_coloring_tag as sparsity_coloring_tag,
-    )
-    from ._operators import (
-        create_sparsity_pattern_tag as sparsity_pattern_tag,
-    )
-    from ._solvers import (
-        FactorizationReuseOptions as ReuseOptions,
-    )
-    from ._solvers import (
-        SolutionTrackingSolverState as TrackingSolverState,
-    )
-    from ._transform import (
-        thread_solver_state as stateful_solve_transform,
-    )
