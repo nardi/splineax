@@ -1,0 +1,214 @@
+"""Tests for the cache of staged computations in `splineax.transform._staging`."""
+
+from __future__ import annotations
+
+import jax
+import jax.numpy as jnp
+import lineax as lx
+import pytest
+from jax.experimental.sparse import BCOO
+
+import splineax as splx
+from tests.conftest import SparseSolverCase
+from tests.unit.transform.conftest import (
+    create_first_right_hand_side,
+    create_matrix,
+    create_second_right_hand_side,
+    create_sparse_data,
+    create_sparse_indices,
+    create_two_solve_function,
+)
+
+pytestmark = pytest.mark.usefixtures("enable_x64")
+
+
+def _static_argument_fn():
+    """A function that takes its tag, solver, and two other static values as arguments."""
+    indices = create_sparse_indices()
+    traces: list[bool] = []
+
+    def function(data, b, tag, solver, label, postprocess):
+        traces.append(True)
+        operator = splx.BCOOLinearOperator(
+            BCOO((data, indices), shape=(3, 3)), tags=tag
+        )
+        solution = lx.linear_solve(operator, b, solver).value
+        return postprocess["function"](solution) if label == "apply" else solution
+
+    return function, traces
+
+
+class _UnhashableSetting:
+    """A static argument leaf that is not hashable and that equals each other instance."""
+
+    __hash__ = None
+
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, _UnhashableSetting)
+
+
+@pytest.mark.cpu_only
+def test_caches_the_staged_jaxpr_per_signature() -> None:
+    """Repeated calls with one signature stage the interpreter once; a new signature stages
+    again."""
+    tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
+    indices = create_sparse_indices()
+    traces: list[bool] = []
+
+    def fn(data, b):
+        traces.append(True)
+        operator = splx.BCOOLinearOperator(
+            BCOO((data, indices), shape=(3, 3)), tags=tag
+        )
+        return lx.linear_solve(operator, b, splx.KLU()).value
+
+    run = splx.thread_solver_state(fn)
+    run(create_sparse_data(), create_first_right_hand_side())
+    run(create_sparse_data(), create_second_right_hand_side())
+    after_same = len(traces)
+    # A different dtype is a new signature, so it stages once more.
+    run(
+        create_sparse_data().astype(jnp.float32),
+        create_first_right_hand_side().astype(jnp.float32),
+    )
+    assert after_same == 1, "same signature staged the function more than once"
+    assert len(traces) == 2, "a new signature did not stage exactly once"
+
+
+def test_accepts_static_argument_leaves(sparse_solver: SparseSolverCase) -> None:
+    """A tag, a solver, a string, and a callable are valid arguments, also under `jit`."""
+    tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
+    function, _ = _static_argument_fn()
+    run = splx.thread_solver_state(function)
+    static_arguments = (
+        tag,
+        sparse_solver.make_solver(),
+        "apply",
+        {"function": jnp.sin},
+    )
+    expected = function(
+        create_sparse_data(), create_first_right_hand_side(), *static_arguments
+    )
+    assert jnp.allclose(
+        run(create_sparse_data(), create_first_right_hand_side(), *static_arguments),
+        expected,
+        atol=1e-8,
+    )
+    jitted = jax.jit(lambda data, b: run(data, b, *static_arguments))
+    assert jnp.allclose(
+        jitted(create_sparse_data(), create_first_right_hand_side()),
+        expected,
+        atol=1e-8,
+    )
+
+
+def test_caches_the_staged_jaxpr_per_static_argument(
+    sparse_solver: SparseSolverCase,
+) -> None:
+    """Equal static leaves share one staged jaxpr, and a new static value stages again."""
+    tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
+    function, traces = _static_argument_fn()
+    run = splx.thread_solver_state(function)
+    solver = sparse_solver.make_solver()
+    run(
+        create_sparse_data(),
+        create_first_right_hand_side(),
+        tag,
+        solver,
+        "apply",
+        {"function": jnp.sin},
+    )
+    run(
+        create_sparse_data(),
+        create_second_right_hand_side(),
+        tag,
+        solver,
+        "apply",
+        {"function": jnp.sin},
+    )
+    assert len(traces) == 1, "equal static leaves staged the function more than once"
+    plain = run(
+        create_sparse_data(),
+        create_first_right_hand_side(),
+        tag,
+        solver,
+        "skip",
+        {"function": jnp.sin},
+    )
+    assert len(traces) == 2, "a new string did not stage exactly once"
+    assert jnp.allclose(
+        plain,
+        jnp.linalg.solve(create_matrix(), create_first_right_hand_side()),
+        atol=1e-8,
+    )
+    run(
+        create_sparse_data(),
+        create_first_right_hand_side(),
+        tag,
+        solver,
+        "apply",
+        {"function": jnp.cos},
+    )
+    assert len(traces) == 3, "a new callable did not stage exactly once"
+
+
+def test_caches_an_unhashable_static_leaf_by_identity(
+    sparse_solver: SparseSolverCase,
+) -> None:
+    """A static leaf that is not hashable shares a staged jaxpr only with itself."""
+    tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
+    function, traces = _static_argument_fn()
+    run = splx.thread_solver_state(function)
+    solver = sparse_solver.make_solver()
+    setting = _UnhashableSetting()
+    run(
+        create_sparse_data(),
+        create_first_right_hand_side(),
+        tag,
+        solver,
+        "skip",
+        {"function": setting},
+    )
+    run(
+        create_sparse_data(),
+        create_second_right_hand_side(),
+        tag,
+        solver,
+        "skip",
+        {"function": setting},
+    )
+    assert len(traces) == 1, "one unhashable leaf staged the function more than once"
+    run(
+        create_sparse_data(),
+        create_first_right_hand_side(),
+        tag,
+        solver,
+        "skip",
+        {"function": _UnhashableSetting()},
+    )
+    assert len(traces) == 2, "another unhashable leaf did not stage exactly once"
+
+
+def test_stages_again_when_a_profile_becomes_active(
+    sparse_solver: SparseSolverCase,
+) -> None:
+    """A jaxpr that was staged without a profile is not used while a profile records."""
+    tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
+    run = splx.thread_solver_state(
+        create_two_solve_function(tag, sparse_solver.make_solver())
+    )
+    run(
+        create_sparse_data(),
+        create_first_right_hand_side(),
+        create_second_right_hand_side(),
+    )
+    profile = splx.create_solve_profile()
+    with profile:
+        jax.block_until_ready(
+            run(
+                create_sparse_data(),
+                create_first_right_hand_side(),
+                create_second_right_hand_side(),
+            )
+        )
+    assert [record.operation for record in profile.records].count("init") == 1

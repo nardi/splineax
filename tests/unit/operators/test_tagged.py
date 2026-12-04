@@ -60,6 +60,12 @@ def jvp_operator(function, point: jax.Array, tag: object) -> lx.FunctionLinearOp
     )
 
 
+def shifted_function(point: jax.Array, args: object) -> jax.Array:
+    """A diagonal term plus a cyclic shift, whose Jacobian has two nonzeros per row."""
+    del args
+    return 4.0 * point + jnp.roll(point, 1)
+
+
 @pytest.mark.parametrize("function", [elementwise_function, banded_function])
 def test_jacobian_operator_matches_the_dense_jacobian(function) -> None:
     """A tagged `lineax.JacobianLinearOperator` materializes to its dense Jacobian."""
@@ -313,12 +319,6 @@ def test_tags_drive_property_predicates() -> None:
         elementwise_function, EVALUATION_POINT, tags=lx.diagonal_tag
     )
     assert lx.is_diagonal(diagonal) is True
-
-
-def shifted_function(point: jax.Array, args: object) -> jax.Array:
-    """A diagonal term plus a cyclic shift, whose Jacobian has two nonzeros per row."""
-    del args
-    return 4.0 * point + jnp.roll(point, 1)
 
 
 def test_entry_outside_the_pattern_gives_an_incorrect_matrix() -> None:

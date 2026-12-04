@@ -19,8 +19,7 @@ import pytest
 
 import splineax._devices as _devices_module
 import splineax.solvers._auto as _auto_module
-
-from ..fake_cudss import FakeCuDSS
+from tests.fake_cudss import FakeCuDSS
 
 NOTEBOOK = Path(__file__).parents[2] / "notebooks" / "colab_gpu_tests.ipynb"
 SANITY_CHECK_FILE = "gpu_sanity_check.py"
