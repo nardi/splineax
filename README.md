@@ -34,6 +34,16 @@ Jacobians and using them as operators.
 pip install splineax
 ```
 
+splineax supports JAX 0.10 and 0.11. JAX 0.11 needs Python 3.12 or newer. The code
+imports private names from `jax._src`, which a new JAX minor version can change. Thus a
+new JAX minor version is supported only after the tests pass on it. A JAX minor version
+that is older than two years is dropped, as
+[SPEC0](https://scientific-python.org/specs/spec-0000/) recommends.
+
+On Python 3.12 or newer, each `pardiso-mkl-jax` wheel works only with the JAX version
+that it was built against. With JAX 0.11, install `pardiso-mkl-jax` 0.3.0. With JAX
+0.10, build `pardiso-mkl-jax` from source against the installed JAX version.
+
 ## Example
 
 Solve a 10000 x 10000 system. As a dense matrix it would need 10^8 entries, but kept
