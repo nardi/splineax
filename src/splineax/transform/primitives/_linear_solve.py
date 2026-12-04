@@ -5,7 +5,7 @@ These handlers are not in the handler table of `primitives`. They rewrite the
 directly with the environment and the tangent flags of the operands.
 """
 
-from typing import Any, cast
+from typing import cast
 
 import jax
 from jax.extend.core import JaxprEqn
@@ -13,11 +13,13 @@ from jaxtyping import Array, PyTree
 from lineax import Solution
 from lineax._solution import RESULTS
 
+from splineax._typing import SolveStatistics
 from splineax.solvers._linear_solve import linear_solve as splineax_linear_solve
 from splineax.solvers._prepared_solve import solve_factorization, solve_prepared_tangent
 from splineax.solvers._protocols import StatefulSolver, TrackableState
 from splineax.transform._environment import JaxprEnvironment
 from splineax.transform._equations import (
+    JaxprValue,
     SolveArguments,
     collect_runtime_values,
     find_state_substitutions,
@@ -41,7 +43,7 @@ def thread_linear_solve(
     environment: JaxprEnvironment,
     depends_on_tangent: bool = False,
     operator_depends_on_tangent: bool = False,
-) -> list[Any]:
+) -> list[JaxprValue]:
     """Solve through `splineax.linear_solve`, threading the state in and out.
 
     The solve is staged exactly as a hand-written `splineax.linear_solve` call would
@@ -66,11 +68,12 @@ def thread_linear_solve(
         # A solve of a tangent is linear in its vector, so it goes to `lineax` directly.
         # `lineax` transposes it with `solver.transpose`, which never differentiates
         # the checks and selects inside an iterative solver. Another `custom_jvp` around
-        # the solve would differentiate them, see `solve_prepared_tangent`.
+        # the solve would differentiate them, see `solve_prepared_tangent`. The type of
+        # the threaded solver state is not known statically, so the solver is cast.
         solution = solve_prepared_tangent(
             operator,
             vector,
-            solver,
+            cast(StatefulSolver[PyTree], solver),
             dict(options),
             threaded_state.solver_state,
         )
@@ -106,9 +109,9 @@ def thread_batched_linear_solve(
     threaded_state: ThreadedSolverState,
     eqn: JaxprEqn,
     solve_eqn: JaxprEqn,
-    operands: list[Any],
+    operands: list[JaxprValue],
     environment: JaxprEnvironment,
-) -> list[Any] | None:
+) -> list[JaxprValue] | None:
     """Thread the state through a solve that `jax.vmap` batched, if only its vector is.
 
     The solve runs against the factorization in the threaded state, under `jax.vmap`
@@ -142,15 +145,15 @@ def thread_batched_linear_solve(
             return None
     vector_axes = jax.tree_util.tree_map(batch_axis, axes[2])
 
-    # The solver is a `StatefulSolver` of any state type, which the state type of this
-    # interpreter does not name.
-    updated_state: Any = cast(Any, solver).update(
+    # The type of the threaded solver state is not known statically, so the solver is
+    # cast.
+    updated_state = cast(StatefulSolver[PyTree], solver).update(
         threaded_state.solver_state, operator, dict(options)
     )
 
     def solve_vector(
         one_vector: PyTree[Array],
-    ) -> tuple[PyTree[Array], RESULTS, dict[str, Any]]:
+    ) -> tuple[PyTree[Array], RESULTS, SolveStatistics]:
         solution = solve_factorization(
             operator, one_vector, solver, dict(options), updated_state, throw
         )

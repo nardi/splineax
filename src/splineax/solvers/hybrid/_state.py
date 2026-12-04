@@ -19,10 +19,11 @@ from splineax.operators._coercion import prepare_solver_state_operator
 from splineax.solvers._diagnostics import SolverDiagnostics
 from splineax.solvers._protocols import SolutionTrackingSolverState
 
-_StateT = TypeVar("_StateT")
+DirectStateT = TypeVar("DirectStateT")
+"""The state type of the direct solver."""
 
 
-class HybridState(eqx.Module, Generic[_StateT]):
+class HybridState(eqx.Module, Generic[DirectStateT]):
     """The state of a `HybridDirectIterative` solve.
 
     It wraps the state of the direct solver, together with the operator being solved and
@@ -30,7 +31,7 @@ class HybridState(eqx.Module, Generic[_StateT]):
     `init_symbolic` has no operator and is not solvable until `update` gives it one.
     """
 
-    inner_state: _StateT
+    inner_state: DirectStateT
     """The state of the direct solver. Its factorization may be stale."""
     operator: AbstractLinearOperator | None
     """The operator that this state represents. `None` for a symbolic-only state."""
@@ -77,8 +78,8 @@ class HybridState(eqx.Module, Generic[_StateT]):
 
 
 def create_initial_hybrid_state(
-    inner_state: _StateT, operator: AbstractLinearOperator | None
-) -> HybridState[_StateT]:
+    inner_state: DirectStateT, operator: AbstractLinearOperator | None
+) -> HybridState[DirectStateT]:
     """A state whose factorization matches `operator`."""
     return HybridState(
         inner_state,

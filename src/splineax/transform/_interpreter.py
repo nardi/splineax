@@ -1,7 +1,7 @@
 """The interpreter that threads a solver state through the solves of a jaxpr."""
 
 from collections.abc import Sequence
-from typing import Any, cast
+from typing import cast
 
 import jax
 from jax.extend.core import ClosedJaxpr, Jaxpr, JaxprEqn, Primitive
@@ -10,6 +10,7 @@ from lineax._solve import linear_solve_p
 
 from splineax.transform._environment import JaxprEnvironment
 from splineax.transform._equations import (
+    JaxprValue,
     bind_linear_solve,
     collect_runtime_values,
     find_linear_solve_equation,
@@ -61,10 +62,10 @@ class StateThreadingInterpreter:
     def interpret(
         self,
         jaxpr: Jaxpr,
-        consts: Sequence[Any],
-        args: Sequence[Any],
+        consts: Sequence[JaxprValue],
+        args: Sequence[JaxprValue],
         tangent_args: Sequence[bool] = (),
-    ) -> list[Any]:
+    ) -> list[JaxprValue]:
         """Evaluate the jaxpr against these argument values, returning its output values.
 
         `tangent_args` flags the arguments that carry tangents. A solve that depends on
@@ -84,10 +85,10 @@ class StateThreadingInterpreter:
     def thread_equation(
         self,
         eqn: JaxprEqn,
-        operands: list[Any],
+        operands: list[JaxprValue],
         environment: JaxprEnvironment,
         operand_is_tangent: Sequence[bool] = (),
-    ) -> list[Any]:
+    ) -> list[JaxprValue]:
         """Produce one equation's output values, threading the state through a matched solve.
 
         A matched `linear_solve_p` is threaded, and so is a matched solve that `jax.vmap`
@@ -145,12 +146,12 @@ class StateThreadingInterpreter:
     def interpret_nested_body(
         self,
         jaxpr: Jaxpr,
-        consts: Sequence[Any],
-        operands: Sequence[Any],
-        state_leaves: list[Any],
+        consts: Sequence[JaxprValue],
+        operands: Sequence[JaxprValue],
+        state_leaves: list[JaxprValue],
         state_treedef: jax.tree_util.PyTreeDef,
         tangent_args: Sequence[bool] = (),
-    ) -> tuple[list[Any], list[Any], jax.tree_util.PyTreeDef]:
+    ) -> tuple[list[JaxprValue], list[JaxprValue], jax.tree_util.PyTreeDef]:
         """Interpret a nested body seeded with the carried state, returning its outputs.
 
         Runs a child interpreter over the body, threading the state rebuilt from

@@ -5,8 +5,6 @@ with different step caps. This module contains that iteration, so that the solve
 contains only the decisions between the two.
 """
 
-from typing import Any
-
 import jax
 import jax.numpy as jnp
 from jaxtyping import Array, Bool, Float, Int, PyTree
@@ -15,18 +13,20 @@ from lineax import (
 )
 from lineax._solve import AbstractLinearSolver
 
+from splineax._typing import SolverOptions
 from splineax.solvers._protocols import SparseLinearSolver
 from splineax.solvers.hybrid._preconditioner import FactorizationInverse
+from splineax.solvers.hybrid._state import DirectStateT
 from splineax.solvers.iterative._residual import compute_residual_norm
 
 
 def iterate_with_factorization(
-    direct: SparseLinearSolver[Any],
-    solver: AbstractLinearSolver[Any],
+    direct: SparseLinearSolver[DirectStateT],
+    solver: AbstractLinearSolver[PyTree],
     operator: AbstractLinearOperator,
     vector: PyTree[Array],
     inner_state: PyTree[Array],
-    options: dict[str, Any],
+    options: SolverOptions,
     threshold: Float[Array, ""],
     max_restarts: int,
     positive_semidefinite: bool,

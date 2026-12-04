@@ -1,7 +1,8 @@
 import dataclasses
 import importlib.util
 from collections.abc import Callable
-from typing import Any
+from types import ModuleType
+from typing import TYPE_CHECKING
 
 import equinox as eqx
 import equinox.internal as eqxi
@@ -22,6 +23,7 @@ from lineax._solver.misc import (
 
 from splineax._devices import ensure_device_platform
 from splineax._dtypes import is_complex_dtype
+from splineax._typing import SolverOptions, SolveStatistics
 from splineax.operators._coercion import convert_to_sparse_operator
 from splineax.operators._sparse_formats import (
     extract_csr_arrays,
@@ -75,6 +77,10 @@ from splineax.solvers.direct._validation import (
     check_square_sparsity_pattern,
 )
 
+if TYPE_CHECKING:
+    from pardiso_mkl_jax import MatrixType
+    from pardiso_mkl_jax.primitive import FactorizationToken
+
 # `indptr`, `indices`, `values`: the matrix in CSR form.
 _CSR = tuple[Integer[Array, " n+1"], Integer[Array, " nse"], Inexact[Array, " nse"]]
 
@@ -91,7 +97,7 @@ def is_pardiso_available() -> bool:
     return importlib.util.find_spec("pardiso_mkl_jax") is not None
 
 
-def import_pardiso_mkl_jax():
+def import_pardiso_mkl_jax() -> ModuleType:
     # Lazy import: deferred until a Pardiso solve actually runs. Importing splineax, or
     # even constructing a `Pardiso`, never loads the MKL runtime unless the solver is
     # used (mirrors `_klu.py`'s `import_klujax()`).
@@ -158,7 +164,7 @@ def _select_factored_triangle(
     return _UpperTriangle(tag)
 
 
-def _select_matrix_type(pmj: Any, symmetric: bool) -> Any:
+def _select_matrix_type(pmj: ModuleType, symmetric: bool) -> "MatrixType":
     """Select the Pardiso matrix type for a state, indefinite for every symmetric matrix.
 
     The indefinite type is also used for a positive semidefinite matrix, since only it
@@ -221,13 +227,13 @@ def _read_diagnostics(iparm: Array, size: int, symmetric: bool) -> SolverDiagnos
 
 
 def _reanalyze_if_unstable(
-    pmj: Any,
-    token: Any,
+    pmj: ModuleType,
+    token: "FactorizationToken",
     iparm: Array,
     indptr: Array,
     indices: Array,
     values: Array,
-) -> tuple[Any, Array]:
+) -> tuple["FactorizationToken", Array]:
     """Redo the analysis for these values if the reused matching factored badly.
 
     A `factor` that reuses a matching tuned for older values can perturb tiny pivots or
@@ -244,7 +250,7 @@ def _reanalyze_if_unstable(
     # `refactorize_or_factorize`).
     unstable = eqxi.unvmap_any((iparm[13] > 0) | (iparm[29] != 0))
 
-    def refresh() -> tuple[Any, Array]:
+    def refresh() -> tuple["FactorizationToken", Array]:
         reanalyzed, _ = primitive.reanalyze(
             token,
             indptr,
@@ -274,7 +280,7 @@ class PardisoNumericFactorization(eqx.Module):
     tagged lineax operator is stored as the sparse matrix it materialises to."""
     csr: _CSR
     """The sorted CSR triple."""
-    token: Any
+    token: "FactorizationToken"
     """The `pardiso_mkl_jax` FactorizationToken."""
     packed_structures: PackedStructures
     """The lineax structure for ravel and unravel."""
@@ -299,7 +305,7 @@ class PardisoState(eqx.Module):
     diagnostics: SolverDiagnostics = eqx.field(default_factory=SolverDiagnostics)
     """What the factorization reports, empty unless the matrix is factored as symmetric."""
 
-    def track(self, solution: Any) -> "PardisoState":
+    def track(self, solution: PyTree[Array]) -> "PardisoState":
         """Return a copy of the state dependent on `solution`.
 
         Accepts the lineax `Solution` or a bare value pytree. A no-op when no analysis
@@ -408,7 +414,7 @@ class Pardiso(AbstractLinearSolver[PardisoState]):
         )
 
     def init(
-        self, operator: AbstractLinearOperator, options: dict[str, Any] = {}
+        self, operator: AbstractLinearOperator, options: SolverOptions = {}
     ) -> PardisoState:
         del options
         check_square_operator(operator, "Pardiso")
@@ -419,7 +425,7 @@ class Pardiso(AbstractLinearSolver[PardisoState]):
         )
 
     def init_symbolic(
-        self, sparsity: SparsityPatternLike, options: dict[str, Any] = {}
+        self, sparsity: SparsityPatternLike, options: SolverOptions = {}
     ) -> PardisoState:
         """Record the pattern for reuse, deferring analysis to the first `update`.
 
@@ -454,8 +460,8 @@ class Pardiso(AbstractLinearSolver[PardisoState]):
         state: PardisoState,
         operator: AbstractLinearOperator,
         vector: PyTree[Array],
-        options: dict[str, Any],
-    ) -> tuple[PyTree[Array], RESULTS, dict[str, Any], PardisoState]:
+        options: SolverOptions,
+    ) -> tuple[PyTree[Array], RESULTS, SolveStatistics, PardisoState]:
         """Update `state` for `operator`, then solve. See `update_then_compute`."""
         return update_then_compute(self, state, operator, vector, options)
 
@@ -463,7 +469,7 @@ class Pardiso(AbstractLinearSolver[PardisoState]):
         self,
         state: PardisoState,
         operator: AbstractLinearOperator,
-        options: dict[str, Any] = {},
+        options: SolverOptions = {},
     ) -> PardisoState:
         """Fold a new operator into `state`, reusing the analysis where the pattern holds.
 
@@ -567,8 +573,8 @@ class Pardiso(AbstractLinearSolver[PardisoState]):
         self,
         state: PardisoState,
         vector: PyTree[Array],
-        options: dict[str, Any],
-    ) -> tuple[PyTree[Array], RESULTS, dict[str, Any]]:
+        options: SolverOptions,
+    ) -> tuple[PyTree[Array], RESULTS, SolveStatistics]:
         del options
         factorization = check_numeric_factorization(state.factorization, "Pardiso")
         with compute_scope(vector, after=state) as vector:
@@ -615,8 +621,8 @@ class Pardiso(AbstractLinearSolver[PardisoState]):
         return True
 
     def transpose(
-        self, state: PardisoState, options: dict[str, Any]
-    ) -> tuple[PardisoState, dict[str, Any]]:
+        self, state: PardisoState, options: SolverOptions
+    ) -> tuple[PardisoState, SolverOptions]:
         del options
         # `pardiso_mkl_jax` solves against A^T natively with the same factorization, so
         # transposing is pure metadata: flip `transposed`, transpose the packed
@@ -641,8 +647,8 @@ class Pardiso(AbstractLinearSolver[PardisoState]):
         return transposed_state, {}
 
     def conj(
-        self, state: PardisoState, options: dict[str, Any]
-    ) -> tuple[PardisoState, dict[str, Any]]:
+        self, state: PardisoState, options: SolverOptions
+    ) -> tuple[PardisoState, SolverOptions]:
         del options
         # Real-only solver (see the class docstring), so conjugation is a no-op.
         return state, {}

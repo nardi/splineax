@@ -1,6 +1,6 @@
 import dataclasses
 from collections.abc import Callable
-from typing import Any
+from types import ModuleType
 
 import equinox as eqx
 import jax.numpy as jnp
@@ -20,6 +20,7 @@ from lineax._solver.misc import (
 
 from splineax._devices import ensure_device_platform
 from splineax._dtypes import is_complex_dtype
+from splineax._typing import SolverOptions, SolveStatistics
 from splineax.operators._coercion import convert_to_sparse_operator
 from splineax.operators._sparse_formats import extract_coo_arrays
 from splineax.operators._sparsity_pattern_tags import find_sparsity_pattern_tag
@@ -65,7 +66,7 @@ from splineax.solvers.direct._validation import (
 _COO = tuple[Integer[Array, " a"], Integer[Array, " b"], Inexact[Array, " nse"]]
 
 
-def import_klujax():
+def import_klujax() -> ModuleType:
     # Lazy import: deferred until a KLU solve actually runs, so importing splineax never
     # pays for loading klujax's compiled extension unless the solver is used.
     import klujax
@@ -126,7 +127,7 @@ class KLUState(eqx.Module):
     diagnostics: SolverDiagnostics = eqx.field(default_factory=SolverDiagnostics)
     """Always empty, since KLU reports nothing about its factorization."""
 
-    def track(self, solution: Any) -> "KLUState":
+    def track(self, solution: PyTree[Array]) -> "KLUState":
         """Return a copy of the state dependent on `solution`.
 
         Accepts the lineax `Solution` or a bare value pytree. The state becomes dependent
@@ -163,7 +164,7 @@ class KLUState(eqx.Module):
 
 
 def _refactor_or_factor(
-    klujax: Any,
+    klujax: ModuleType,
     row: Array,
     col: Array,
     values: Array,
@@ -218,7 +219,7 @@ class KLU(AbstractLinearSolver[KLUState]):
     """
 
     def init(
-        self, operator: AbstractLinearOperator, options: dict[str, Any] = {}
+        self, operator: AbstractLinearOperator, options: SolverOptions = {}
     ) -> KLUState:
         return self._analyze_and_factor(
             operator,
@@ -229,7 +230,7 @@ class KLU(AbstractLinearSolver[KLUState]):
     def _analyze_and_factor(
         self,
         operator: AbstractLinearOperator,
-        options: dict[str, Any],
+        options: SolverOptions,
         record_boundary: Callable[[_COO], _COO],
     ) -> KLUState:
         """Analyze and factor `operator` into a ready-to-solve state.
@@ -264,7 +265,7 @@ class KLU(AbstractLinearSolver[KLUState]):
         )
 
     def init_symbolic(
-        self, sparsity: SparsityPatternLike, options: dict[str, Any] = {}
+        self, sparsity: SparsityPatternLike, options: SolverOptions = {}
     ) -> KLUState:
         """Analyze a sparsity pattern into a symbolic-only state, no values yet.
 
@@ -300,8 +301,8 @@ class KLU(AbstractLinearSolver[KLUState]):
         state: KLUState,
         operator: AbstractLinearOperator,
         vector: PyTree[Array],
-        options: dict[str, Any],
-    ) -> tuple[PyTree[Array], RESULTS, dict[str, Any], KLUState]:
+        options: SolverOptions,
+    ) -> tuple[PyTree[Array], RESULTS, SolveStatistics, KLUState]:
         """Update `state` for `operator`, then solve. See `update_then_compute`."""
         return update_then_compute(self, state, operator, vector, options)
 
@@ -309,7 +310,7 @@ class KLU(AbstractLinearSolver[KLUState]):
         self,
         state: KLUState,
         operator: AbstractLinearOperator,
-        options: dict[str, Any] = {},
+        options: SolverOptions = {},
     ) -> KLUState:
         """Fold a new operator into `state`, reusing the analysis where the pattern holds.
 
@@ -350,7 +351,7 @@ class KLU(AbstractLinearSolver[KLUState]):
         state: KLUState,
         operator: AbstractLinearOperator,
         tag: object,
-        options: dict[str, Any],
+        options: SolverOptions,
     ) -> KLUState:
         del options
         sparse = convert_to_sparse_operator(operator, "KLU")
@@ -387,8 +388,8 @@ class KLU(AbstractLinearSolver[KLUState]):
         self,
         state: KLUState,
         vector: PyTree[Array],
-        options: dict[str, Any],
-    ) -> tuple[PyTree[Array], RESULTS, dict[str, Any]]:
+        options: SolverOptions,
+    ) -> tuple[PyTree[Array], RESULTS, SolveStatistics]:
         del options
         factorization = check_numeric_factorization(state.factorization, "KLU")
         with compute_scope(vector, after=state) as vector:
@@ -428,8 +429,8 @@ class KLU(AbstractLinearSolver[KLUState]):
         return True
 
     def transpose(
-        self, state: KLUState, options: dict[str, Any]
-    ) -> tuple[KLUState, dict[str, Any]]:
+        self, state: KLUState, options: SolverOptions
+    ) -> tuple[KLUState, SolverOptions]:
         del options
         # Reuse the factorization unchanged and let `tsolve` handle the transposed
         # direction. `coo` stays A's own arrays, which `tsolve` needs.
@@ -453,8 +454,8 @@ class KLU(AbstractLinearSolver[KLUState]):
         return transposed_state, {}
 
     def conj(
-        self, state: KLUState, options: dict[str, Any]
-    ) -> tuple[KLUState, dict[str, Any]]:
+        self, state: KLUState, options: SolverOptions
+    ) -> tuple[KLUState, SolverOptions]:
         del options
         factorization = state.factorization
         match factorization:

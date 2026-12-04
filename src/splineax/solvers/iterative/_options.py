@@ -5,9 +5,10 @@ solver selects. The classes are separate from the hybrid solver, so that a user 
 create them without the hybrid solver.
 """
 
-from typing import Any, Protocol, runtime_checkable
+from typing import Protocol, runtime_checkable
 
 import equinox as eqx
+from jaxtyping import PyTree
 from lineax import CG, GMRES, BiCGStab
 from lineax._solve import AbstractLinearSolver
 
@@ -28,7 +29,7 @@ class IterativeOptions(Protocol):
 
     def build(
         self, relative_tolerance: float, max_steps: int
-    ) -> AbstractLinearSolver[Any]:
+    ) -> AbstractLinearSolver[PyTree]:
         """Build the solver, with a relative tolerance and a step cap."""
         ...
 
@@ -50,7 +51,7 @@ class RichardsonOptions(eqx.Module):
 
     def build(
         self, relative_tolerance: float, max_steps: int
-    ) -> AbstractLinearSolver[Any]:
+    ) -> AbstractLinearSolver[PyTree]:
         return Richardson(rtol=relative_tolerance, max_steps=max_steps)
 
 
@@ -75,7 +76,7 @@ class GMRESOptions(eqx.Module):
 
     def build(
         self, relative_tolerance: float, max_steps: int
-    ) -> AbstractLinearSolver[Any]:
+    ) -> AbstractLinearSolver[PyTree]:
         return GMRES(
             rtol=relative_tolerance,
             atol=0.0,
@@ -104,7 +105,7 @@ class CGOptions(eqx.Module):
 
     def build(
         self, relative_tolerance: float, max_steps: int
-    ) -> AbstractLinearSolver[Any]:
+    ) -> AbstractLinearSolver[PyTree]:
         return CG(rtol=relative_tolerance, atol=0.0, max_steps=max_steps)
 
 
@@ -125,7 +126,7 @@ class BiCGStabOptions(eqx.Module):
 
     def build(
         self, relative_tolerance: float, max_steps: int
-    ) -> AbstractLinearSolver[Any]:
+    ) -> AbstractLinearSolver[PyTree]:
         return BiCGStab(rtol=relative_tolerance, atol=0.0, max_steps=max_steps)
 
 

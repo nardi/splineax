@@ -18,7 +18,6 @@ whenever a direct solve followed by refinement would.
 
 import dataclasses
 from functools import cached_property
-from typing import Any
 
 import equinox as eqx
 import equinox.internal as eqxi
@@ -33,6 +32,7 @@ from lineax._misc import inexact_asarray
 from lineax._solution import RESULTS
 from lineax._solve import AbstractLinearSolver
 
+from splineax._typing import SolverOptions, SolveStatistics
 from splineax.operators._coercion import prepare_solver_state_operator
 from splineax.operators._sparsity_patterns import SparsityPatternLike
 from splineax.profiling._recording import compute_scope, record_operation
@@ -52,7 +52,11 @@ from splineax.solvers.hybrid._factorization_reuse import (
     update_reuse_counters,
 )
 from splineax.solvers.hybrid._iteration import iterate_with_factorization
-from splineax.solvers.hybrid._state import HybridState, create_initial_hybrid_state
+from splineax.solvers.hybrid._state import (
+    DirectStateT,
+    HybridState,
+    create_initial_hybrid_state,
+)
 from splineax.solvers.iterative._options import (
     CGOptions,
     GMRESOptions,
@@ -66,7 +70,7 @@ from splineax.solvers.iterative._residual import (
 )
 
 
-class HybridDirectIterative(AbstractLinearSolver[HybridState[Any]]):
+class HybridDirectIterative(AbstractLinearSolver[HybridState[DirectStateT]]):
     """A direct solver and an iterative solver that share one factorization.
 
     The direct solver factors the matrix, and the iterative solver uses that
@@ -88,8 +92,8 @@ class HybridDirectIterative(AbstractLinearSolver[HybridState[Any]]):
     The wrapped solver must be square and nonsingular.
     """
 
-    direct: SparseLinearSolver[Any]
-    """The direct solver. Its state type depends on the solver, so it is not narrowed."""
+    direct: SparseLinearSolver[DirectStateT]
+    """The direct solver."""
     iterative: SupportedIterativeOptions = GMRESOptions()
     """The iterative solver, with the options that are specific to it."""
     reuse_direct: bool | FactorizationReuseOptions = True
@@ -99,12 +103,12 @@ class HybridDirectIterative(AbstractLinearSolver[HybridState[Any]]):
     """The target relative residual, `||b - A x|| <= tol * ||b||`."""
 
     @cached_property
-    def _stale_solver(self) -> AbstractLinearSolver[Any]:
+    def _stale_solver(self) -> AbstractLinearSolver[PyTree]:
         """The iterative solver for a factorization of an earlier operator."""
         return self.iterative.build(self.tol, self.iterative.max_steps_stale)
 
     @cached_property
-    def _fresh_solver(self) -> AbstractLinearSolver[Any]:
+    def _fresh_solver(self) -> AbstractLinearSolver[PyTree]:
         """The iterative solver for a factorization of the current operator."""
         return self.iterative.build(self.tol, self.iterative.max_steps)
 
@@ -114,15 +118,15 @@ class HybridDirectIterative(AbstractLinearSolver[HybridState[Any]]):
         return select_reuse_options(self.reuse_direct)
 
     def init(
-        self, operator: AbstractLinearOperator, options: dict[str, Any] = {}
-    ) -> HybridState[Any]:
+        self, operator: AbstractLinearOperator, options: SolverOptions = {}
+    ) -> HybridState[DirectStateT]:
         return create_initial_hybrid_state(
             self.direct.init(operator, options), operator
         )
 
     def init_symbolic(
-        self, sparsity: SparsityPatternLike, options: dict[str, Any] = {}
-    ) -> HybridState[Any]:
+        self, sparsity: SparsityPatternLike, options: SolverOptions = {}
+    ) -> HybridState[DirectStateT]:
         """Analyze a sparsity pattern through the direct solver.
 
         The state has no operator, so `update` must give it one before a solve. This raises
@@ -134,10 +138,10 @@ class HybridDirectIterative(AbstractLinearSolver[HybridState[Any]]):
 
     def update(
         self,
-        state: HybridState[Any],
+        state: HybridState[DirectStateT],
         operator: AbstractLinearOperator,
-        options: dict[str, Any] = {},
-    ) -> HybridState[Any]:
+        options: SolverOptions = {},
+    ) -> HybridState[DirectStateT]:
         """Fold a new operator into `state` through the direct solver.
 
         This makes a new factorization, so the returned state is not stale. It returns the
@@ -150,11 +154,11 @@ class HybridDirectIterative(AbstractLinearSolver[HybridState[Any]]):
 
     def update_and_compute(
         self,
-        state: HybridState[Any],
+        state: HybridState[DirectStateT],
         operator: AbstractLinearOperator,
         vector: PyTree[Array],
-        options: dict[str, Any],
-    ) -> tuple[PyTree[Array], RESULTS, dict[str, Any], HybridState[Any]]:
+        options: SolverOptions,
+    ) -> tuple[PyTree[Array], RESULTS, SolveStatistics, HybridState[DirectStateT]]:
         """Fold `operator` into `state` and solve, keeping the factorization if it suffices.
 
         When reuse applies, the factorization stays and the iterative solve decides whether
@@ -186,10 +190,10 @@ class HybridDirectIterative(AbstractLinearSolver[HybridState[Any]]):
 
     def compute(
         self,
-        state: HybridState[Any],
+        state: HybridState[DirectStateT],
         vector: PyTree[Array],
-        options: dict[str, Any],
-    ) -> tuple[PyTree[Array], RESULTS, dict[str, Any]]:
+        options: SolverOptions,
+    ) -> tuple[PyTree[Array], RESULTS, SolveStatistics]:
         """Solve against `state`.
 
         A stale factorization that fails to reach the tolerance is made again for this
@@ -201,10 +205,10 @@ class HybridDirectIterative(AbstractLinearSolver[HybridState[Any]]):
 
     def _solve(
         self,
-        state: HybridState[Any],
+        state: HybridState[DirectStateT],
         vector: PyTree[Array],
-        options: dict[str, Any],
-    ) -> tuple[PyTree[Array], RESULTS, dict[str, Any], HybridState[Any]]:
+        options: SolverOptions,
+    ) -> tuple[PyTree[Array], RESULTS, SolveStatistics, HybridState[DirectStateT]]:
         """Solve against `state` and return the solution, result, statistics and new state.
 
         With reuse off, this is one iterative solve against the current factorization.
@@ -335,8 +339,8 @@ class HybridDirectIterative(AbstractLinearSolver[HybridState[Any]]):
         return checked, result, stats, new_state
 
     def transpose(
-        self, state: HybridState[Any], options: dict[str, Any]
-    ) -> tuple[HybridState[Any], dict[str, Any]]:
+        self, state: HybridState[DirectStateT], options: SolverOptions
+    ) -> tuple[HybridState[DirectStateT], SolverOptions]:
         inner_state = state.inner_state
         operator = state.operator
         if operator is not None:
@@ -360,8 +364,8 @@ class HybridDirectIterative(AbstractLinearSolver[HybridState[Any]]):
         )
 
     def conj(
-        self, state: HybridState[Any], options: dict[str, Any]
-    ) -> tuple[HybridState[Any], dict[str, Any]]:
+        self, state: HybridState[DirectStateT], options: SolverOptions
+    ) -> tuple[HybridState[DirectStateT], SolverOptions]:
         inner_state, conjugated_options = self.direct.conj(state.inner_state, options)
         operator = None if state.operator is None else conj(state.operator)
         return (
