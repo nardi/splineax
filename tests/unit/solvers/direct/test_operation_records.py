@@ -41,7 +41,7 @@ def test_update_reuses_analysis_on_shared_pattern(enable_x64: None) -> None:
     reason = refactors[0].outputs["reason"]
     assert isinstance(reason, str) and "stable" in reason
     # The refactor reports the rebuild reason of the numeric handle it refreshed.
-    assert refactors[0].outputs["rebuild"] == 0
+    assert refactors[0].outputs["rebuild"] == "none"
     # Reusing the analysis means no second analyze was recorded.
     assert list_operations(profile).count("analyze") == 1
 

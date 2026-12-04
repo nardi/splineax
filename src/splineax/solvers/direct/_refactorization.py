@@ -51,7 +51,7 @@ class SolverOperationRecorder(Protocol):
         operation: str,
         solver: str,
         *,
-        outputs: Callable[[ProfileFields], Mapping[str, str]],
+        outputs: Callable[[ProfileFields], ProfileFields],
         dynamic: Mapping[str, Array],
     ) -> TokenT: ...
 
@@ -65,13 +65,15 @@ def refactorize_or_factorize(
     solver: str,
     refactorization_succeeded: Bool[Array, "*right_hand_sides"] | bool = True,
     dynamic: Mapping[str, Array] | None = None,
+    convert_dynamic_fields: Callable[[ProfileFields], ProfileFields] | None = None,
 ) -> TokenT:
     """Return `refactorized` if its pivots are stable, else the result of `factorize`.
 
     The pivots are stable when `refactorization_succeeded` is true and
     `reciprocal_condition` is above `REFACTORIZATION_RCOND_FLOOR`. The choice is
     recorded as `operation` of `solver` with `record`, together with the values in
-    `dynamic`.
+    `dynamic`. `convert_dynamic_fields` receives these values on the host and returns
+    the fields that replace them in the record, for example the name of a status code.
     """
     # Under `vmap` the status and condition are batched. The reduction over the batch
     # keeps the `cond` below a real branch, because a batched predicate turns it into a
@@ -101,6 +103,7 @@ def refactorize_or_factorize(
                 f"Pivots stable: no error and rcond > {floor:g}"
                 if values["reused"]
                 else f"Pivots unstable: error or rcond <= {floor:g}, factorized again"
-            )
+            ),
+            **(convert_dynamic_fields(values) if convert_dynamic_fields else {}),
         },
     )
