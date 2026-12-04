@@ -18,8 +18,8 @@ from tests.unit.solvers.conftest import (
 def test_conditional_update_selects_the_state_at_runtime(
     solver: splx.SparseLinearSolver,
 ) -> None:
-    """Under `jit` a traced predicate picks between the updated state and the old one, so
-    one compiled function covers both outcomes."""
+    """Under `jit` a traced predicate picks between the updated state and the old one,
+    so one compiled function covers both outcomes."""
     first, second = create_shared_pattern_operators()
     state = solver.init(first, {})
 

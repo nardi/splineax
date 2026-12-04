@@ -1,4 +1,5 @@
-"""Tests for the symbolic analysis reuse in `splineax.solvers.direct._symbolic_analysis`."""
+"""Tests for the symbolic analysis reuse in
+`splineax.solvers.direct._symbolic_analysis`."""
 
 from __future__ import annotations
 
@@ -48,7 +49,7 @@ class StubState:
 
 
 class StubSolver:
-    """A solver that records the operators its `update` receives and flips `transposed`."""
+    """A solver that records the operators of `update` and flips `transposed`."""
 
     def __init__(self) -> None:
         self.updates: list[lx.AbstractLinearOperator] = []
@@ -71,6 +72,7 @@ class StubSolver:
 
 
 def state_built_on(operator: BCOOLinearOperator) -> StubState:
+    """Create a `StubState` that is factorized for `operator`."""
     return StubState(
         StubFactorization(operator), False, select_content_tag(operator), (4, 4)
     )
@@ -79,6 +81,7 @@ def state_built_on(operator: BCOOLinearOperator) -> StubState:
 def fold_in(
     solver: StubSolver, state: StubState, operator: lx.AbstractLinearOperator
 ) -> StubState:
+    """Update `state` for `operator`, which has the transposed pattern of the state."""
     tag = find_sparsity_pattern_tag(operator)
     transpose = compare_transposed_patterns(state.sparsity_tag, tag)
     assert isinstance(transpose, (AlignedTranspose, ReorderedTranspose))
@@ -102,6 +105,9 @@ def test_the_state_is_updated_with_the_transposed_matrix_and_then_transposed() -
 
 
 def test_values_in_another_order_reach_the_update_in_the_state_order() -> None:
+    """An operator with the transposed pattern in another entry order is updated in the
+    entry order of the state.
+    """
     operator = create_tagged_operator(NONSYMMETRIC_MATRIX)
     stored = BCSR.fromdense((2.0 * NONSYMMETRIC_MATRIX).T)
     transposed_operator = BCSRLinearOperator(
@@ -116,6 +122,7 @@ def test_values_in_another_order_reach_the_update_in_the_state_order() -> None:
 
 
 def test_the_transpose_of_the_state_operator_needs_no_update() -> None:
+    """The transpose of the state operator gives a transposed state with no `update`."""
     operator = create_tagged_operator(NONSYMMETRIC_MATRIX)
     solver = StubSolver()
     updated_state = fold_in(solver, state_built_on(operator), operator.transpose())
@@ -126,8 +133,8 @@ def test_the_transpose_of_the_state_operator_needs_no_update() -> None:
 
 
 def test_a_transposed_state_is_updated_in_its_own_orientation() -> None:
-    """A transposed state is flipped back before its update, since the operator to fold in
-    is the matrix it factorized."""
+    """A transposed state is flipped back before its update, since the operator to fold
+    in is the matrix it factorized."""
     operator = create_tagged_operator(NONSYMMETRIC_MATRIX)
     solver = StubSolver()
     transposed_state = dataclasses.replace(state_built_on(operator), transposed=True)

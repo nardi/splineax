@@ -1,4 +1,5 @@
-"""Tests for the generic operation records in `splineax.solvers.direct._operation_records`."""
+"""Tests for the generic operation records in
+`splineax.solvers.direct._operation_records`."""
 
 from __future__ import annotations
 
@@ -18,8 +19,9 @@ from tests.unit.conftest import (
 
 @pytest.mark.cpu_only
 def test_update_reuses_analysis_on_shared_pattern(enable_x64: None) -> None:
-    """`update` on a shared tag from `create_sparsity_pattern_tag` records a `reused` outcome and a
-    `KLU.refactor` carrying a finite `rcond`, rather than a fresh analyze."""
+    """`update` on a shared tag from `create_sparsity_pattern_tag` records a `reused`
+    outcome and a `KLU.refactor` carrying a finite `rcond`, rather than a fresh
+    analyze."""
     sparsity = BCOO.fromdense(SQUARE_MATRIX)
     tag = splx.create_sparsity_pattern_tag(sparsity)
     first = splx.BCOOLinearOperator(sparsity, tags=tag)
@@ -67,8 +69,8 @@ def test_init_symbolic_is_recorded_when_no_result_uses_it(solver_name: str) -> N
 
 @pytest.mark.cpu_only
 def test_symbolic_state_records_factor_reason(enable_x64: None) -> None:
-    """A first `update` on a symbolic-only state factors (there is no numeric to refactor),
-    and the profile says so."""
+    """A first `update` on a symbolic-only state factors (there is no numeric to
+    refactor), and the profile says so."""
     sparsity = BCOO.fromdense(SQUARE_MATRIX)
     tag = splx.create_sparsity_pattern_tag(sparsity)
     operator = splx.BCOOLinearOperator(sparsity, tags=tag)
@@ -85,8 +87,8 @@ def test_symbolic_state_records_factor_reason(enable_x64: None) -> None:
 
 @pytest.mark.cpu_only
 def test_update_rebuilds_on_changed_pattern(enable_x64: None) -> None:
-    """`update` with a different sparsity pattern records a `rebuilt` outcome and re-analyzes,
-    so a lost reuse is explicit in the log."""
+    """`update` with a different sparsity pattern records a `rebuilt` outcome and
+    re-analyzes, so a lost reuse is explicit in the log."""
     first = splx.BCOOLinearOperator(BCOO.fromdense(SQUARE_MATRIX))
     # A different sparsity pattern (reversed rows), so the tags cannot match.
     second = splx.BCOOLinearOperator(BCOO.fromdense(SQUARE_MATRIX[::-1]))

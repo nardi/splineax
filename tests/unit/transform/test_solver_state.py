@@ -26,8 +26,8 @@ pytestmark = pytest.mark.usefixtures("enable_x64")
 
 @pytest.mark.cpu_only
 def test_cond_without_prior_state_raises() -> None:
-    """Threading into a `cond` needs a state already, so a first solve inside a branch with
-    no prior state raises a clear error."""
+    """Threading into a `cond` needs a state already, so a first solve inside a branch
+    with no prior state raises a clear error."""
     indices = create_sparse_indices()
 
     def fn(data, b, flag):

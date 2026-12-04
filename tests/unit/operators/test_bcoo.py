@@ -13,7 +13,7 @@ from tests.unit.operators.conftest import SQUARE_MATRIX, WIDE_MATRIX
 
 
 def test_bcoo_transpose_carries_the_transposed_tag() -> None:
-    """A transposed `BCOOLinearOperator` carries the tag of its own transposed matrix."""
+    """A transposed `BCOOLinearOperator` has the tag of the transposed matrix."""
     matrix = BCOO.fromdense(WIDE_MATRIX)
     operator = BCOOLinearOperator(matrix, create_sparsity_pattern_tag(matrix))
     transposed = operator.transpose()

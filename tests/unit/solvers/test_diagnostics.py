@@ -3,8 +3,8 @@
 `Pardiso` and `CuDSS` report the inertia of a symmetric matrix, which these tests check
 against `numpy.linalg.eigvalsh`. A solver that reports nothing holds an all-`None`
 `SolverDiagnostics`. The tests that take the `diagnostics_solver` fixture run on both
-solvers, and `CuDSS` runs only on a GPU. The `CuDSS` logic is also tested eagerly against
-the fake `spineax.cudss` module, which runs on CPU.
+solvers, and `CuDSS` runs only on a GPU. The `CuDSS` logic is also tested eagerly
+against the fake `spineax.cudss` module, which runs on CPU.
 """
 
 from __future__ import annotations
@@ -38,6 +38,7 @@ _SHIFTS = (0.0, 0.5, 1.0, 2.0, 4.0, 8.0)
 
 
 def _smallest_definite_shift(dense: np.ndarray) -> float:
+    """Return the smallest value of `_SHIFTS` that makes `dense` positive definite."""
     return next(
         shift
         for shift in _SHIFTS
@@ -66,7 +67,7 @@ def _shifted_operator_factory(dense: np.ndarray):
 
 
 def test_empty_diagnostics_has_no_leaves() -> None:
-    """An all-`None` instance has no array leaves, so it never changes a carried state."""
+    """An all-`None` instance has no leaves, so it does not change a loop carry."""
     assert jax.tree.leaves(SolverDiagnostics()) == []
 
 
@@ -109,8 +110,8 @@ def test_diagnostics_in_stats_survive_grad(
 def test_counts_match_eigenvalues(
     diagnostics_solver: splx.SparseLinearSolver, dense: np.ndarray
 ) -> None:
-    """The counts of a symmetric solver equal the signs of the eigenvalues, and the solve
-    is still correct."""
+    """The counts of a symmetric solver equal the signs of the eigenvalues, and the
+    solve is still correct."""
     operator = create_symmetric_operator(dense)
     solution, state = splx.linear_solve(
         operator, create_diagnostics_right_hand_side(dense), diagnostics_solver
@@ -153,8 +154,8 @@ def test_refactor_updates_the_counts(
 def test_shift_search_in_a_jitted_loop(
     diagnostics_solver: splx.SparseLinearSolver,
 ) -> None:
-    """A `while_loop` under `jit` raises a shift until `positive_definite` holds, carrying
-    the state and reading the flag from the stats."""
+    """A `while_loop` under `jit` raises a shift until `positive_definite` holds,
+    carrying the state and reading the flag from the stats."""
     dense = create_tridiagonal_matrix([2.0, 1.0, 3.0, 0.5, 2.5, 1.5]) - 2.6 * np.eye(6)
     operator_at = _shifted_operator_factory(dense)
     shifts = jnp.asarray(_SHIFTS)

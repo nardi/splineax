@@ -1,4 +1,5 @@
-"""Tests for `CuDSSState` and its diagnostics in `splineax.solvers.direct.cudss._state`."""
+"""Tests for `CuDSSState` and its diagnostics in
+`splineax.solvers.direct.cudss._state`."""
 
 from __future__ import annotations
 
@@ -100,8 +101,8 @@ def test_cudss_refactor_updates_the_counts(fake_cudss: FakeCuDSS) -> None:
 
 
 def test_cudss_reports_nothing_unless_asked(fake_cudss: FakeCuDSS) -> None:
-    """The diagnostics are off by default, so a symmetric state skips the query and holds
-    empty ones, and the solve returns them in the stats."""
+    """The diagnostics are off by default, so a symmetric state skips the query and
+    holds empty ones, and the solve returns them in the stats."""
     solver = CuDSS()
     state = solver.init(create_symmetric_operator(INDEFINITE_MATRIX), {})
     _, _, stats = solver.compute(
@@ -150,7 +151,8 @@ def test_gpu_psd_tag_reports_the_inertia(
 @pytest.mark.cudss_gpu
 def test_gpu_vmap_over_values_reports_the_whole_batch(enable_x64: None) -> None:
     """Batching the matrix values makes cuDSS factor one block-diagonal matrix, so each
-    element reports the counts of the whole batch and definiteness of the whole batch."""
+    element reports the counts of the whole batch and definiteness of the whole
+    batch."""
     pattern = BCOO.fromdense(jnp.asarray(INDEFINITE_MATRIX))
     on_diagonal = pattern.indices[:, 0] == pattern.indices[:, 1]
     tag = splx.create_sparsity_pattern_tag(pattern)
@@ -197,8 +199,8 @@ def test_gpu_singular_matrix_has_perturbed_pivots(enable_x64: None) -> None:
 
 
 def test_track_entangles_token_with_solution(fake_cudss: FakeCuDSS) -> None:
-    """`track` makes the token depend on the solution, so a later `factorize` that renames
-    the registry entry is ordered after the solve under jit."""
+    """`track` makes the token depend on the solution, so a later `factorize` that
+    renames the registry entry is ordered after the solve under jit."""
     first, _ = create_shared_pattern_operators()
     state = CuDSS().init(first, {})
 

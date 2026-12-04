@@ -80,7 +80,7 @@ def test_reuse_off_always_makes_a_new_factorization(
 
 @pytest.mark.cpu_only
 def test_max_reuses_forces_a_new_factorization(direct: splx.SparseLinearSolver) -> None:
-    """After `max_reuses` solves with the old factorization, the next one is made again."""
+    """After `max_reuses` solves with an old factorization, the next one factorizes."""
     operators, _ = create_perturbed_operators([0.0, 1e-3, 1e-3, 1e-3], seed=1)
     solver = HybridDirectIterative(
         direct,
@@ -98,7 +98,7 @@ def test_max_reuses_forces_a_new_factorization(direct: splx.SparseLinearSolver) 
 def test_slow_solve_makes_a_new_factorization_next(
     direct: splx.SparseLinearSolver,
 ) -> None:
-    """A solve that uses most of its steps schedules a new factorization for the next."""
+    """A solve that uses most of its steps schedules a factorization for the next."""
     operators, _ = create_perturbed_operators([0.0, 0.05, 0.05], seed=2)
     solver = HybridDirectIterative(
         direct,

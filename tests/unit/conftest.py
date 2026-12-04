@@ -56,7 +56,8 @@ RIGHT_HAND_SIDE: jax.Array = jnp.array([1.0, 2.0, 3.0, 4.0])
 
 
 def _zero_diagonal_saddle_point(half: int, seed: int) -> np.ndarray:
-    """A well-conditioned `[[0, B], [B.T, -C]]` matrix with an all-zero leading diagonal.
+    """A well-conditioned `[[0, B], [B.T, -C]]` matrix with an all-zero leading
+    diagonal.
 
     Every other reference matrix here is diagonally dominant, which is the easiest case
     a sparse direct solver ever sees. This one is the opposite: half its diagonal
@@ -101,12 +102,14 @@ COMPLEX_RIGHT_HAND_SIDE: jax.Array = jnp.array(
 def create_bcoo_operator(
     dense_matrix: jax.Array, tags: object = ()
 ) -> BCOOLinearOperator:
+    """Create a `BCOOLinearOperator` from a dense matrix."""
     return BCOOLinearOperator(BCOO.fromdense(dense_matrix), tags)
 
 
 def create_bcsr_operator(
     dense_matrix: jax.Array, tags: object = ()
 ) -> BCSRLinearOperator:
+    """Create a `BCSRLinearOperator` with sorted indices from a dense matrix."""
     # `BCSR.fromdense` builds its indices by converting from a `BCOO.fromdense`
     # result, which is already row-then-column sorted, but it never sets
     # `indices_sorted` on the `BCSR` it returns. Setting it here ourselves reflects
@@ -123,7 +126,7 @@ def create_bcsr_operator(
 
 @pytest.fixture(params=["bcoo", "bcsr"])
 def make_operator(request: pytest.FixtureRequest) -> OperatorFactory:
-    """Yields a factory that creates a sparse linear operator from a dense array."""
+    """Return a factory that creates a sparse linear operator from a dense array."""
     return {
         "bcoo": create_bcoo_operator,
         "bcsr": create_bcsr_operator,
@@ -150,16 +153,12 @@ def make_operator(request: pytest.FixtureRequest) -> OperatorFactory:
     ids=["spsolve", "klu", "pardiso", "cudss", "auto"],
 )
 def solver(request: pytest.FixtureRequest, enable_x64: None) -> lx.AbstractLinearSolver:
-    """Yields an instance of each sparse direct solver under test.
+    """Return an instance of each sparse direct solver.
 
-    `AutoSparseLinearSolver` dispatches to `Pardiso` (if installed) or `KLU` on the (CPU)
-    test platform when x64 is enabled, otherwise to `Spsolve`. `Pardiso` itself is
-    skipped when its optional dependency isn't installed, `CuDSS` when it isn't installed
-    or no CUDA GPU is visible, and both `KLU` and `Pardiso` when the default backend is
-    not CPU. Depends on `enable_x64` (from the top-level conftest) so every test using
-    this fixture runs with x64 enabled for its whole body, since `KLU`/`Pardiso` require
-    it but no longer enable it themselves. `CuDSS` has no such requirement, but running
-    under x64 does not hurt it either.
+    `AutoSparseLinearSolver` selects `Pardiso` or `KLU` on a CPU when x64 is enabled,
+    and `Spsolve` otherwise. `Pardiso` is skipped if `pardiso-mkl-jax` is not installed.
+    `CuDSS` is skipped if it is not installed or no CUDA GPU is visible. The fixture
+    requests `enable_x64`, because `KLU` and `Pardiso` require x64.
     """
     return request.param()
 
@@ -183,16 +182,20 @@ def solver(request: pytest.FixtureRequest, enable_x64: None) -> lx.AbstractLinea
 def diagnostics_solver(
     request: pytest.FixtureRequest, enable_x64: None
 ) -> lx.AbstractLinearSolver:
-    """Yields each solver that reports the inertia of a symmetric matrix."""
+    """Return each solver that reports the inertia of a symmetric matrix."""
     return request.param()
 
 
 def list_operations(profile: splx.SolveProfile) -> list[str]:
+    """Return the operation names of the records of `profile`, in order."""
     return [record.operation for record in profile.records]
 
 
 class NoSolverFilter:
-    """Sentinel distinguishing "no `solver` filter given" from the meaningful `solver=None`."""
+    """The default of the `solver` argument of `select_records`.
+
+    It is different from `solver=None`, which selects the records that have no solver.
+    """
 
 
 NO_SOLVER_FILTER = NoSolverFilter()
@@ -203,6 +206,10 @@ def select_records(
     operation: str,
     solver: str | None | NoSolverFilter = NO_SOLVER_FILTER,
 ) -> list[ProfileRecord]:
+    """Return the records of `profile` for `operation`.
+
+    If `solver` is given, only the records of that solver are returned.
+    """
     records = [r for r in profile.records if r.operation == operation]
     if not isinstance(solver, NoSolverFilter):
         records = [r for r in records if r.solver == solver]
@@ -212,8 +219,8 @@ def select_records(
 def create_chained_solves(sparsity: BCOO) -> Callable[[Array, Array], Array]:
     """Build a function that solves twice through one threaded state, then releases it.
 
-    Both operators carry `sparsity`'s indices and one shared tag, so the second solve runs
-    an `update` against the state the first solve returned.
+    Both operators carry `sparsity`'s indices and one shared tag, so the second solve
+    runs an `update` against the state the first solve returned.
     """
     tag = splx.create_sparsity_pattern_tag(sparsity)
 
@@ -251,6 +258,11 @@ JACOBIAN_RIGHT_HAND_SIDE = jnp.arange(1.0, 6.0)
 
 
 def solve_jacobian_densely(point: jax.Array, transpose: bool = False) -> np.ndarray:
+    """Solve the Jacobian system of `square_function` at `point` with NumPy.
+
+    The right-hand side is `JACOBIAN_RIGHT_HAND_SIDE`. If `transpose` is true, the
+    transposed system is solved.
+    """
     jacobian = np.asarray(
         jax.jacfwd(lambda input_point: square_function(input_point, None))(point),
         dtype=np.float64,
@@ -263,6 +275,7 @@ def solve_jacobian_densely(point: jax.Array, transpose: bool = False) -> np.ndar
 
 
 def create_tridiagonal_matrix(diagonal: list[float]) -> np.ndarray:
+    """Create a matrix with `diagonal` on the diagonal and ones next to it."""
     size = len(diagonal)
     return (
         np.diag(diagonal)
@@ -292,12 +305,14 @@ def create_symmetric_operator(
 
 
 def select_content_tag(operator: BCOOLinearOperator) -> ContentSparsityPatternTag:
+    """Return the content sparsity pattern tag of `operator`."""
     tag = select_sparsity_pattern_tag(operator.tags)
     assert isinstance(tag, ContentSparsityPatternTag)
     return tag
 
 
 def create_tagged_operator(matrix: jax.Array) -> BCOOLinearOperator:
+    """Create a `BCOOLinearOperator` of `matrix`, tagged with its sparsity pattern."""
     pattern = BCOO.fromdense(matrix)
     return BCOOLinearOperator(pattern, tags=splx.create_sparsity_pattern_tag(pattern))
 

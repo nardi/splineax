@@ -1,4 +1,5 @@
-"""Tests for the sparsity pattern tags in `splineax.operators._sparsity_pattern_tags`."""
+"""Tests for the sparsity pattern tags in
+`splineax.operators._sparsity_pattern_tags`."""
 
 import asdex
 import jax
@@ -120,7 +121,7 @@ def test_colored_pattern_with_another_direction_is_rejected() -> None:
 
 
 def test_lazy_colorings_carry_over_to_the_transpose() -> None:
-    """A coloring cached for one direction is cached for the other one on the transpose."""
+    """A coloring cached for one direction is cached for the other on the transpose."""
     tag = create_sparsity_pattern_tag(create_banded_pattern(6))
     assert isinstance(tag, ContentSparsityPatternTag)
     forward = tag.get_jacobian_coloring("fwd")
