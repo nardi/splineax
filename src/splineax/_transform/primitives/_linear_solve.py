@@ -15,8 +15,8 @@ from lineax import Solution
 from lineax._solution import RESULTS
 
 from splineax._solvers import (
+    SolutionTrackingSolverState,
     StatefulSolver,
-    TrackableState,
     solve_factorization,
     solve_prepared_tangent,
 )
@@ -177,7 +177,7 @@ def thread_batched_linear_solve(
         axis_size=eqn.params["__axis_size"],
         axis_name=eqn.params["__axis_name"],
     )(vector)
-    if isinstance(updated_state, TrackableState):
+    if isinstance(updated_state, SolutionTrackingSolverState):
         solution = Solution(
             value=value, result=result, state=updated_state, stats=stats
         )

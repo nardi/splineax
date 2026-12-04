@@ -27,7 +27,7 @@ from splineax import (
     create_sparsity_coloring_tag,
 )
 from splineax._solvers._linear_solve import linear_solve
-from splineax._solvers._protocols import StatefulSolver, TrackableState
+from splineax._solvers._protocols import SolutionTrackingSolverState, StatefulSolver
 from splineax._solvers._tangents import create_symbolic_zero_tangents, has_tangent
 
 from ..conftest import (
@@ -416,16 +416,16 @@ class TestTransforms:
         """A state without a `track` method solves and differentiates.
 
         `UntrackedJacobiSolver` has a stateful API, but its state is not a
-        `TrackableState`. A solve returns such a state and the solution of the Jacobi
-        solver. The tangent solve of `jax.jvp` reuses the state and does not track the
-        solution.
+        `SolutionTrackingSolverState`. A solve returns such a state and the solution of
+        the Jacobi solver. The tangent solve of `jax.jvp` reuses the state and does not
+        track the solution.
         """
         operator = BCOOLinearOperator(BCOO.fromdense(SQUARE_MATRIX))
         solver = UntrackedJacobiSolver()
         diagonal = jnp.diag(SQUARE_MATRIX)
 
         solution, state = splx.linear_solve(operator, RIGHT_HAND_SIDE, solver)
-        assert not isinstance(state, TrackableState)
+        assert not isinstance(state, SolutionTrackingSolverState)
         assert jnp.allclose(solution.value, RIGHT_HAND_SIDE / diagonal)
 
         _, tangent = jax.jvp(

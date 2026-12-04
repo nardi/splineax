@@ -20,7 +20,6 @@ __all__ = [
     "StatefulSolver",
     "SparseLinearSolver",
     "SolutionTrackingSolverState",
-    "TrackableState",
 ]
 
 _StateT = TypeVar("_StateT")
@@ -115,13 +114,6 @@ class StatefulSolver(Protocol[_StateT]):
     ) -> tuple[_StateT, SolverOptions]: ...
 
     def assume_full_rank(self) -> bool: ...
-
-
-@runtime_checkable
-class TrackableState(Protocol):
-    """A solver state that can order later operations after a solution."""
-
-    def track(self, solution: PyTree[Array]) -> Self: ...
 
 
 @runtime_checkable

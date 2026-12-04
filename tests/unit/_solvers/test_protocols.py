@@ -12,7 +12,6 @@ from splineax._solvers._protocols import (
     SolutionTrackingSolverState,
     SparseLinearSolver,
     StatefulSolver,
-    TrackableState,
 )
 from splineax._solvers.direct import KLU
 
@@ -97,16 +96,6 @@ class IdentitySparseSolver(IdentitySolver):
         """Return a new state, because the identity matrix needs no analysis."""
         del sparsity, options
         return ReleasableState()
-
-
-def test_state_with_track_is_trackable() -> None:
-    """A `track` method makes a state trackable.
-
-    A class with a `track` method satisfies `TrackableState` without a base class. A
-    class without the method does not satisfy it.
-    """
-    assert isinstance(TrackingOnlyState(), TrackableState)
-    assert not isinstance(object(), TrackableState)
 
 
 def test_state_with_release_tracks_a_solution() -> None:

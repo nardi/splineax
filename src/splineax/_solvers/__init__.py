@@ -22,7 +22,6 @@ from ._prepared_solve import solve_prepared_tangent as solve_prepared_tangent
 from ._protocols import SolutionTrackingSolverState as SolutionTrackingSolverState
 from ._protocols import SparseLinearSolver as SparseLinearSolver
 from ._protocols import StatefulSolver as StatefulSolver
-from ._protocols import TrackableState as TrackableState
 from ._tangents import create_zero_tangent_array as create_zero_tangent_array
 from .direct import KLU as KLU
 from .direct import CuDSS as CuDSS
@@ -59,7 +58,6 @@ __all__ = [
     "SolutionTrackingSolverState",
     "SparseLinearSolver",
     "StatefulSolver",
-    "TrackableState",
     "create_zero_tangent_array",
     "KLU",
     "CuDSS",
