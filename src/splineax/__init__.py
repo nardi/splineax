@@ -10,10 +10,6 @@ provides tooling to visualize which lower-level operations the solvers execute. 
 top-level namespace re-exports the full public API for convenience.
 """
 
-import typing
-
-from splineax._jax_internals import deprecation_getattr
-
 from .operators import (
     BCOOLinearOperator as BCOOLinearOperator,
 )
@@ -125,52 +121,3 @@ from .solvers import (
 from .transform import (
     thread_solver_state as thread_solver_state,
 )
-
-_deprecations = {
-    "stateful_solve_transform": (
-        "splineax.stateful_solve_transform is deprecated. "
-        "Use splineax.thread_solver_state.",
-        thread_solver_state,
-    ),
-    "sparsity_pattern_tag": (
-        "splineax.sparsity_pattern_tag is deprecated. "
-        "Use splineax.create_sparsity_pattern_tag.",
-        create_sparsity_pattern_tag,
-    ),
-    "sparsity_coloring_tag": (
-        "splineax.sparsity_coloring_tag is deprecated. "
-        "Use splineax.create_sparsity_coloring_tag.",
-        create_sparsity_coloring_tag,
-    ),
-    "TrackingSolverState": (
-        "splineax.TrackingSolverState is deprecated. "
-        "Use splineax.SolutionTrackingSolverState.",
-        SolutionTrackingSolverState,
-    ),
-    "ReuseOptions": (
-        "splineax.ReuseOptions is deprecated. Use splineax.FactorizationReuseOptions.",
-        FactorizationReuseOptions,
-    ),
-}
-"""The names that this module deprecates. Each name maps to a warning message and to the
-object that the name refers to."""
-
-__getattr__ = deprecation_getattr(__name__, _deprecations)
-
-# The type checker does not read `__getattr__`, so it gets the deprecated names here.
-if typing.TYPE_CHECKING:
-    from .operators import (
-        create_sparsity_coloring_tag as sparsity_coloring_tag,
-    )
-    from .operators import (
-        create_sparsity_pattern_tag as sparsity_pattern_tag,
-    )
-    from .solvers import (
-        FactorizationReuseOptions as ReuseOptions,
-    )
-    from .solvers import (
-        SolutionTrackingSolverState as TrackingSolverState,
-    )
-    from .transform import (
-        thread_solver_state as stateful_solve_transform,
-    )
