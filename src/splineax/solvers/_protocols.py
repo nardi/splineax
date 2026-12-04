@@ -111,13 +111,6 @@ class StatefulSolver(Protocol[_StateT]):
 
 
 @runtime_checkable
-class TrackableState(Protocol):
-    """A solver state that can order later operations after a solution."""
-
-    def track(self, solution: PyTree[Array]) -> Self: ...
-
-
-@runtime_checkable
 class SparseLinearSolver(StatefulSolver[_StateT], Protocol[_StateT]):
     """A `StatefulSolver` that can analyze a sparsity pattern before the matrix values
     are known.

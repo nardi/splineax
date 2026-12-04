@@ -25,7 +25,7 @@ from splineax import (
     PerformanceWarning,
     create_sparsity_coloring_tag,
 )
-from splineax.solvers._protocols import StatefulSolver, TrackableState
+from splineax.solvers._protocols import SolutionTrackingSolverState, StatefulSolver
 from splineax.solvers._tangents import create_symbolic_zero_tangents, has_tangent
 
 from ..conftest import (
@@ -588,7 +588,7 @@ def test_untracked_state_solves_and_differentiates(enable_x64: None) -> None:
     diagonal = jnp.diag(SQUARE_MATRIX)
 
     solution, state = splx.linear_solve(operator, RIGHT_HAND_SIDE, solver)
-    assert not isinstance(state, TrackableState)
+    assert not isinstance(state, SolutionTrackingSolverState)
     assert jnp.allclose(solution.value, RIGHT_HAND_SIDE / diagonal)
 
     _, tangent = jax.jvp(
