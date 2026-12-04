@@ -44,10 +44,13 @@ from splineax.solvers.direct._operation_records import (
 )
 from splineax.solvers.direct._refactorization import refactorize_or_factorize
 from splineax.solvers.direct._symbolic_analysis import (
+    SymbolicAnalysisOnly,
     check_symbolic_analysis_reuse,
+    is_factorized_operator,
     update_state_for_transposed_operator,
 )
 from splineax.solvers.direct._validation import (
+    check_numeric_factorization,
     check_square_operator,
     check_square_sparsity_pattern,
 )
@@ -85,26 +88,32 @@ def _extract_coo(
     return rows, columns, _upcast(values), shape
 
 
+class KLUNumericFactorization(eqx.Module):
+    """The matrix values and numeric factorization of a solvable KLU state."""
+
+    operator: AbstractLinearOperator
+    """The sparse operator of the factorization, so that the state holds only arrays. A
+    tagged lineax operator is stored as the sparse matrix it materialises to."""
+    coo: _COO
+    """The extracted (Ai, Aj, Ax) triple."""
+    numeric: NumericToken
+    """The numeric factorization token."""
+    packed_structures: PackedStructures
+    """The lineax structure for ravel and unravel."""
+
+
 class KLUState(eqx.Module):
     """A KLU solver state, carrying its factorization tokens.
 
-    The state has three shapes. Straight from `init_symbolic` it holds only the symbolic
-    token, with no values yet, so it is not solvable until `update` gives it an operator.
-    After `init` or `update` it also holds the values and a numeric token, ready to solve.
+    A state from `init_symbolic` holds only the symbolic token, so it is not solvable
+    until `update` gives it an operator. After `init` or `update` it also holds a
+    `KLUNumericFactorization`, ready to solve.
     """
 
-    operator: AbstractLinearOperator | None
-    """The sparse operator this state was built on, so that the state holds only arrays. A
-    tagged lineax operator is stored as the sparse matrix it materialises to. Compared by
-    identity in `update`."""
-    coo: _COO | None
-    """The extracted (Ai, Aj, Ax) triple, or None for a symbolic-only state."""
+    factorization: SymbolicAnalysisOnly | KLUNumericFactorization
+    """The numeric factorization, or `SymbolicAnalysisOnly` before any values are known."""
     symbol: SymbolToken
     """The symbolic analysis token, always present."""
-    numeric: NumericToken | None
-    """The numeric factorization token, None before any values are known."""
-    packed_structures: PackedStructures | None
-    """The lineax structure for ravel and unravel, None for a symbolic-only state."""
     shape: tuple[int, ...] = eqx.field(static=True)
     transposed: bool = eqx.field(static=True, default=False)
     sparsity_tag: object | None = eqx.field(static=True, default=None)
@@ -120,18 +129,29 @@ class KLUState(eqx.Module):
         """
         witness = create_solution_witness(solution)
         symbol = add_solution_dependency(self.symbol, witness)
-        numeric = None
-        if self.numeric is not None:
-            numeric = add_solution_dependency(self.numeric, witness)
-        return dataclasses.replace(self, symbol=symbol, numeric=numeric)
+        factorization = self.factorization
+        match factorization:
+            case SymbolicAnalysisOnly():
+                pass
+            case KLUNumericFactorization():
+                numeric = add_solution_dependency(factorization.numeric, witness)
+                factorization = dataclasses.replace(factorization, numeric=numeric)
+        return dataclasses.replace(self, factorization=factorization, symbol=symbol)
 
     def release(self) -> None:
         """Free the cache slots this state owns, ordered after any tracked solves."""
         klujax = import_klujax()
-        numeric, symbol = record_operation((self.numeric, self.symbol), "release")
-        if numeric is not None:
-            numeric, symbol = record_operation((numeric, symbol), "free_numeric", "KLU")
-            klujax.free_numeric(numeric)
+        factorization, symbol = record_operation(
+            (self.factorization, self.symbol), "release"
+        )
+        match factorization:
+            case SymbolicAnalysisOnly():
+                pass
+            case KLUNumericFactorization():
+                numeric, symbol = record_operation(
+                    (factorization.numeric, symbol), "free_numeric", "KLU"
+                )
+                klujax.free_numeric(numeric)
         symbol = record_operation(symbol, "free_symbolic", "KLU")
         klujax.free_symbolic(symbol)
 
@@ -228,11 +248,10 @@ class KLU(AbstractLinearSolver[KLUState]):
         )
         numeric = klujax.factor(row, col, values, symbol)
         return KLUState(
-            sparse,
-            (row, col, values),
+            KLUNumericFactorization(
+                sparse, (row, col, values), numeric, pack_structures(operator)
+            ),
             symbol,
-            numeric,
-            pack_structures(operator),
             shape,
             False,
             operator_pattern_tag(operator),
@@ -263,11 +282,8 @@ class KLU(AbstractLinearSolver[KLUState]):
         row, col = record_operation((row, col), "analyze", "KLU")
         symbol = import_klujax().analyze(row, col, shape[1])
         return KLUState(
-            None,
-            None,
+            SymbolicAnalysisOnly(),
             symbol,
-            None,
-            None,
             shape,
             False,
             sparsity_pattern_tag(sparsity),
@@ -295,7 +311,7 @@ class KLU(AbstractLinearSolver[KLUState]):
         the state's sparsity tag, the symbolic analysis is reused and only the numeric
         factorization is redone. Otherwise the operator is analyzed from scratch.
         """
-        if operator is state.operator:
+        if is_factorized_operator(state.factorization, operator):
             # Nothing changed, so this is a no-op.
             return record_unchanged_update(state, operator, state.shape)
         tag = operator_pattern_tag(operator)
@@ -333,26 +349,26 @@ class KLU(AbstractLinearSolver[KLUState]):
         klujax = import_klujax()
         # Reuse the stored symbolic analysis. The tag asserts the indices match the ones
         # `symbol` was analyzed with.
-        if state.numeric is None:
-            # No previous numeric factorization to reuse (a symbolic-only state from
-            # `init_symbolic`), so build one fresh against the reused analysis.
-            row, col, values, symbol = record_operation(
-                (row, col, values, state.symbol),
-                "factor",
-                "KLU",
-                outputs={"reason": "No prior factorization"},
-            )
-            numeric = klujax.factor(row, col, values, symbol)
-        else:
-            numeric = _refactor_or_factor(
-                klujax, row, col, values, state.symbol, state.numeric
-            )
+        match state.factorization:
+            case SymbolicAnalysisOnly():
+                # No previous numeric factorization to reuse, so build one against the
+                # reused analysis.
+                row, col, values, symbol = record_operation(
+                    (row, col, values, state.symbol),
+                    "factor",
+                    "KLU",
+                    outputs={"reason": "No prior factorization"},
+                )
+                numeric = klujax.factor(row, col, values, symbol)
+            case KLUNumericFactorization(numeric=previous_numeric):
+                numeric = _refactor_or_factor(
+                    klujax, row, col, values, state.symbol, previous_numeric
+                )
         return KLUState(
-            sparse,
-            (row, col, values),
+            KLUNumericFactorization(
+                sparse, (row, col, values), numeric, pack_structures(operator)
+            ),
             state.symbol,
-            numeric,
-            pack_structures(operator),
             shape,
             False,
             tag,
@@ -365,14 +381,10 @@ class KLU(AbstractLinearSolver[KLUState]):
         options: dict[str, Any],
     ) -> tuple[PyTree[Array], RESULTS, dict[str, Any]]:
         del options
-        if state.coo is None or state.packed_structures is None:
-            raise ValueError(
-                "`KLU` cannot solve with a symbolic-only state; call `update` with an "
-                "operator first."
-            )
+        factorization = check_numeric_factorization(state.factorization, "KLU")
         with compute_scope(vector, after=state) as vector:
-            row, col, values = state.coo
-            b = ravel_vector(vector, state.packed_structures)
+            row, col, values = factorization.coo
+            b = ravel_vector(vector, factorization.packed_structures)
             row, col, values, b = ensure_device_platform(
                 (row, col, values, b),
                 "cpu",
@@ -381,17 +393,7 @@ class KLU(AbstractLinearSolver[KLUState]):
             )
             klujax = import_klujax()
             b = _upcast(b)
-            # A symbolic-only tier is possible if `update` reused an analysis but the numeric
-            # token was dropped, so factor here as a fallback. Normally `numeric` is present.
-            numeric = state.numeric
-            if numeric is None:
-                row, col, values, symbol = record_operation(
-                    (row, col, values, state.symbol),
-                    "factor",
-                    "KLU",
-                    outputs={"reason": "No prior factorization"},
-                )
-                numeric = klujax.factor(row, col, values, symbol)
+            numeric = factorization.numeric
             # The `_with_status` variants also report the RebuildReason per numeric handle:
             # whether the resident factorization was reused or rebuilt from the token's
             # carried arrays. A rebuild is still correct, only slower, so the profile reports
@@ -408,7 +410,7 @@ class KLU(AbstractLinearSolver[KLUState]):
                 )
             x, rebuild = solve(numeric, b, state.symbol)
             x = record_operation(x, operation, "KLU", dynamic={"rebuild": rebuild})
-            solution = unravel_solution(x, state.packed_structures)
+            solution = unravel_solution(x, factorization.packed_structures)
             return solution, RESULTS.successful, {"diagnostics": state.diagnostics}
 
     def transposes_cheaply(self, state: KLUState) -> bool:
@@ -422,17 +424,22 @@ class KLU(AbstractLinearSolver[KLUState]):
         del options
         # Reuse the factorization unchanged and let `tsolve` handle the transposed
         # direction. `coo` stays A's own arrays, which `tsolve` needs.
-        transposed_state = KLUState(
-            state.operator,
-            state.coo,
-            state.symbol,
-            state.numeric,
-            transpose_packed_structures(state.packed_structures)
-            if state.packed_structures is not None
-            else None,
-            state.shape[::-1],
-            not state.transposed,
-            state.sparsity_tag,
+        factorization = state.factorization
+        match factorization:
+            case SymbolicAnalysisOnly():
+                pass
+            case KLUNumericFactorization():
+                factorization = dataclasses.replace(
+                    factorization,
+                    packed_structures=transpose_packed_structures(
+                        factorization.packed_structures
+                    ),
+                )
+        transposed_state = dataclasses.replace(
+            state,
+            factorization=factorization,
+            shape=state.shape[::-1],
+            transposed=not state.transposed,
         )
         return transposed_state, {}
 
@@ -440,35 +447,29 @@ class KLU(AbstractLinearSolver[KLUState]):
         self, state: KLUState, options: dict[str, Any]
     ) -> tuple[KLUState, dict[str, Any]]:
         del options
-        if state.coo is None:
-            return state, {}
-        row, col, values = state.coo
+        factorization = state.factorization
+        match factorization:
+            case SymbolicAnalysisOnly():
+                return state, {}
+            case KLUNumericFactorization():
+                pass
+        row, col, values = factorization.coo
         if not is_complex_dtype(values.dtype):
             # Real values, so conj is a no-op.
             return state, {}
-        # Complex: conjugate the values and refactor, reusing the symbolic analysis since
-        # the sparsity is unchanged.
-        conjugated = values.conj()
-        numeric = None
-        if state.numeric is not None:
-            row, col, conjugated, symbol = record_operation(
-                (row, col, conjugated, state.symbol),
-                "factor",
-                "KLU",
-                outputs={"reason": "Conjugated values"},
-            )
-            numeric = import_klujax().factor(row, col, conjugated, symbol)
-        conjugated_state = KLUState(
-            state.operator,
-            (row, col, conjugated),
-            state.symbol,
-            numeric,
-            state.packed_structures,
-            state.shape,
-            state.transposed,
-            state.sparsity_tag,
+        # Complex: conjugate the values and factor again, with the symbolic analysis,
+        # because the sparsity is unchanged.
+        row, col, conjugated, symbol = record_operation(
+            (row, col, values.conj(), state.symbol),
+            "factor",
+            "KLU",
+            outputs={"reason": "Conjugated values"},
         )
-        return conjugated_state, {}
+        numeric = import_klujax().factor(row, col, conjugated, symbol)
+        conjugated_factorization = dataclasses.replace(
+            factorization, coo=(row, col, conjugated), numeric=numeric
+        )
+        return dataclasses.replace(state, factorization=conjugated_factorization), {}
 
     def assume_full_rank(self) -> bool:
         return True

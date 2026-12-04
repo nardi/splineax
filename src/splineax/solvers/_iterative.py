@@ -56,6 +56,7 @@ from splineax.solvers._control_flow import conditional_update, select_pytree
 from splineax.solvers._diagnostics import SolverDiagnostics
 from splineax.solvers._protocols import SparseLinearSolver, TrackingSolverState
 from splineax.solvers.direct._symbolic_analysis import check_symbolic_analysis_reuse
+from splineax.solvers.direct._validation import check_numeric_factorization
 
 _StateT = TypeVar("_StateT")
 
@@ -772,12 +773,7 @@ class HybridDirectIterative(AbstractLinearSolver[HybridState[Any]]):
         With reuse on, it first tries the stale factorization with the low step cap, and
         then makes a new factorization wherever that attempt failed.
         """
-        operator = state.operator
-        if operator is None:
-            raise ValueError(
-                "`HybridDirectIterative` cannot solve with a symbolic-only state. Call "
-                "`update` with an operator first."
-            )
+        operator = check_numeric_factorization(state.operator, "HybridDirectIterative")
         # The solvers in `lineax` expect JAX arrays, as `lineax.linear_solve` converts them.
         vector = jtu.tree_map(inexact_asarray, vector)
         _check_vector_structure(operator, vector)
