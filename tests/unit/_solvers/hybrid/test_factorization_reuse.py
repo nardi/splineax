@@ -69,7 +69,7 @@ class TestReuseChecks:
         assert select_reuse_options(False) == FactorizationReuseDisabled()
         assert select_reuse_options(options) is options
         assert FactorizationReuseDisabled() is FactorizationReuseDisabled()
-        assert options.slow_fraction == 0.5
+        assert options.refactor_next_step_fraction == 0.5
 
     def test_reuse_setting_rejects_another_type(
         self,
@@ -158,7 +158,7 @@ class TestReuseCounters:
         `update_reuse_counters` adds one reuse for each solve with a stale
         factorization. A new factorization sets the counter to zero and clears `stale`.
         """
-        options = FactorizationReuseOptions(slow_fraction=None)
+        options = FactorizationReuseOptions(refactor_next_step_fraction=None)
         state = create_state(stale=True, reuses=1)
         inner_state = jnp.ones(1)
 
@@ -193,10 +193,10 @@ class TestReuseCounters:
     ) -> None:
         """A slow solve schedules a new factorization.
 
-        A solve that uses more than `slow_fraction` of the steps sets `refactor_next`. A
-        solve that uses exactly that fraction does not.
+        A solve that uses more than `refactor_next_step_fraction` of the steps sets
+        `refactor_next`. A solve that uses exactly that fraction does not.
         """
-        options = FactorizationReuseOptions(slow_fraction=0.5)
+        options = FactorizationReuseOptions(refactor_next_step_fraction=0.5)
         state = create_state(stale=True, reuses=0)
 
         def update_after(steps: int) -> HybridState[jnp.ndarray]:
@@ -315,14 +315,14 @@ class TestReuseDecisions:
         """A slow solve schedules the next factorization.
 
         A solve that uses most of its steps schedules a factorization for the next
-        solve. With a `slow_fraction` of 0.01, the second solve reuses the factorization
-        and the third solve refactors.
+        solve. With a `refactor_next_step_fraction` of 0.01, the second solve reuses the
+        factorization and the third solve refactors.
         """
         operators, _ = create_perturbed_operators([0.0, 0.05, 0.05], seed=2)
         solver = HybridDirectIterative(
             direct,
             RichardsonOptions(max_steps_stale=30),
-            reuse_direct=FactorizationReuseOptions(slow_fraction=0.01),
+            reuse_direct=FactorizationReuseOptions(refactor_next_step_fraction=0.01),
         )
 
         _, first, second = solve_sequence(solver, operators)
@@ -368,7 +368,7 @@ class TestReuseDecisions:
         solver = HybridDirectIterative(
             direct,
             RichardsonOptions(max_steps_stale=8),
-            reuse_direct=FactorizationReuseOptions(slow_fraction=None),
+            reuse_direct=FactorizationReuseOptions(refactor_next_step_fraction=None),
         )
 
         profile = splx.create_solve_profile()
