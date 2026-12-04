@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import jax
 import jax.numpy as jnp
 import lineax as lx
 import numpy as np
@@ -27,6 +28,9 @@ def test_iterative_refinement_records_steps(enable_x64: None) -> None:
     with an increasing step and a non-increasing residual, and a converged
     `refine_result`, all as `IterativeRefinement.*` operations nested under a single
     `compute`."""
+    # A solve records only if a profile is active when JAX traces it. Another test can
+    # trace the same solve without a profile, so the compiled solve is removed first.
+    jax.clear_caches()
     operator = splx.BCOOLinearOperator(BCOO.fromdense(SQUARE_MATRIX))
     solver = create_jacobi_refinement(tol=1e-8, max_steps=50)
     profile = splx.create_solve_profile()
