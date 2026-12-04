@@ -122,11 +122,15 @@ class CuDSSState(eqx.Module):
         )
 
     def release(self) -> None:
-        """Release the state's cache entry, unless traced (see
-        `release_unless_traced`)."""
-        # Under `jit` the release does not run, so the records are events that state
-        # this. Outside `jit` they follow the token like the records of any other
-        # operation.
+        """Release the state's cache entry, unless the token id is traced."""
+        # `spineax.cudss.release` calls `jax.device_get` on the token id, so it cannot
+        # run under `jit`. cuDSS has no traced release primitive, unlike the handles of
+        # klujax and Pardiso. A skipped release does not give wrong results. The cache
+        # has a size limit and removes old factorizations. If a solve needs a
+        # factorization that was removed, cuDSS computes it again, which
+        # `spineax.cudss.rebuild_count()` counts. Under `jit` the records are events
+        # that state this. Outside `jit` they follow the token like the records of any
+        # other operation.
         if isinstance(self.token.id, jax.core.Tracer):
             record_event(
                 EventRecord("release"),
@@ -135,4 +139,4 @@ class CuDSSState(eqx.Module):
             return
         token = record_operation_keeping_structure(self.token, "release")
         token = record_operation_keeping_structure(token, "release", "CuDSS")
-        _binding.release_unless_traced(_binding.import_spineax_cudss(), token)
+        _binding.import_spineax_cudss().release(token)
