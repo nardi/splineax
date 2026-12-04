@@ -1,7 +1,8 @@
-"""Solvers that only iterate, and the options of the iterative solvers.
+"""Contains the `Richardson` solver and the options for the iterative solvers that
+`HybridDirectIterative` uses.
 
-The package has no factorization code. The hybrid solver in `splineax.solvers.hybrid`
-combines these solvers with a direct solver.
+The package contains no factorization code. `HybridDirectIterative` in the `hybrid`
+package combines these iterative solvers with a direct solver.
 """
 
 from ._options import BiCGStabOptions as BiCGStabOptions

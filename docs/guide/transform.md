@@ -22,8 +22,8 @@ function.
 ## Usage
 
 Start with a function that calls `lineax.linear_solve`. When you give this to the
-transform it traces the function, and for each call of `lineax.linear_solve` it adds
-calls of `init` or `update` and of `track`, like `splx.linear_solve`. The first solve
+transform it traces the function, and for each call to `lineax.linear_solve` it adds
+calls to `init` or `update` and to `track`, like `splx.linear_solve`. The first solve
 builds the state with `init`, and every later solve passes the operator to `update`, so
 a new matrix that shares the same pattern as the previous one will reuse the previous
 analysis. The transformed function handles its arguments like `equinox.filter_jit`,
@@ -129,11 +129,11 @@ assert jnp.allclose(final, iterate(values, b1))
 
 This function solves only inside the loop, with no solve beforehand. The transform
 unrolls the first iteration to create the state, and then passes the state through the
-loop carry of the other iterations. Thus you do not need to create a state yourself. A
-`lax.while_loop` works the same way.
+loop carry that the other iterations use. Thus you do not need to create a state
+yourself. A `lax.while_loop` works the same way.
 
 A loop may also solve with a tagged `lineax.JacobianLinearOperator` that it rebuilds at
-every iteration, such as the Jacobian of a Newton step (see
+every iteration, such as the Jacobian that a Newton step needs (see
 [Operators](operators.md#jacobian-operators)). The state stores the sparse matrix that
 the operator materializes to, so the first iteration analyzes and factorizes and every
 later iteration only refactorizes.
@@ -145,7 +145,7 @@ the state it built once the function returns. Pass `return_final_state=True` to 
 state back and release it yourself.
 
 You can also pass an initial state with the `state` keyword argument, which lets you
-thread a state across successive calls of the transformed function. If you pass a state,
+thread a state across successive calls to the transformed function. If you pass a state,
 the transformed function returns the pair by default.
 
 ```{.python continuation}
@@ -198,14 +198,15 @@ each index separately. If it passes at every index, the batch reuses the factori
 ## Derivative solves
 
 You can apply `jax.jacfwd` or `jax.jacrev` to the transformed function or inside it. In
-both cases the solves of the derivative use the threaded state, so they do not analyze
-or factorize the matrix again.
+both cases the solves that compute the derivative use the threaded state, so they do not
+analyze or factorize the matrix again.
 
-The backward pass of `jax.grad` or `jax.jacrev` runs after the transformed function
+The `jax.grad` or `jax.jacrev` backward pass runs after the transformed function
 returns. The `release` at the end of the function does not depend on this pass, so it
-can run before the solve of a cotangent. The solve then finds a freed factorization and
-factorizes the matrix again, which the profile shows as `rebuild="freed"`. To prevent
-this, keep the final state and release it after the derivative:
+can run before the solve that uses a cotangent. The solve then finds a freed
+factorization and factorizes the matrix again, which the profile shows as
+`rebuild="freed"`. To prevent this, keep the final state and release it after the
+derivative:
 
 ```{.python continuation}
 def jacobian_then_release(values):
@@ -251,5 +252,5 @@ cases have limits, listed here.
 - **Loop states share one structure.** A loop carry has a fixed structure, so a state
   carried through a `scan` or `while_loop` must keep one pytree shape. A state from
   `init_symbolic` has a different structure, so the transform unrolls the first
-  iteration. If the `update` of a solver changes the structure, the transform raises an
+  iteration. If the solver `update` changes the structure, the transform raises an
   error.

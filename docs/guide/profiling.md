@@ -72,9 +72,9 @@ sequence 0
 Each operation is formatted as `operation[inputs] => (outputs)`. Each `init` (or
 `init_symbolic`) starts a new **state-sequence**, a number of operations that build on
 the same base factorization. `sparsity_hash` identifies a unique sparsity pattern: two
-operators with the same hash should reuse a single factorization (note that the value of
-the hash is arbitrary and may change between runs). `profile.records` is a flat log of
-operations, and `profile.sequences` slices it into one list per sequence:
+operators with the same hash should reuse a single factorization (note that the hash
+value is arbitrary and may change between runs). `profile.records` is a flat log that
+contains the operations, and `profile.sequences` slices it into one list per sequence:
 
 ```{.python continuation}
 assert len(profile.sequences) == 1
@@ -85,15 +85,16 @@ A *generic* operation is one of the stateful-API steps (`init`, `init_symbolic`,
 *solver-specific* operations it ran, written `SolverType.function`. The first solve
 analyzes and factorizes. The second `update` shares the pattern, so it **reuses** the
 analysis and only refactors. When printed to a terminal, the profile entries have
-different colors, which mark the more expensive operations, such as a new analysis of
-the matrix or a new factorization.
+different colors. The colors mark the more expensive operations, such as a new analysis
+or a new factorization for the matrix.
 
 ## Profiling and JIT
 
-When you profile a compiled function, the first trace of the function must also run
-while a solve profile is active. The record callbacks are added to the traced program
-only while a profile is active. A function that was traced without an active profile
-contains no callbacks, so it records nothing when it runs later, also inside a profile.
+When you profile a compiled function, JAX must also trace the function for the first
+time while a solve profile is active. The record callbacks are added to the traced
+program only while a profile is active. A function that was traced without an active
+profile contains no callbacks, so it records nothing when it runs later, also inside a
+profile.
 
 In this case, it is recommended to use the `splineax.profile_solves` decorator. If you
 apply it after `jax.jit`/`equinox.filter_jit`, the function in question will always be
@@ -133,15 +134,15 @@ When recording an operation the outputs are passed through without modification,
 forces XLA to order it after the operation itself has been executed, but before any
 further operation that depends on the outputs. XLA allows no stronger ordering. If A is
 executed before B unconditionally (i.e. not depending on compiler internals), then A
-also appears before B in the profile. If B does not consume the inputs of A, their
-ordering is arbitrary in both execution and in the profile, and this ordering does not
-necessarily have to be the same as the actual execution order.
+also appears before B in the profile. If B does not consume the outputs that A produces,
+their ordering is arbitrary in both execution and in the profile, and this ordering does
+not necessarily have to be the same as the actual execution order.
 
-When the outputs of an operation are not used at all, XLA can remove the operation (dead
-code elimination), and in this case it has to remove the record in the profile as well.
-For example, creating a solver state via `init` but then not using it to solve anything
-can drop the `init` call entirely in execution, and this will be reflected in the
-profile.
+When the outputs that an operation produces are not used at all, XLA can remove the
+operation (dead code elimination), and in this case it has to remove the record in the
+profile as well. For example, creating a solver state via `init` but then not using it
+to solve anything can drop the `init` call entirely in execution, and this will be
+reflected in the profile.
 
 When `jax.vmap` performs vectorization over a value that is emitted in the profile, such
 as `rebuild`, the profile will have one record per element in the batch dimension,
@@ -202,7 +203,7 @@ sequence 0
 
 ## Limitations
 
-- **Cached traces of `lineax.linear_solve`.** `lineax.linear_solve` is compiled with
+- **Cached `lineax.linear_solve` traces.** `lineax.linear_solve` is compiled with
   `equinox.filter_jit`, which caches one trace for each solver type and input shape. If
   the first call for a shape runs without an active profile, the cached trace contains
   no record callbacks, and the later calls for that shape record nothing, also inside a

@@ -1,9 +1,10 @@
-"""Conversions between the sparse formats that the native solver libraries read.
+"""Contains the conversions between the sparse formats that the native solver libraries
+read.
 
-klujax reads COO arrays, and pardiso_mkl_jax, spineax and `jax.experimental.sparse`
-read sorted CSR arrays. The functions here read these arrays from a sparse operator,
-sort them and transpose them. Each solver keeps its own dtype policy, so no function
-here changes the dtype of the values.
+klujax reads COO arrays, and pardiso_mkl_jax, spineax and `jax.experimental.sparse` read
+sorted CSR arrays. The functions here read these arrays from a sparse operator, sort
+them and transpose them. Each solver has its own dtype policy, so no function here
+changes the value dtype.
 """
 
 import warnings
@@ -36,20 +37,19 @@ COOArrays = tuple[
 
 
 class PerformanceWarning(UserWarning):
-    """Raised when a sparse solver has to do work that a differently prepared input
-    would have avoided.
+    """Emitted when a sparse solver does work that it can skip for an input in another
+    form.
 
-    Currently only used by `Spsolve` and `Pardiso`, when their `init` sorts an
-    unsorted `BCOO` or `BCSR` operator before solving. Both need row-major sorted
-    indices and will silently sort them for you, but doing so on every `init` is
-    wasted work if the same operator is solved more than once. Passing an
-    already-sorted matrix (for a `BCOO`, call `.sort_indices()` once yourself)
-    avoids the warning and the repeated cost.
+    `Spsolve` and `Pardiso` emit it when they sort an unsorted `BCOO` or `BCSR` matrix.
+    Both need row-major sorted indices, and sort the matrix if it is not sorted. If the
+    same operator is solved more than once, the sort is repeated for each solve. Pass an
+    already-sorted matrix (for a `BCOO`, call `.sort_indices()` once) to avoid the
+    warning and the repeated cost.
     """
 
 
 def warn_if_unsorted(matrix: BCOO | BCSR, solver_name: str) -> None:
-    """Emit a `PerformanceWarning` if the indices of `matrix` are not sorted."""
+    """Emit a `PerformanceWarning` if the indices in `matrix` are not sorted."""
     if not matrix.indices_sorted:
         warnings.warn(
             f"`{solver_name}` received a `{type(matrix).__name__}` matrix with "
@@ -61,7 +61,8 @@ def warn_if_unsorted(matrix: BCOO | BCSR, solver_name: str) -> None:
 
 
 def sort_to_bcsr(operator: SparseLinearOperator[BCOO | BCSR], solver_name: str) -> BCSR:
-    """Return the matrix of `operator` as a `BCSR` with row-major sorted indices.
+    """Return the matrix that `operator` contains as a `BCSR` with row-major sorted
+    indices.
 
     A `BCSR` that is sorted, or whose operator has the `sparse_indices_sorted` tag, is
     returned as it is. Any other matrix is sorted, and a `PerformanceWarning` is emitted
@@ -73,7 +74,7 @@ def sort_to_bcsr(operator: SparseLinearOperator[BCOO | BCSR], solver_name: str) 
             if matrix.indices_sorted or sorted_asserted:
                 return matrix
             warn_if_unsorted(matrix, solver_name)
-            # `BCSR.from_bcoo` sorts, and `BCSR` has no sort of its own.
+            # `BCSR.from_bcoo` sorts, and `BCSR` has no sort method.
             return BCSR.from_bcoo(matrix.to_bcoo())
         case BCOO() as matrix:
             if not sorted_asserted:
@@ -84,11 +85,11 @@ def sort_to_bcsr(operator: SparseLinearOperator[BCOO | BCSR], solver_name: str) 
 
 
 def extract_csr_arrays(matrix: BCSR) -> CSRArrays:
-    """Read the CSR arrays of `matrix`, with int32 indices.
+    """Read the CSR arrays from `matrix`, with int32 indices.
 
-    The gradient of the values is stopped, because the native analysis and factorization
-    have no differentiation rule. The gradient with respect to the matrix goes through
-    the operator that Lineax carries, and the factorization is a constant.
+    The gradient is stopped at the values, because the native analysis and factorization
+    have no differentiation rule. Lineax computes the gradient with respect to the
+    matrix with the operator, and the factorization is a constant.
     """
     return (
         matrix.indptr.astype(jnp.int32),
@@ -100,10 +101,10 @@ def extract_csr_arrays(matrix: BCSR) -> CSRArrays:
 def extract_coo_arrays(
     operator: SparseLinearOperator[BCOO | BCSR],
 ) -> tuple[COOArrays, tuple[int, ...]]:
-    """Read the COO arrays and the shape of `operator`, with int32 indices.
+    """Read the COO arrays and the shape from `operator`, with int32 indices.
 
-    The entries keep the order of the matrix. The gradient of the values is stopped, as
-    in `extract_csr_arrays`.
+    The entries keep the order that the matrix has. The gradient is stopped at the
+    values, as in `extract_csr_arrays`.
     """
     match operator.matrix:
         case BCSR() as matrix:
@@ -135,7 +136,7 @@ def convert_sparsity_pattern_to_csr(
     """Read a sparsity pattern as sorted CSR arrays with int32 indices, and its shape.
 
     A `BCOO`, a `BCSR` and their operators keep their values, so a symbolic analysis can
-    use representative values and the dtype of the matrix. A pattern without values gets
+    use representative values and the matrix dtype. A pattern without values gets
     float64 ones as its values.
     """
     match read_sparsity_pattern(sparsity, solver_name):
@@ -151,13 +152,13 @@ def convert_sparsity_pattern_to_csr(
 
 
 def transpose_bcsr(matrix: BCSR) -> BCSR:
-    """Return the transpose of `matrix`, with row-major sorted indices.
+    """Return `matrix` transposed, with row-major sorted indices.
 
     JAX does not implement `BCSR.transpose`, so the transpose goes through `BCOO`.
     """
     matrix_T = BCSR.from_bcoo(matrix.to_bcoo().T)
     # `BCSR.from_bcoo` sorts, but it does not set `indices_sorted` on the result. The
-    # flag lets a solver skip a sort of the transposed matrix.
+    # flag lets a solver skip the sort for the transposed matrix.
     return BCSR(
         (matrix_T.data, matrix_T.indices, matrix_T.indptr),
         shape=matrix_T.shape,
@@ -168,10 +169,11 @@ def transpose_bcsr(matrix: BCSR) -> BCSR:
 def gather_upper_triangle(
     csr: CSRArrays, selection: UpperTriangleSelection
 ) -> CSRArrays:
-    """Return the upper triangle of a sorted CSR matrix, and gather its values on the
+    """Return the upper triangle from a sorted CSR matrix, and gather its values on the
     device.
 
-    `selection` is the result of `select_upper_triangle` for the pattern of the matrix.
+    `selection` is the result that `select_upper_triangle` returns for the matrix
+    pattern.
     """
     _, _, values = csr
     padded_values = jnp.concatenate([values, jnp.zeros((1,), values.dtype)])

@@ -79,7 +79,7 @@ state.release()
 
 ## Testing on a GPU
 
-`CuDSS` calls the cuDSS library of NVIDIA, which is CUDA-only, so its tests skip on
+`CuDSS` calls the NVIDIA cuDSS library, which is CUDA-only, so its tests skip on
 ordinary (CPU) CI. The easiest way to run them for real is
 [`notebooks/colab_gpu_tests.ipynb`](notebooks/colab_gpu_tests.ipynb):
 

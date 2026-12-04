@@ -1,8 +1,9 @@
-"""The values and tangent marks of the variables of one jaxpr interpretation.
+"""Contains `JaxprEnvironment`, the values that the variables in a jaxpr have during its
+interpretation.
 
-The handlers of the linear solves change which values the variables of the old solver
-state hold. For this reason, the environment is a class that the interpreter passes to
-them, and not a local `dict` of the interpreter.
+The handlers for the linear solves replace the variable values that contain the previous
+solver state. Thus the environment is a class that the interpreter passes to them, and
+not a local `dict` in the interpreter.
 """
 
 from collections.abc import Mapping, Sequence
@@ -13,11 +14,11 @@ from splineax.transform._equations import JaxprValue
 
 
 class JaxprEnvironment:
-    """Maps the variables of a jaxpr to their values, and marks those that carry
-    tangents."""
+    """The value that each variable in a jaxpr has, and the set of variables that depend
+    on a tangent argument."""
 
     values: dict[Var, JaxprValue]
-    """The value of each variable that the interpretation has written."""
+    """The value that the interpretation has written for each variable."""
 
     tangent_variables: set[Var]
     """The variables whose value depends on a tangent argument."""
@@ -39,11 +40,11 @@ class JaxprEnvironment:
         }
 
     def read(self, atom: Var | Literal) -> JaxprValue:
-        """Return the value of a variable, or the value of a literal."""
+        """Return the value that a variable has or that a literal contains."""
         return atom.val if isinstance(atom, Literal) else self.values[atom]
 
     def read_tangent_flags(self, eqn: JaxprEqn) -> list[bool]:
-        """Return for each operand of `eqn` whether it depends on a tangent argument."""
+        """Return for each operand in `eqn` whether it depends on a tangent argument."""
         return [
             not isinstance(atom, Literal) and atom in self.tangent_variables
             for atom in eqn.invars
@@ -52,13 +53,13 @@ class JaxprEnvironment:
     def write_outputs(
         self, eqn: JaxprEqn, outputs: Sequence[JaxprValue], depends_on_tangent: bool
     ) -> None:
-        """Write the output values of `eqn`, and mark them if an operand is a
-        tangent."""
+        """Write the output values that `eqn` produces, and mark them as tangents if an
+        operand depends on a tangent."""
         if depends_on_tangent:
             self.tangent_variables.update(eqn.outvars)
         for outvar, value in zip(eqn.outvars, outputs):
             self.values[outvar] = value
 
     def substitute_values(self, substitutions: Mapping[Var, JaxprValue]) -> None:
-        """Replace the values of the variables in `substitutions`."""
+        """Replace the value that each variable in `substitutions` has."""
         self.values.update(substitutions)

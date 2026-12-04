@@ -1,7 +1,8 @@
 # Solve profiling
 
-Opt-in debugging log of the actions the sparse solvers take. See
-[the solve profile guide](../guide/profiling.md) for a walkthrough.
+A log containing the operations performed by the splineax solvers. The log is recorded
+only while a profile is active. See [the solve profile guide](../guide/profiling.md) for
+examples.
 
 ::: splineax.create_solve_profile
 

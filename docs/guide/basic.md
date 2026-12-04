@@ -82,5 +82,5 @@ x2 = lx.linear_solve(operator, b[::-1], solver=solver, state=state).value
 `init` analyzes the matrix and creates its factorization. Each solve that receives the
 `state` uses this factorization, so only the triangular solves run again. This applies
 to `KLU`, `Pardiso`, `CuDSS` and `HybridDirectIterative`. `Spsolve` factors the matrix
-in each solve. To reuse a factorization for an operator with different values, see
-[Stateful solves](stateful.md).
+in each solve. To reuse a factorization for an operator with the same sparse layout but
+different values, see [Stateful solves](stateful.md).

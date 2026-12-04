@@ -1,5 +1,5 @@
-"""The `BCOOLinearOperator`, a Lineax operator for a `jax.experimental.sparse.BCOO`
-matrix.
+"""Defines `BCOOLinearOperator`, a Lineax operator that contains a
+`jax.experimental.sparse.BCOO` matrix.
 
 The behavior that the operator has in common with `BCSRLinearOperator` is in
 `_operations.py`. This module contains only the methods that depend on the COO format.
@@ -25,11 +25,11 @@ from ._sparsity_pattern_tags import sparse_indices_sorted
 
 
 class BCOOLinearOperator(AbstractLinearOperator):
-    """Wraps a `jax.experimental.sparse.BCOO` array into a linear operator.
+    """A linear operator that contains a two-dimensional `jax.experimental.sparse.BCOO`
+    matrix.
 
-    If the matrix has shape `(a, b)` then matrix-vector multiplication (`self.mv`) is
-    defined in the usual way: as accepting a vector of shape `(b,)` and returning a
-    vector of shape `(a,)`.
+    If the matrix has shape `(a, b)`, then `mv` takes a vector with shape `(b,)` and
+    returns a vector with shape `(a,)`.
     """
 
     matrix: Inexact[BCOO, "a b"]
@@ -40,14 +40,12 @@ class BCOOLinearOperator(AbstractLinearOperator):
     ):
         """**Arguments:**
 
-        - `matrix`: a two-dimensional `BCOO` array. For an array with shape `(a, b)`
-            then this operator can perform matrix-vector products on a vector of shape
-            `(b,)` to return a vector of shape `(a,)`.
-        - `tags`: any tags indicating whether this matrix has any particular properties,
-            like symmetry or positive-definite-ness. Note that these properties are
-            unchecked and you may get incorrect values elsewhere if these tags are
-            wrong. A matrix carrying `indices_sorted` adds the `sparse_indices_sorted`
-            tag automatically, so a solver can skip its sort.
+        - `matrix`: a two-dimensional `BCOO` matrix with shape `(a, b)`.
+        - `tags`: tags that state properties that the matrix has, such as symmetry or
+            positive definiteness. The properties are not checked, and an incorrect tag
+            can give incorrect results elsewhere. If `matrix` has `indices_sorted`, the
+            operator also gets the `sparse_indices_sorted` tag, so a solver can skip its
+            sort.
         """
         if matrix.ndim != 2:
             raise ValueError(
@@ -61,7 +59,8 @@ class BCOOLinearOperator(AbstractLinearOperator):
             )
         self.matrix = matrix
         tags = _frozenset(tags)
-        # A sorted matrix lets a solver skip its sort, so record that through the tag.
+        # A solver can skip its sort for a sorted matrix, so the operator records the
+        # order with a tag.
         if matrix.indices_sorted:
             tags = tags | {sparse_indices_sorted}
         self.tags = tags

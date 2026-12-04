@@ -50,8 +50,8 @@ solver = splx.KLU()
 
 !!! warning "CPU and double precision only"
 
-    `klujax` calls a library that runs only on CPU. It does not enable the x64 mode of
-    JAX or select the CPU platform. `jax_enable_x64` must be on before you solve with
+    `klujax` calls a library that runs only on CPU. It does not enable the JAX x64 mode
+    or select the CPU platform. `jax_enable_x64` must be on before you solve with
     `KLU`, or `klujax` raises an error. `float32` / `complex64` inputs are upcast to
     `float64` / `complex128`. If you need to stay on GPU/TPU, use
     [`Spsolve`][splineax.Spsolve].
@@ -59,7 +59,7 @@ solver = splx.KLU()
 ## `Pardiso`
 
 `Pardiso` calls [`pardiso-mkl-jax`](https://github.com/nardi/pardiso-mkl-jax), bindings
-for the Pardiso direct sparse solver of Intel oneMKL. It natively supports operators in
+for the Pardiso direct sparse solver in Intel oneMKL. It natively supports operators in
 CSR form, and like `KLU` it can reuse a symbolic and/or numeric factorization across
 many solves (see [Stateful solves](stateful.md)).
 
@@ -93,7 +93,7 @@ entries, so prefer `positive` and `negative` for a matrix that has them.
 
 ## `CuDSS`
 
-`CuDSS` calls the cuDSS library of NVIDIA, a direct sparse solver with separate
+`CuDSS` calls the NVIDIA cuDSS library, a direct sparse solver with separate
 analysis, factorization and solve phases. It is the only solver in this package that
 both runs on GPU and allows real factorization reuse (see [Stateful
 solves](stateful.md)). `Spsolve` runs on GPU too, but its reuse methods are no-ops.
@@ -115,11 +115,12 @@ solver = splx.CuDSS()
 reusing = splx.CuDSS(reordering=splx.solvers.CuDSSReordering.COLAMD)
 ```
 
-The `reordering` argument selects the fill-reducing reordering of cuDSS. The default
-suits most matrices. Under `COLAMD` and `BTF_COLAMD`, cuDSS pivots globally, and an
-`update` with new values refactorizes with the previous pivots, which is cheaper than a
-new factorization. If the reciprocal condition number of the refactorization is too
-small for the new values, `update` creates a new factorization instead, like `KLU` does.
+The `reordering` argument selects the fill-reducing reordering that cuDSS uses. The
+default suits most matrices. Under `COLAMD` and `BTF_COLAMD`, cuDSS pivots globally, and
+an `update` with new values refactorizes with the previous pivots, which is cheaper than
+a new factorization. If the reciprocal condition number that the refactorization
+produces is too small for the new values, `update` creates a new factorization instead,
+like `KLU` does.
 
 `CuDSS` also selects its matrix type from the Lineax tags: LDL^T for a symmetric
 operator, Cholesky for a symmetric positive semidefinite one, and general (LU)
@@ -173,13 +174,13 @@ if diagnostics.positive_definite:
 
 A singular matrix is never reported as positive definite.
 [`HybridDirectIterative`][splineax.HybridDirectIterative], `IterativeRefinement` and
-[`AutoSparseLinearSolver`][splineax.AutoSparseLinearSolver] report the diagnostics of
-their direct solver. While `HybridDirectIterative` reuses an older factorization for a
-changed operator, the diagnostics describe that older factorization.
+[`AutoSparseLinearSolver`][splineax.AutoSparseLinearSolver] report the diagnostics that
+their direct solver reports. While `HybridDirectIterative` reuses an older factorization
+for a changed operator, the diagnostics describe that older factorization.
 
 On a GPU `AutoSparseLinearSolver` selects `CuDSS()`, which reports nothing, so construct
 `CuDSS(diagnostics=True)` to read the inertia there. Under `jax.vmap` over the matrix
-values, `CuDSS` reports the counts of the whole batch, so `positive_definite` is `True`
+values, `CuDSS` reports the counts for the whole batch, so `positive_definite` is `True`
 only when every element is definite.
 
 The diagnostics keep a fixed structure, so they can drive a loop under `jax.jit`. See
@@ -210,7 +211,8 @@ operator = splx.BCOOLinearOperator(
 solver = splx.AutoSparseLinearSolver()
 
 # Inspect the solver it will run, like lineax.AutoLinearSolver.select_solver.
-# With refinement on, this is an IterativeRefinement of the selected direct solver.
+# With refinement on, this is an `IterativeRefinement` that uses the selected direct
+# solver.
 chosen = solver.select_solver(operator)
 
 # Force a specific platform's choice.
@@ -242,13 +244,13 @@ tuned = splx.AutoSparseLinearSolver(
 A direct solver will factor a matrix, after which it is cheap to perform many solves.
 When a new matrix is provided, this factorization will need to be either updated or
 recreated. However, in an iterative procedure where the matrix values change only a
-little between updates, the factorization of the previous matrix can be used to provide
-an approximate inverse for the next one. This means that it can serve as a good
-preconditioner for an iterative solver. `HybridDirectIterative` tries to exploit this by
-pairing a direct solver with an iterative solver, and using the direct solver as the
-preconditioner for the iterative one. To limit the amount of (expensive) factorization
-operations required, it first tries to use the preconditioned iterative solve, and only
-when that is not successful updates the factorization.
+little between updates, the factorization that was created from the previous matrix can
+be used to provide an approximate inverse for the next one. This means that it can serve
+as a good preconditioner for an iterative solver. `HybridDirectIterative` tries to
+exploit this by pairing a direct solver with an iterative solver, and using the direct
+solver as the preconditioner for the iterative one. To limit the amount of (expensive)
+factorization operations required, it first tries to use the preconditioned iterative
+solve, and only when that is not successful updates the factorization.
 
 ```python
 import jax
@@ -301,8 +303,9 @@ plain `update` always creates a new factorization, and so does a differentiated 
 ### Iterative solver options
 
 The `iterative` argument selects the iterative solver, with the options that belong to
-it. Every option type has the step caps `max_steps` (for a factorization of the current
-matrix) and `max_steps_stale` (for a factorization of an earlier matrix, kept low).
+it. Every option type has the step caps `max_steps` (for a factorization that was
+created from the current matrix) and `max_steps_stale` (for a factorization that was
+created from an earlier matrix, kept low).
 
 | Options | Method | Operator |
 | --- | --- | --- |
@@ -334,8 +337,8 @@ factorization can be cheaper than the stale solve.
 A direct solve returns `x0 = solve(b)`, accurate to the backend's working precision.
 When you need more, iterative refinement improves it. It forms the residual `r = b - A
 x`, solves `A dx = r` with the same factorization, and adds the correction `x = x + dx`.
-Each step uses the existing factorization of the direct solver, so a step costs one
-matrix-vector product and one back-substitution, not a new factorization.
+Each step uses the existing factorization that the direct solver created, so a step
+costs one matrix-vector product and one back-substitution, not a new factorization.
 
 `IterativeRefinement` runs this loop with any of the direct solvers above. It stops once
 the relative residual `||b - A x|| <= tol * ||b||` is met, or after `max_steps`
@@ -361,5 +364,5 @@ will not demand it. `IterativeRefinement` has the same stateful API as its direc
 sides in the same way.
 
 `IterativeRefinement` is a
-[`HybridDirectIterative`](#hybriddirectiterative) solver with a `Richardson` iteration,
-and no reuse of the direct solver state.
+[`HybridDirectIterative`](#hybriddirectiterative) solver that has a `Richardson`
+iteration and does not reuse the direct solver state.

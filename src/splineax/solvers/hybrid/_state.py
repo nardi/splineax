@@ -1,8 +1,9 @@
-"""The state of `HybridDirectIterative`.
+"""Contains the solver state used by `HybridDirectIterative`.
 
-The state holds the state of the direct solver and the counters of the factorization
-reuse. It is separate from the solver, because the reuse decisions in
-`_factorization_reuse.py` read and update it.
+The solver state contains the solver state that the direct solver uses and the
+factorization reuse counters. It is in a separate module, because
+`_factorization_reuse.py` reads and updates it, and `_solver.py` imports
+`_factorization_reuse.py`.
 """
 
 import dataclasses
@@ -20,36 +21,38 @@ from splineax.solvers._diagnostics import SolverDiagnostics
 from splineax.solvers._protocols import SolutionTrackingSolverState
 
 DirectStateT = TypeVar("DirectStateT")
-"""The state type of the direct solver."""
+"""The type of the solver state that the direct solver uses."""
 
 
 class HybridState(eqx.Module, Generic[DirectStateT]):
-    """The state of a `HybridDirectIterative` solve.
+    """The solver state that `HybridDirectIterative` uses.
 
-    It wraps the state of the direct solver, together with the operator being solved and
-    the bookkeeping for the reuse of a factorization. A state straight from
-    `init_symbolic` has no operator and is not solvable until `update` gives it one.
+    It contains the solver state that the direct solver uses, the current operator and
+    the factorization reuse counters. A state from `init_symbolic` has no operator, so a
+    solve needs an `update` with an operator first.
     """
 
     inner_state: DirectStateT
-    """The state of the direct solver. Its factorization may be stale."""
+    """The solver state that the direct solver uses. Its factorization can be stale."""
     operator: AbstractLinearOperator | None
-    """The operator that this state represents. `None` for a symbolic-only state."""
+    """The current operator, or `None` if the state has no matrix values."""
     stale: Bool[Array, ""]
-    """Whether the factorization was made for an earlier operator."""
+    """Whether the factorization is for an earlier operator."""
     reuses: Integer[Array, ""]
-    """How many solves in a row have used the current factorization while it was
-    stale."""
+    """The number of consecutive solves that used the factorization while it was stale.
+    """
     refactor_next: Bool[Array, ""]
-    """Whether the next solve makes a new factorization before solving."""
+    """Whether the next solve makes a new factorization before it solves."""
     transposed: bool = eqx.field(default=False, static=True)
     """Whether this state solves the transposed system. A transposed state always has a
-    current factorization, since `transpose` makes a new one where it was stale."""
+    factorization for the current operator, because `transpose` factorizes a stale state
+    again."""
 
     def track(self, solution: PyTree[Array]) -> Self:
-        """Order a later `release` after `solution`, through the inner state.
+        """Return the state with `inner_state` tracked onto `solution`.
 
-        This does nothing for an inner state that owns no memory.
+        If `inner_state` is not a `SolutionTrackingSolverState`, the state is returned
+        unchanged.
         """
         inner = self.inner_state
         tracked = (
@@ -60,17 +63,17 @@ class HybridState(eqx.Module, Generic[DirectStateT]):
         return dataclasses.replace(self, inner_state=tracked)
 
     def release(self) -> None:
-        """Release the inner state, which owns any memory that this state holds."""
+        """Release `inner_state`, which contains all memory that this state uses."""
         inner = self.inner_state
         if isinstance(inner, SolutionTrackingSolverState):
             inner.release()
 
     @property
     def diagnostics(self) -> SolverDiagnostics:
-        """The diagnostics of the inner state.
+        """The diagnostics from `inner_state`.
 
-        They describe the inner factorization, which is stale while `stale` is true, so
-        they belong to an earlier operator until the next refactorization.
+        They describe the factorization that `inner_state` contains. While `stale` is
+        true, they are the diagnostics for an earlier operator.
         """
         inner = self.inner_state
         if isinstance(inner, SolutionTrackingSolverState):
@@ -81,7 +84,7 @@ class HybridState(eqx.Module, Generic[DirectStateT]):
 def create_initial_hybrid_state(
     inner_state: DirectStateT, operator: AbstractLinearOperator | None
 ) -> HybridState[DirectStateT]:
-    """A state whose factorization matches `operator`."""
+    """Return a state with `inner_state`, whose factorization is for `operator`."""
     return HybridState(
         inner_state,
         None if operator is None else prepare_solver_state_operator(operator),

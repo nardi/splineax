@@ -1,8 +1,9 @@
-"""The lazy import of the optional `spineax.cudss` binding.
+"""Contains the functions that import the optional `spineax.cudss` module and check
+that it is available.
 
-The binding calls `jax.devices()` and loads the CUDA extension when it is imported, so
-the import is deferred until a solve runs. The state and the solver modules both call
-the binding, so these functions are in a module that neither of them owns.
+`spineax.cudss` calls `jax.devices()` and loads the CUDA extension when it is imported,
+so the import waits until a solve runs. `_state.py` and `_solver.py` both call
+`spineax.cudss`, so these functions are in a separate module.
 """
 
 import importlib.util
@@ -10,7 +11,7 @@ from types import ModuleType
 
 
 def is_cudss_available() -> bool:
-    """Return whether the optional cuDSS binding can be imported, without the import.
+    """Return whether `spineax.cudss` can be imported, without importing it.
 
     `importlib.util.find_spec` imports only the top-level `spineax` package and not its
     `cudss` submodule. The `cudss` submodule calls `jax.devices()` and loads the CUDA
@@ -25,11 +26,11 @@ def is_cudss_available() -> bool:
         return False
 
 
-# The `fake_cudss` fixture of the tests replaces this function, so only a test run
+# The `fake_cudss` fixture in the tests replaces this function, so only a test run
 # on a CUDA device imports the real binding.
 def import_spineax_cudss() -> ModuleType:  # pragma: gpu only
-    # The import waits until a `CuDSS` solve runs. Thus an import of splineax or a new
-    # `CuDSS` instance does not load CUDA.
+    # The import waits until a `CuDSS` solve runs. Thus neither `import splineax` nor a
+    # new `CuDSS` instance loads CUDA.
     from spineax import cudss
 
     return cudss

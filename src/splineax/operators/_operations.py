@@ -1,11 +1,11 @@
-"""Behavior that `BCOOLinearOperator` and `BCSRLinearOperator` have in common,
-independent of the sparse format.
+"""Contains the format-independent behavior that the two sparse operators share.
 
-The two operators have no common base class other than `lineax.AbstractLinearOperator`.
-Their methods `mv`, `as_matrix`, `in_structure` and `out_structure` call the `sparse_*`
-functions of this module. Each operator calls `register_sparse_operator` on its own
-class, which registers the Lineax `singledispatch` functions. The methods that depend on
-the format, such as `transpose` and `_conj`, are in the operator classes.
+`BCOOLinearOperator` and `BCSRLinearOperator` have no common base class other than
+`lineax.AbstractLinearOperator`. Their methods `mv`, `as_matrix`, `in_structure` and
+`out_structure` call the `sparse_*` functions in this module. Each operator calls
+`register_sparse_operator` on its own class, which registers the Lineax `singledispatch`
+functions. The methods that depend on the format, such as `transpose` and `_conj`, are
+in the operator classes.
 """
 
 import jax
@@ -45,13 +45,14 @@ from splineax.operators._protocols import SparseLinearOperator
 
 
 def _bcoo_band(matrix: BCOO, offset: int) -> Inexact[Array, " size"]:
-    """Extracts the diagonal band at `offset` from a 2-dimensional `BCOO`, without
+    """Return the diagonal band at `offset` in a two-dimensional `BCOO`, without
     materializing the dense matrix.
 
     Entries on the band satisfy `col - row == offset`. They are scattered (and summed,
-    in case of duplicate indices) into a vector of length `min(rows, cols) - |offset|`,
-    indexed by the row for the main/lower bands and by the column for the upper bands.
-    Off-band entries are dropped by assigning them an out-of-range segment id.
+    in case of duplicate indices) into a vector with length
+    `min(rows, cols) - |offset|`, indexed by the row for the main/lower bands and by
+    the column for the upper bands. Off-band entries are dropped by assigning them an
+    out-of-range segment id.
     """
     rows = matrix.indices[:, 0]
     cols = matrix.indices[:, 1]
@@ -65,7 +66,7 @@ def _bcoo_band(matrix: BCOO, offset: int) -> Inexact[Array, " size"]:
     return jax.ops.segment_sum(data, segment, num_segments=size)
 
 
-# Shared operator methods (delegated to from each operator).
+# The operator methods that both operator classes call.
 
 
 def sparse_mv(
@@ -94,7 +95,8 @@ def sparse_out_structure(
     return jax.ShapeDtypeStruct(shape=(out_size,), dtype=matrix.dtype)
 
 
-# Shared `singledispatch` implementations. These mirror `lineax.MatrixLinearOperator`.
+# The `singledispatch` implementations for both operator classes. They return the same
+# results as the implementations for `lineax.MatrixLinearOperator`.
 
 
 def _has_real_dtype(operator: SparseLinearOperator[BCOO | BCSR]) -> bool:
@@ -177,9 +179,10 @@ def _conj(operator: SparseLinearOperator[BCOO | BCSR]) -> AbstractLinearOperator
 
 
 def register_sparse_operator(cls: type[SparseLinearOperator[BCOO | BCSR]]) -> None:
-    """Registers all of Lineax's `singledispatch` operations for a sparse operator
-    `cls`, so that it works with Lineax's solvers. Shared by both operators in lieu of
-    a common base class.
+    """Register the Lineax `singledispatch` functions for the sparse operator class
+    `cls`, so that the Lineax solvers accept it.
+
+    Both operator classes call this function, because they have no common base class.
     """
     is_symmetric.register(cls, _is_symmetric)
     is_diagonal.register(cls, _is_diagonal)

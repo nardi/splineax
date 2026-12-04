@@ -1,8 +1,9 @@
-"""The handlers for the `linear_solve_p` equations that the filter selects.
+"""Contains the handlers for the `linear_solve_p` equations that the solve filter
+selects.
 
-These handlers are not in the handler table of `primitives`. They rewrite the
-`JaxprEnvironment` of the jaxpr that contains the solve, so the interpreter calls them
-directly with the environment and the tangent flags of the operands.
+These handlers are not in the handler table in `primitives`. They change the
+`JaxprEnvironment` for the jaxpr that contains the solve, so the interpreter calls them
+directly with the environment and the tangent flags for the operands.
 """
 
 from typing import cast
@@ -29,11 +30,12 @@ from splineax.transform._solver_state import NoSolverState, ThreadedSolverState
 
 
 class _BatchAxis:
-    """The axis along which one operand of a batched solve is batched, or None."""
+    """The batch axis that one operand in a batched solve has, or None."""
 
     def __init__(self, axis: int | None) -> None:
         self.axis = axis
-        """The batch axis of the operand, or None if the operand is not batched."""
+        """The batch axis that the operand has, or None if the operand is not batched.
+        """
 
 
 def thread_linear_solve(
@@ -44,19 +46,21 @@ def thread_linear_solve(
     depends_on_tangent: bool = False,
     operator_depends_on_tangent: bool = False,
 ) -> list[JaxprValue]:
-    """Solve through `splineax.linear_solve`, threading the state in and out.
+    """Solve with `splineax.linear_solve` and the threaded solver state, and store the
+    new solver state.
 
-    The solve is staged exactly as a hand-written `splineax.linear_solve` call would
-    stage it, with the same `init` or `update`, `track`, differentiation rule, and
-    profile order. The vars that held the old state then point at the state this solve
-    used, see `find_state_substitutions`. Returns the solve's output values.
+    The staged solve is the same as for a call to `splineax.linear_solve` that you
+    write, with the same `init` or `update`, `track`, differentiation rule and profile
+    records. The variables that contained the previous solver state then get the solver
+    state from this solve, see `find_state_substitutions`. Returns the solve output
+    values.
 
-    The threaded state must depend on the primal values only. A tracked state
-    depends on the solution, so a solve that depends on a tangent does not store its
-    tracked state. If only the vector depends on a tangent, the solve stores the
-    state from before `track`, which contains the factorization of the primal
-    operator. The final `release` then frees that factorization. If the operator
-    depends on a tangent, the threaded state stays as it was before the solve.
+    The threaded state must depend on the primal values only. A tracked state depends on
+    the solution, so a solve that depends on a tangent does not store its tracked state.
+    If only the vector depends on a tangent, the solve stores the state from before
+    `track`, which contains the primal operator factorization. The final `release` then
+    frees that factorization. If the operator depends on a tangent, the threaded state
+    stays as it was before the solve.
     """
     operator, _old_state, vector, options, solver, throw = arguments
     if (
@@ -65,11 +69,12 @@ def thread_linear_solve(
         and not isinstance(threaded_state.solver_state, NoSolverState)
         and isinstance(solver, StatefulSolver)
     ):
-        # A solve of a tangent is linear in its vector, so it goes to `lineax` directly.
-        # `lineax` transposes it with `solver.transpose`, which never differentiates
-        # the checks and selects inside an iterative solver. Another `custom_jvp` around
-        # the solve would differentiate them, see `solve_prepared_tangent`. The type of
-        # the threaded solver state is not known statically, so the solver is cast.
+        # A solve that depends on a tangent is linear in its vector, so it calls
+        # `lineax.linear_solve` directly. Lineax transposes it with `solver.transpose`,
+        # which does not differentiate the checks and selections inside an iterative
+        # solver. The custom JVP rule that `splineax.linear_solve` defines would
+        # differentiate them, see `solve_prepared_tangent`. The threaded solver state
+        # type is not known statically, so the solver type is cast.
         solution = solve_prepared_tangent(
             operator,
             vector,
@@ -83,7 +88,7 @@ def thread_linear_solve(
     state_before = threaded_state.solver_state
     match state_before:
         case NoSolverState():
-            # `splineax.linear_solve` runs `init` for a missing state.
+            # If there is no solver state, `splineax.linear_solve` calls `init`.
             initial_state = None
         case _:
             initial_state = state_before
@@ -93,8 +98,8 @@ def thread_linear_solve(
         solver,
         options=dict(options),
         state=initial_state,
-        # A solve of a tangent has no error check, which could not be transposed.
-        # The primal solve it follows has been checked already.
+        # A solve that depends on a tangent has no error check, because the check cannot
+        # be transposed. The primal solve has checked the result already.
         throw=throw and not depends_on_tangent,
     )
     if operator_depends_on_tangent:
@@ -112,16 +117,17 @@ def thread_batched_linear_solve(
     operands: list[JaxprValue],
     environment: JaxprEnvironment,
 ) -> list[JaxprValue] | None:
-    """Thread the state through a solve that `jax.vmap` batched, if only its vector is.
+    """Thread the solver state through a solve that `jax.vmap` batched, if only its
+    vector is batched.
 
-    The solve runs against the factorization in the threaded state, under `jax.vmap`
-    with the batch axes of the equation. It binds the same batched primitive, with the
-    threaded state as an operand. The state after `update` is then tracked onto the
-    batched solution, outside the `jax.vmap`. For this reason the state stays unbatched.
+    The solve uses the factorization in the threaded state, under `jax.vmap` with the
+    batch axes in the equation. It binds the same batched primitive, with the threaded
+    state as an operand. The state after `update` is then tracked onto the batched
+    solution, outside the `jax.vmap`. Thus the state has no batch dimension.
 
-    Returns None if no state exists yet or if the solver has no stateful API. It also
-    returns None if the operator, the state or the options are batched. The equation
-    then runs unchanged.
+    Returns None if there is no solver state or if the solver is not a `StatefulSolver`.
+    It also returns None if the operator, the state or the options are batched. Then the
+    equation runs unchanged.
     """
     operator, _old_state, vector, options, solver, throw = reconstruct_solve_arguments(
         solve_eqn, operands
@@ -145,7 +151,7 @@ def thread_batched_linear_solve(
             return None
     vector_axes = jax.tree_util.tree_map(batch_axis, axes[2])
 
-    # The type of the threaded solver state is not known statically, so the solver is
+    # The threaded solver state type is not known statically, so the solver type is
     # cast.
     updated_state = cast(StatefulSolver[PyTree], solver).update(
         threaded_state.solver_state, operator, dict(options)

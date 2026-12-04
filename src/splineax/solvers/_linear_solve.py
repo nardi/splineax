@@ -1,8 +1,10 @@
-"""The `linear_solve` function, which solves with a solver state and returns it.
+"""Contains `linear_solve`, which solves a linear system with a solver state and returns
+the updated state.
 
-`linear_solve` wraps `lineax.linear_solve`. It threads a solver state through the solve,
-and its custom JVP rule reuses the factorization of the primal solve for the tangent
-solve.
+`lineax.linear_solve` accepts a solver state, but it does not return an updated state.
+`linear_solve` calls `init` or `update` before the solve and `track` after it, and
+returns the state. It has a custom JVP rule, so that the tangent solve uses the
+factorization that the primal solve creates.
 """
 
 from typing import TypeVar, overload
@@ -34,10 +36,10 @@ from splineax.solvers._tangents import (
 )
 
 _StateT = TypeVar("_StateT")
-"""The type of the state that the caller passes to `linear_solve`."""
+"""The type that the `linear_solve` argument `state` has."""
 
 SolverStateT = TypeVar("SolverStateT")
-"""The state type of a stateful solver."""
+"""The solver state type that a `StatefulSolver` uses."""
 
 
 def _prepare_state(
@@ -46,7 +48,8 @@ def _prepare_state(
     solver: StatefulSolver[SolverStateT],
     opts: SolverOptions,
 ) -> SolverStateT:
-    """Fold the operator into the state: `init` with no state, `update` with one."""
+    """Return a solver state for `operator`, from `init` if `state` is None and from
+    `update` otherwise."""
     if state is None:
         return solver.init(operator, opts)
     return solver.update(state, operator, opts)
@@ -61,14 +64,16 @@ def _stateful_solve_impl(
     options: SolverOptions | None,
     throw: bool,
 ) -> tuple[Solution, SolverStateT]:
-    """The solve body shared by `linear_solve` and its custom JVP rule.
+    """Solve with a `StatefulSolver`, and return the solution and the solver state.
 
-    Runs `init` when there is no state, then `update_and_compute`, and tracks the
-    solution, exactly as `linear_solve` does for a stateful solver.
+    If `state` is None, the state is created with `init`. Otherwise the solve uses
+    `update_and_compute`. The solution is tracked onto the returned state. This is the
+    primal function in the `linear_solve` custom JVP rule.
     """
     opts = {} if options is None else options
     if state is None:
-        # A state fresh from `init` matches the operator, so there is nothing to update.
+        # A state from `init` has a factorization for `operator`, so it needs no
+        # `update`.
         state = solver.init(operator, opts)
         initial = solve_factorization(
             operator, vector, solver, opts, state, throw=False
@@ -81,8 +86,8 @@ def _stateful_solve_impl(
     if throw:
         value = result.error_if(value, result != RESULTS.successful)
     solution = Solution(value=value, result=result, state=state, stats=stats)
-    # Order any later `release` after this solve. A no-op for solvers whose state owns
-    # nothing, such as `Spsolve`.
+    # The track orders a later `release` after this solve. A state without `track`, such
+    # as the state that a Lineax solver uses, has no memory to release.
     if isinstance(state, TrackableState):
         state = state.track(solution)
     return solution, state
@@ -96,32 +101,17 @@ def _stateful_solve_jvp(
     options: SolverOptions | None,
     throw: bool,
 ) -> tuple[tuple[Solution, SolverStateT], tuple[Solution, PyTree]]:
-    """Tie the primal and tangent solves into one factorization, sharing the state.
+    """Solve the primal system and the tangent system with one factorization.
 
-    The tangent of `x = A^(-1) b` for a square nonsingular `A` is
-    `x' = A^(-1) (b' - A'x)`, so both systems share the matrix and its factorization.
-    Rather than letting lineax's own JVP issue the tangent solve against a stopped
-    state, this rule runs the primal solve and then issues the tangent solve through
-    the same body with the same operator, so the tangent solve's `update` is an identity
-    no-op and it reuses the primal's factorization.
+    If `x = A^(-1) b` for a square nonsingular `A`, then the tangent is
+    `x' = A^(-1) (b' - A'x)`, so both systems have the same matrix. The rule creates or
+    updates the solver state once, and solves both systems with it. The solution is
+    tracked onto the state after both solves.
 
-    Both solves go through the `lineax.linear_solve` primitive. This rule's own staging
-    may be differentiated again, and the primitive's JVP handles that. If `compute` were
-    staged directly, a higher derivative would differentiate the solve of the native
-    library, which can have no differentiation rule.
-
-    The track happens last, after both solves. The tracked state's tokens are
-    entangled with the primal solution, which orders a later (re)factor after it. A
-    tangent solve scheduled after the track could be overtaken by the next solve's
-    refactor, re-keying the handle it reads and forcing a rebuild (the benign
-    SUPERSEDED). Solving first and tracking once after both keeps the tangent solve
-    inside the primal's factorization window, and its solution is a witness of the
-    same track, so a later refactor waits for both solves.
-
-    Higher derivatives need no separate rule: taking a derivative of this rule's tangent
-    solve hits lineax's own JVP on the staged solves (which shares the state), and
-    reverse mode transposes the staged equations through JAX's built-in `custom_jvp`
-    transpose, so no custom transpose rule is required either.
+    Both solves call `lineax.linear_solve` (see `_prepared_solve.py`). Thus a higher
+    derivative uses the `lineax.linear_solve` JVP rule, and reverse mode uses its
+    transpose rule. The rule does not call `compute` directly, because JAX would then
+    differentiate the call to the native library, which has no differentiation rule.
     """
     operator, vector, state = primals
     t_operator, t_vector, t_state = tangents
@@ -135,9 +125,9 @@ def _stateful_solve_jvp(
     prepared = _prepare_state(operator, state, solver, opts)
     solution = solve_factorization(operator, vector, solver, opts, prepared, throw)
 
-    # Build the tangent right-hand side `b' - A'x`. With no tangent on the vector or
-    # the operator, the tangent solve is skipped entirely: the tangent outputs are
-    # symbolic zeros, so nothing is staged beyond the primal.
+    # The tangent system has the right-hand side `b' - A'x`. If neither the vector nor
+    # the operator has a tangent, the tangent outputs are symbolic zeros and there is no
+    # tangent solve.
     has_vector_tangent = has_tangent(t_vector)
     has_operator_tangent = has_tangent(t_operator)
     if not (has_vector_tangent or has_operator_tangent):
@@ -158,29 +148,27 @@ def _stateful_solve_jvp(
                 operator, replace_symbolic_zeros_with_none(t_operator)
             )
         )
-        # The `-A'x` term, conjugated the way lineax's own JVP does.
+        # The `-A'x` term, computed as in the `lineax.linear_solve` JVP rule.
         vecs.append((-(t_operator_op.mv(solution.value) ** ω)).ω)
     t_rhs = vecs[0]
     for vec in vecs[1:]:
         t_rhs = jtu.tree_map(lambda a, b: a + b, t_rhs, vec)
 
-    # The tangent solve: the same operator object and the same prepared state, so
-    # `update` is a no-op and the factorization is shared with the primal solve.
+    # The tangent solve uses the same solver state as the primal solve, so it uses the
+    # same factorization.
     t_solution = solve_factorization(operator, t_rhs, solver, opts, prepared, throw)
 
-    # Track the primal solution onto the state once, after both solves. Only the
-    # primal solution can be a witness: JAX requires a custom-JVP rule's primal
-    # outputs to depend only on the primal inputs, and under `jacfwd`'s vmap the
-    # tangent solution is batched, so tracking it would batch the returned state.
-    # The tangent solve still reads the prepared state's tokens, which the track
-    # chains from, keeping it inside the primal's factorization window.
+    # Only the primal solution is tracked onto the state. JAX requires that the primal
+    # outputs that a custom JVP rule returns depend only on the primal inputs. Also, the
+    # tangent solution has a batch dimension under `jax.jacfwd`, so a track that uses it
+    # would add the batch dimension to the returned state.
     out_state = prepared
     if isinstance(out_state, TrackableState):
         out_state = out_state.track(solution)
 
-    # Only the solution value carries a tangent. The result code, the stats, and the
-    # states are constants of the differentiation, so their tangents are symbolic zeros
-    # with the primal's structure.
+    # Only the solution value has a tangent. The result code, the stats and the solver
+    # states do not depend differentiably on the inputs, so their tangents are symbolic
+    # zeros with the same structure as the primal outputs.
     tangent_solution = Solution(
         value=t_solution.value,
         result=create_symbolic_zero_tangents(solution.result),
@@ -194,22 +182,26 @@ def _stateful_solve_jvp(
 
 
 class _StaticOutputs:
-    """Holds the parts of the custom-JVP solve's outputs that are not arrays.
+    """Contains the leaves that are not arrays in the outputs that the custom JVP solve
+    returns.
 
-    A `jax.custom_jvp` may only return arrays. A solver state stores its operator,
-    and a `lineax.JacobianLinearOperator` or `lineax.FunctionLinearOperator` holds a
-    Python function as a pytree leaf. The solve therefore returns only the array part,
-    keeps the rest here while it is traced, and `linear_solve` joins the two again.
+    A function with a custom JVP rule can only return arrays. A solver state contains
+    its operator, and a `lineax.JacobianLinearOperator` or
+    `lineax.FunctionLinearOperator` has a Python function as a pytree leaf. Thus the
+    custom JVP solve returns only the array leaves, and the other leaves are stored in
+    this object while the solve is traced. `linear_solve` combines the two parts again.
     """
 
     static: PyTree
-    """The non-array part of the outputs, set each time the solve is traced."""
+    """The outputs with the array leaves removed. It is set each time the solve is
+    traced."""
 
     def __init__(self) -> None:
         self.static = None
 
     def array_part(self, outputs: PyTree) -> PyTree:
-        """Keep the non-array part of `outputs` here and return the array part."""
+        """Store the leaves in `outputs` that are not arrays, and return the array
+        leaves."""
         array_outputs, self.static = eqx.partition(outputs, eqx.is_array)
         return array_outputs
 
@@ -224,7 +216,7 @@ def _array_outputs_impl(
     throw: bool,
     static_outputs: _StaticOutputs,
 ) -> PyTree:
-    """Run `_stateful_solve_impl` and return the array part of its outputs."""
+    """Run `_stateful_solve_impl` and return the arrays in its outputs."""
     outputs = _stateful_solve_impl(
         operator, vector, state, solver=solver, options=options, throw=throw
     )
@@ -240,9 +232,9 @@ def _array_outputs_jvp(
     throw: bool,
     static_outputs: _StaticOutputs,
 ) -> tuple[PyTree, PyTree]:
-    """Run `_stateful_solve_jvp` and return the array part of its primal outputs.
+    """Run `_stateful_solve_jvp` and return the array leaves in its primal outputs.
 
-    The tangent outputs already hold `None` where the primal outputs are not arrays.
+    The tangent outputs already have `None` where the primal outputs are not arrays.
     """
     outputs, tangent_outputs = _stateful_solve_jvp(
         primals, tangents, solver=solver, options=options, throw=throw
@@ -298,52 +290,47 @@ def linear_solve(
     state: PyTree = None,
     throw: bool = True,
 ) -> tuple[Solution, PyTree]:
-    """Solve `operator @ x = vector`, returning the solution and an updated state.
+    """Solve `operator @ x = vector`, and return the solution and the updated solver
+    state.
 
-    A wrapper over `lineax.linear_solve` for the stateful sparse API. It runs the
-    solver's `init` or `update` to fold the operator into a state, solves, then tracks
-    the solution against the state so a later release is ordered after it. Unlike
+    `linear_solve` calls `init` or `update` on the solver to get a solver state for
+    `operator`, and then solves with `lineax.linear_solve`. It tracks the solution onto
+    the state, so that a later `release` is ordered after the solve. Unlike
     `lineax.linear_solve`, it returns a `(solution, state)` tuple:
 
     ```python
     solution, state = splineax.linear_solve(operator, vector, solver, state=state)
     ```
 
-    With no `state`, a fresh one is built with `solver.init`. The default solver is
-    `AutoSparseLinearSolver`, which picks a backend for the platform and precision. When
-    a `state` is passed, the returned state has the same type, so it can be threaded
-    straight back into the next call.
+    If `state` is None, the state is created with `solver.init`. The default solver is
+    `AutoSparseLinearSolver`, which selects a solver for the platform and the precision.
+    The returned state has the same type as the `state` argument, so you can pass it to
+    the next call.
 
-    A solver that does not implement the stateful API (the `StatefulSolver` protocol),
-    such as a plain dense `lineax.LU()`, has no reusable state to thread. For such a
-    solver this behaves like `lineax.linear_solve`, returning the incoming `state`
-    unchanged alongside the solution so the `(solution, state)` return shape stays
-    stable.
+    A solver that does not satisfy the `StatefulSolver` protocol, such as `lineax.LU()`,
+    has no state to update. With such a solver, `linear_solve` calls
+    `lineax.linear_solve` and returns the `state` argument unchanged.
     """
     if solver is None:
         solver = AutoSparseLinearSolver()
     opts = {} if options is None else options
     if not isinstance(solver, StatefulSolver):
-        # No reusable state, so defer to `lineax.linear_solve` and hand back the
-        # incoming `state` unchanged, keeping the return shape stable.
+        # The solver is not a `StatefulSolver`, so `lineax.linear_solve` solves and the
+        # `state` argument is returned unchanged.
         solution = _lx_linear_solve(
             operator, vector, solver, options=opts, state=state, throw=throw
         )
         return solution, state
-    # The state is a physical thread, not a differentiable quantity: a threaded state
-    # carries the previous operator's values in its token arrays, but the next `update`
-    # refactors from the new operator's values, so no solution genuinely depends on
-    # the old ones through it. Stop its gradient here so those token tangents (and the
-    # tangents of the entanglement edges) are dropped before crossing the boundary.
-    # The primal pass is unchanged, so the ordering the entanglement provides holds.
-    # Only array leaves can take a gradient, so leave the others, such as the function
-    # of a stored `lineax.JacobianLinearOperator`, as they are.
+    # The arrays in a solver state can depend on the previous operator values. The
+    # solution does not depend on these values, because `update` adapts the state to the
+    # new operator. Thus the gradient through the state is stopped, which removes the
+    # tangents on these arrays. The primal values are unchanged, so the order from
+    # `track` is kept. Only the array leaves can have a gradient.
     array_state, static_state = eqx.partition(state, eqx.is_array)
     state = eqx.combine(jax.lax.stop_gradient(array_state), static_state)
-    # Route through the custom-JVP solve, whose rule ties the primal and tangent
-    # solves into one factorization and threads the state between them. The solver, the
-    # options, and the `throw` flag cross as static keyword arguments, so they stay
-    # Python objects across the boundary rather than traced pytrees.
+    # The solve with a custom JVP rule solves the primal and the tangent system with one
+    # factorization. The solver, the options and `throw` are static keyword arguments,
+    # so they are not traced.
     static_outputs = _StaticOutputs()
     array_outputs = _stateful_solve(
         operator,
