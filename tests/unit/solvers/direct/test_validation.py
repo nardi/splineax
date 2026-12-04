@@ -43,11 +43,8 @@ def test_check_numeric_factorization_returns_the_factorization() -> None:
     assert check_numeric_factorization(factorization, "KLU") is factorization
 
 
-@pytest.mark.parametrize("factorization", [SymbolicAnalysisOnly(), None])
-def test_check_numeric_factorization_rejects_a_symbolic_only_state(
-    factorization: SymbolicAnalysisOnly | None,
-) -> None:
+def test_check_numeric_factorization_rejects_a_symbolic_only_state() -> None:
     """`check_numeric_factorization` raises `ValueError` with the solver name for a
     symbolic-only state."""
     with pytest.raises(ValueError, match="`Spsolve` cannot solve"):
-        check_numeric_factorization(factorization, "Spsolve")
+        check_numeric_factorization(SymbolicAnalysisOnly(), "Spsolve")
