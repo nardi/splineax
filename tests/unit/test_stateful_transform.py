@@ -263,10 +263,9 @@ def test_filter_primitive_round_trip() -> None:
     change in equinox's private encoding is caught here."""
     from lineax._solve import linear_solve_p
 
-    from splineax.transform._transform import (
-        _reconstruct_solve_arguments,
-        _StateThreadingInterpreter,
-    )
+    from splineax.transform._equations import reconstruct_solve_arguments
+    from splineax.transform._interpreter import StateThreadingInterpreter
+    from splineax.transform._solver_state import NoSolverState, ThreadedSolverState
 
     indices = _indices()
 
@@ -278,8 +277,8 @@ def test_filter_primitive_round_trip() -> None:
 
     # Running the interpreter reconstructs and rebinds the solve, so a matching output is the
     # round-trip through equinox's encoding.
-    interpreter = _StateThreadingInterpreter(
-        filter_solver=(lambda _: False), state=None
+    interpreter = StateThreadingInterpreter(
+        ThreadedSolverState(lambda _: False, NoSolverState())
     )
     outputs = interpreter.interpret(closed.jaxpr, closed.consts, [_data(), _b1()])
     assert jnp.allclose(outputs[0], solve(_data(), _b1()), atol=1e-8)
@@ -290,7 +289,7 @@ def test_filter_primitive_round_trip() -> None:
         for eqn in closed.jaxpr.eqns[0].params["jaxpr"].jaxpr.eqns
         if eqn.primitive is linear_solve_p
     ]
-    _, _, _, _, solver, _ = _reconstruct_solve_arguments(
+    _, _, _, _, solver, _ = reconstruct_solve_arguments(
         solve_eqns[0], [None] * len(solve_eqns[0].invars)
     )
     assert isinstance(solver, splx.KLU)
