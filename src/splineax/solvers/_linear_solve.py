@@ -324,11 +324,18 @@ def linear_solve(
         solver = AutoSparseLinearSolver()
     opts = {} if options is None else options
     if not isinstance(solver, StatefulSolver):
-        # No reusable state, so defer to `lineax.linear_solve` and hand back the
-        # incoming `state` unchanged, keeping the return shape stable.
-        solution = _lx_linear_solve(
-            operator, vector, solver, options=opts, state=state, throw=throw
-        )
+        # The solver has no reusable state, so `lineax.linear_solve` solves, and the
+        # `state` argument is returned unchanged. Lineax reads any `state` argument as a
+        # state of the solver, so a missing state is not passed.
+        match state:
+            case None:
+                solution = _lx_linear_solve(
+                    operator, vector, solver, options=opts, throw=throw
+                )
+            case _:
+                solution = _lx_linear_solve(
+                    operator, vector, solver, options=opts, state=state, throw=throw
+                )
         return solution, state
     # The state is a physical thread, not a differentiable quantity: a threaded state
     # carries the previous operator's values in its token arrays, but the next `update`
