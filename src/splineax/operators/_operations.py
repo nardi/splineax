@@ -1,12 +1,11 @@
-"""Shared, format-agnostic behaviour for the sparse linear operators.
+"""Behavior that `BCOOLinearOperator` and `BCSRLinearOperator` have in common,
+independent of the sparse format.
 
-`BCOOLinearOperator` and `BCSRLinearOperator` do not share a base class (beyond
-`lineax.AbstractLinearOperator`); instead they *compose* their behaviour from the
-helpers here. The identical methods (`mv`, `as_matrix`, `in_structure`,
-`out_structure`) delegate to the `sparse_*` functions, and all of the Lineax
-`singledispatch` registrations are installed by `register_sparse_operator`, which each
-operator calls on its own class. The few format-specific operations (`transpose`,
-`_as_bcoo`, `_conj`) remain methods on the concrete operators.
+The two operators have no common base class other than `lineax.AbstractLinearOperator`.
+Their methods `mv`, `as_matrix`, `in_structure` and `out_structure` call the `sparse_*`
+functions of this module. Each operator calls `register_sparse_operator` on its own
+class, which registers the Lineax `singledispatch` functions. The methods that depend on
+the format, such as `transpose` and `_conj`, are in the operator classes.
 """
 
 import jax

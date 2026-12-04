@@ -1,4 +1,9 @@
-"""Search, rebinding and cleanup of jaxprs that the transform reads or traces."""
+"""Search, rebinding and cleanup of jaxprs that the transform reads or traces.
+
+These functions do not depend on the solver state. Two of them call the private JAX
+functions `dce_jaxpr` and `separate_consts`, so this module is the only module of the
+transform that imports from `jax._src`.
+"""
 
 from collections.abc import Sequence
 

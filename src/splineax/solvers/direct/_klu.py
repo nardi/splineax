@@ -1,3 +1,11 @@
+"""The `KLU` solver, which wraps SuiteSparse KLU through `klujax`.
+
+KLU runs on the CPU in double precision, for real and complex matrices. The state
+contains the symbolic analysis and the numeric factorization as native handles. `update`
+refactorizes with the pivot order of the previous factorization, and factorizes again if
+the pivots are unstable.
+"""
+
 import dataclasses
 from collections.abc import Callable
 from types import ModuleType

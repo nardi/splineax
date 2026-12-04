@@ -40,8 +40,8 @@ class Richardson(AbstractLinearSolver[_RichardsonState]):
 
     It takes the same `options` as the Krylov solvers in `lineax`. A `preconditioner`
     operator defaults to the identity, and `y0` defaults to zeros. The iteration stops
-    when `||b - A y|| <= rtol * ||b|| + atol`, with the relative part floored at
-    machine precision (see `CONVERGENCE_FLOOR_ULPS`), or after `max_steps` steps.
+    when `||b - A y|| <= rtol * ||b|| + atol`, or after `max_steps` steps. The relative
+    part has a floor of 100 times the machine epsilon of the working precision.
     """
 
     rtol: float = eqx.field(static=True)

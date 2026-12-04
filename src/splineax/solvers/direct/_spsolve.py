@@ -1,3 +1,10 @@
+"""The `Spsolve` solver, which wraps `jax.experimental.sparse.linalg.spsolve`.
+
+`spsolve` needs no other library and runs on each backend, but it has no separate
+factorization phase. The state contains the sorted CSR matrix, and each solve factorizes
+the matrix again.
+"""
+
 import dataclasses
 from collections.abc import Callable
 from enum import IntEnum

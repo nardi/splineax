@@ -1,4 +1,10 @@
-"""Inspection and rebinding of the `linear_solve_p` equations in a jaxpr."""
+"""Inspection and rebinding of the `linear_solve_p` equations in a jaxpr.
+
+The interpreter and the handlers find a solve, read its arguments and bind it again with
+other arguments. These functions only read equations and do not interpret them, so each
+other module of the transform can import them. The module also contains the type aliases
+of the transform.
+"""
 
 from collections.abc import Callable, Sequence
 from typing import Any, cast

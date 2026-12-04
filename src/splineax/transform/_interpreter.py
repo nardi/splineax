@@ -1,4 +1,11 @@
-"""The interpreter that threads a solver state through the solves of a jaxpr."""
+"""The interpreter that threads a solver state through the solves of a jaxpr.
+
+`StateThreadingInterpreter` evaluates the equations of a jaxpr in order. It sends a
+selected solve to the handlers in `primitives._linear_solve`, and each primitive in the
+handler table of `primitives` to its handler. It binds each other equation again without
+a change. The handlers receive the interpreter through the `NestedInterpreter` protocol,
+so they do not import this module.
+"""
 
 from collections.abc import Sequence
 from typing import cast

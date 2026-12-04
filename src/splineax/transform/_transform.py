@@ -1,16 +1,16 @@
-"""Turn naive `lineax.linear_solve` code into stateful solving.
+"""`thread_solver_state`, the public entry point of the transform.
 
-`thread_solver_state` wraps a function that calls `lineax.linear_solve` and threads a
-solver state through its solves, so they reuse a factorization. Each threaded solve is
-staged through `splineax.linear_solve`, so it behaves exactly like a hand-written call that
-passes the state along, and the final state is released with the generic `release`.
+Each threaded solve is staged through `splineax.linear_solve`, so it behaves like a
+hand-written call that passes the solver state along. The function that
+`thread_solver_state` returns either returns the final solver state or releases it, see
+`return_final_state`.
 
-A solve inside a `lax.scan` or `lax.while_loop` is threaded by carrying the state through
-the loop, and the first iteration is unrolled to create the state when there is none yet.
-A solve inside a `lax.cond` is threaded through the branches, and needs a state from an
-earlier solve. A solve inside a `jax.checkpoint` (`remat`) is threaded too, keeping the
-checkpointing. A solve inside a `custom_jvp` or `custom_vjp` function is threaded by rebuilding
-the function as a custom derivative that takes and returns the state.
+A solve inside a `lax.scan` or `lax.while_loop` is threaded through the loop carry. If
+no solver state exists before the loop, the first iteration is unrolled to create it. A
+solve inside a `lax.cond` is threaded through the branches, and needs a solver state
+from an earlier solve. A solve inside a `jax.checkpoint` keeps the checkpoint. A
+function with a `custom_jvp` or `custom_vjp` that contains a solve is rebuilt, so that
+its derivative rules take and return the solver state.
 """
 
 from collections.abc import Callable

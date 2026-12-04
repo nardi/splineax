@@ -1,3 +1,11 @@
+"""Structural types of the sparse operators.
+
+The functions in `_operations.py` accept both sparse operator classes, and the tag
+functions accept each Lineax operator that has tags. These inputs are typed with
+protocols, so that `BCOOLinearOperator` and `BCSRLinearOperator` need no common base
+class.
+"""
+
 from typing import Protocol, TypeVar, runtime_checkable
 
 import numpy as np

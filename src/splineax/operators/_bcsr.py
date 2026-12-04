@@ -1,3 +1,10 @@
+"""The `BCSRLinearOperator`, a Lineax operator for a `jax.experimental.sparse.BCSR`
+matrix.
+
+The behavior that the operator has in common with `BCOOLinearOperator` is in
+`_operations.py`. This module contains only the methods that depend on the CSR format.
+"""
+
 import equinox as eqx
 import jax
 import jax.numpy as jnp

@@ -1,4 +1,9 @@
-"""The text rendering of a solve profile, with optional ANSI colors."""
+"""The text rendering of a solve profile, with optional ANSI colors.
+
+`SolveProfile` calls `render_profile` when it is converted to a string. The layout and
+the colors are in this module, so that `_solve_profile.py` contains only the log and its
+context manager.
+"""
 
 import os
 import sys

@@ -1,3 +1,11 @@
+"""Stateful sparse linear solvers for Lineax.
+
+Each solver is a Lineax solver that also has `update`, so that the state of one solve
+can be reused for the next operator. `linear_solve` solves with such a state and returns
+the updated state. The direct solvers are in `direct`, the iterative solvers are in
+`iterative` and `HybridDirectIterative` is in `hybrid`.
+"""
+
 import typing
 
 from jax._src.deprecations import deprecation_getattr

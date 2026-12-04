@@ -1,4 +1,11 @@
-"""The staged jaxprs of a transformed function, cached for each call signature."""
+"""The staged jaxprs of a transformed function, cached for each call signature.
+
+`thread_solver_state` traces and interprets the wrapped function once for each call
+signature. The signature contains the pytree structures, shapes and dtypes of the
+dynamic arguments and of the initial solver state. It also contains the static
+arguments, whether the final state is returned and whether a profile is active. A later
+call with the same signature evaluates the cached jaxpr.
+"""
 
 from collections.abc import Callable, Hashable
 from typing import Generic, NamedTuple, TypeVar

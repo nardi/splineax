@@ -1,4 +1,9 @@
-"""The values and tangent marks of the variables of one jaxpr interpretation."""
+"""The values and tangent marks of the variables of one jaxpr interpretation.
+
+The handlers of the linear solves change which values the variables of the old solver
+state hold. For this reason, the environment is a class that the interpreter passes to
+them, and not a local `dict` of the interpreter.
+"""
 
 from collections.abc import Mapping, Sequence
 

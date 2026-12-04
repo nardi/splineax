@@ -1,4 +1,10 @@
-"""The solver state that the transform threads through the solves of a jaxpr."""
+"""The solver state that the transform threads through the solves of a jaxpr.
+
+`ThreadedSolverState` is mutable, because the handlers of nested jaxprs replace the
+solver state while the interpreter runs. `NoSolverState` is the solver state before the
+first solve. It has no leaves, like `None`, so a loop carry that contains it keeps its
+pytree structure.
+"""
 
 import equinox as eqx
 from jaxtyping import PyTree
