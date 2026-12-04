@@ -31,6 +31,7 @@ from .direct import CuDSSReordering as CuDSSReordering
 from .direct import Pardiso as Pardiso
 from .direct import Spsolve as Spsolve
 from .direct import SpsolveReordering as SpsolveReordering
+from .direct import SymbolicAnalysisOnly as SymbolicAnalysisOnly
 from .hybrid import FactorizationReuseOptions as FactorizationReuseOptions
 from .hybrid import HybridDirectIterative as HybridDirectIterative
 from .hybrid import HybridSettings as HybridSettings
@@ -66,6 +67,7 @@ __all__ = [
     "Pardiso",
     "Spsolve",
     "SpsolveReordering",
+    "SymbolicAnalysisOnly",
     "FactorizationReuseOptions",
     "HybridDirectIterative",
     "HybridSettings",

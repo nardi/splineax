@@ -40,7 +40,7 @@ def create_state(
 ) -> HybridState[jnp.ndarray]:
     """Create a state without a direct solver, with the given reuse counters."""
     return dataclasses.replace(
-        create_initial_hybrid_state(jnp.zeros(1), None),
+        create_initial_hybrid_state(jnp.zeros(1), splx.SymbolicAnalysisOnly()),
         stale=jnp.array(stale),
         reuses=jnp.array(reuses, dtype=jnp.int32),
         refactor_next=jnp.array(refactor_next),
@@ -96,7 +96,9 @@ class TestReuseChecks:
         assert not is_factorization_reusable(
             FactorizationReuseDisabled(), operators[0], operators[1]
         )
-        assert not is_factorization_reusable(reuse, None, operators[1])
+        assert not is_factorization_reusable(
+            reuse, splx.SymbolicAnalysisOnly(), operators[1]
+        )
 
     def test_factorization_is_not_reusable_for_another_pattern(
         self,

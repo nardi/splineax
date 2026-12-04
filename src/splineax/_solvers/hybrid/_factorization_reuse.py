@@ -16,6 +16,7 @@ from lineax import AbstractLinearOperator
 from splineax._operators import find_sparsity_pattern_tag
 from splineax._singleton import Singleton
 from splineax._solvers.direct import (
+    SymbolicAnalysisOnly,
     SymbolicAnalysisReusable,
     check_symbolic_analysis_reuse,
 )
@@ -68,16 +69,18 @@ def select_reuse_options(
 
 def is_factorization_reusable(
     reuse_options: FactorizationReuseDisabled | FactorizationReuseOptions,
-    previous: AbstractLinearOperator | None,
+    previous: SymbolicAnalysisOnly | AbstractLinearOperator,
     operator: AbstractLinearOperator,
 ) -> bool:
     """Return whether a solve with `operator` can try the factorization for `previous`.
 
     This is true if reuse is enabled and the two operators have the same sparsity
-    pattern tag. A state without matrix values has no `previous` operator and no
+    pattern tag. A state from `init_symbolic` has no `previous` operator and no
     factorization.
     """
-    if reuse_options == FactorizationReuseDisabled() or previous is None:
+    if reuse_options == FactorizationReuseDisabled() or isinstance(
+        previous, SymbolicAnalysisOnly
+    ):
         return False
     reuse = check_symbolic_analysis_reuse(
         find_sparsity_pattern_tag(previous), find_sparsity_pattern_tag(operator)

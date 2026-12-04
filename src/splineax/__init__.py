@@ -125,6 +125,9 @@ from ._solvers import (
     SupportedIterativeOptions as SupportedIterativeOptions,
 )
 from ._solvers import (
+    SymbolicAnalysisOnly as SymbolicAnalysisOnly,
+)
+from ._solvers import (
     linear_solve as linear_solve,
 )
 from ._transform import (
@@ -156,6 +159,7 @@ __all__ = [
     "SparseLinearSolver",
     "SolutionTrackingSolverState",
     "SolverDiagnostics",
+    "SymbolicAnalysisOnly",
     "PerformanceWarning",
     "BCOOLinearOperator",
     "BCSRLinearOperator",

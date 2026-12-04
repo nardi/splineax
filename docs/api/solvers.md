@@ -64,6 +64,10 @@
 
 ---
 
+::: splineax.SymbolicAnalysisOnly
+
+---
+
 ::: splineax.Richardson
 
 ---
