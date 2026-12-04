@@ -1,4 +1,9 @@
-"""The state of the `CuDSS` solver and the diagnostics that a factorization reports."""
+"""The state of the `CuDSS` solver and the diagnostics that a factorization reports.
+
+The state contains the cuDSS factorization token. Its `track` and `release` use the
+functions of `_ordering.py`, so that the native memory is freed after each tracked
+solve.
+"""
 
 import dataclasses
 from types import ModuleType

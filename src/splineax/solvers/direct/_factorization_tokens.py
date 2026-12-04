@@ -1,3 +1,11 @@
+"""The solution count of the factorization tokens of `KLU`, `Pardiso` and `CuDSS`.
+
+A native factorization must stay in memory until each solve that reads it has run.
+`track` of a state adds the solution to the count of its token, and orders the token
+after the solution. The `release` of the state uses the token, so it runs after the
+tracked solves.
+"""
+
 from collections.abc import Callable
 from typing import Protocol, TypeVar
 

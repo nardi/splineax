@@ -1,3 +1,11 @@
+"""The `Pardiso` solver, which wraps Intel oneMKL Pardiso through `pardiso_mkl_jax`.
+
+Pardiso runs on the CPU in double precision, for real matrices only. `pardiso-mkl-jax`
+is an optional dependency, so `is_pardiso_available` checks for it without an import. A
+symmetric operator with a sparsity pattern tag is factorized from its upper triangle.
+Each other operator is factorized as a nonsymmetric matrix.
+"""
+
 import dataclasses
 import importlib.util
 from collections.abc import Callable

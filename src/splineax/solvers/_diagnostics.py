@@ -1,3 +1,10 @@
+"""`SolverDiagnostics`, which is what a solver reports about the factorization in its
+state.
+
+The class is in a module of its own, because the protocols, the direct solvers and the
+hybrid solver import it.
+"""
+
 import equinox as eqx
 from jaxtyping import Array, Bool, Integer
 

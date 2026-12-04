@@ -1,3 +1,12 @@
+"""`AutoSparseLinearSolver`, which selects a direct solver for the platform and the
+installed libraries.
+
+`_AutoDispatch` selects the direct solver and forwards each call of the stateful API to
+it. By default, `AutoSparseLinearSolver` combines this dispatch with an iterative solver
+through `create_hybrid_from_settings`. The dispatch is a class of its own, so that the
+hybrid solver can contain it as its direct solver.
+"""
+
 from functools import cached_property
 from typing import cast
 

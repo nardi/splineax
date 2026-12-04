@@ -1,3 +1,10 @@
+"""The `BCOOLinearOperator`, a Lineax operator for a `jax.experimental.sparse.BCOO`
+matrix.
+
+The behavior that the operator has in common with `BCSRLinearOperator` is in
+`_operations.py`. This module contains only the methods that depend on the COO format.
+"""
+
 import equinox as eqx
 import jax
 import jax.numpy as jnp

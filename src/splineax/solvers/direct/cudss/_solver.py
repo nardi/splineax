@@ -1,4 +1,9 @@
-"""The `CuDSS` solver, which runs the cuDSS phases on a CUDA GPU."""
+"""The `CuDSS` solver, which runs the cuDSS phases on a CUDA GPU.
+
+The solver reads the operator as a sorted CSR matrix, runs the analysis, factorization
+and solve phases of cuDSS and returns a `CuDSSState`. The selection of the matrix type
+is in `_options.py`, and the execution order of the phases is in `_ordering.py`.
+"""
 
 import dataclasses
 from collections.abc import Callable

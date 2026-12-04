@@ -1,4 +1,9 @@
-"""The public `SolveProfile` log, and the functions that create and enter one."""
+"""The public `SolveProfile` log, and the functions that create and enter one.
+
+A `SolveProfile` collects the records of the solver operations while it is entered.
+`profile_solves` wraps a function, so that each call collects its records into a new
+profile.
+"""
 
 import functools
 from collections.abc import Callable
