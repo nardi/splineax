@@ -14,6 +14,7 @@ nav = [
     { "Stateful solves" = "guide/stateful.md" },
     { "Transforming existing Lineax code" = "guide/transform.md" },
     { "Profiling solves" = "guide/profiling.md" },
+    { "Migration from 0.4" = "guide/migration.md" },
   ] },
   { "API reference" = [
     { "Operators" = "api/operators.md" },
