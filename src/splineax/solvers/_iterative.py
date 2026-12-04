@@ -17,9 +17,8 @@ whenever a direct solve followed by refinement would.
 """
 
 import dataclasses
-from collections.abc import Callable
 from functools import cached_property
-from typing import Any, Generic, Protocol, Self, TypeVar, runtime_checkable
+from typing import Any, Generic, Self, TypeVar
 
 import equinox as eqx
 import equinox.internal as eqxi
@@ -28,10 +27,7 @@ import jax.numpy as jnp
 import jax.tree_util as jtu
 from jaxtyping import Array, Bool, Float, Int, PyTree
 from lineax import (
-    CG,
-    GMRES,
     AbstractLinearOperator,
-    BiCGStab,
     conj,
     has_unit_diagonal,
     is_diagonal,
@@ -43,16 +39,19 @@ from lineax import (
     is_upper_triangular,
     linearise,
 )
-from lineax._misc import inexact_asarray, strip_weak_dtype
+from lineax._misc import inexact_asarray
 from lineax._solution import RESULTS
 from lineax._solve import AbstractLinearSolver
-from lineax._solver.misc import preconditioner_and_y0
 
 from splineax._profile import compute_scope, record_operation
 from splineax.operators._coercion import prepare_solver_state_operator
 from splineax.operators._sparsity_pattern_tags import operator_pattern_tag
 from splineax.operators._sparsity_patterns import SparsityPatternLike
-from splineax.solvers._control_flow import conditional_update, select_pytree
+from splineax.solvers._control_flow import (
+    conditional_update,
+    select_pytree,
+    skip_unless,
+)
 from splineax.solvers._diagnostics import SolverDiagnostics
 from splineax.solvers._protocols import SparseLinearSolver, TrackingSolverState
 from splineax.solvers.direct._symbolic_analysis import (
@@ -60,297 +59,20 @@ from splineax.solvers.direct._symbolic_analysis import (
     check_symbolic_analysis_reuse,
 )
 from splineax.solvers.direct._validation import check_numeric_factorization
+from splineax.solvers.iterative._options import (
+    CGOptions,
+    GMRESOptions,
+    RichardsonOptions,
+    SupportedIterativeOptions,
+)
+from splineax.solvers.iterative._residual import (
+    check_vector_structure,
+    compute_convergence_threshold,
+    compute_residual_norm,
+    replace_with_nan_unless_accepted,
+)
 
 _StateT = TypeVar("_StateT")
-
-_CONVERGENCE_FLOOR_ULPS = 100.0
-"""How close to machine precision the residual is allowed to demand.
-
-A solve in a fixed working precision cannot push the relative residual below a small
-multiple of that precision's machine epsilon, since the residual itself is formed with
-rounding error of that size. The convergence threshold is floored at this many ulps times
-the working epsilon, so a healthy solve at a tolerance tighter than the precision can
-reach still reports success. An ill-conditioned solve that cannot reach the floored
-tolerance still fails."""
-
-
-def _tree_norm(tree: PyTree[Array]) -> Float[Array, ""]:
-    """Euclidean norm over all leaves of a pytree, treating them as one flat vector."""
-    squared = sum(jnp.sum(jnp.abs(leaf) ** 2) for leaf in jtu.tree_leaves(tree))
-    return jnp.sqrt(squared)
-
-
-def _tree_add(left: PyTree[Array], right: PyTree[Array]) -> PyTree[Array]:
-    return jtu.tree_map(lambda first, second: first + second, left, right)
-
-
-def _tree_sub(left: PyTree[Array], right: PyTree[Array]) -> PyTree[Array]:
-    return jtu.tree_map(lambda first, second: first - second, left, right)
-
-
-def _residual_norm(
-    operator: AbstractLinearOperator, solution: PyTree[Array], vector: PyTree[Array]
-) -> Float[Array, ""]:
-    """The norm of `vector - operator @ solution`."""
-    return _tree_norm(_tree_sub(vector, operator.mv(solution)))
-
-
-def _convergence_threshold(
-    operator: AbstractLinearOperator, vector: PyTree[Array], tolerance: float
-) -> Float[Array, ""]:
-    """The residual norm a solution must reach, `tolerance * ||vector||` with a floor.
-
-    The floor is `_CONVERGENCE_FLOOR_ULPS` times the machine epsilon of the precision
-    that the residual is computed in.
-    """
-    dtypes = [leaf.dtype for leaf in jtu.tree_leaves(operator.out_structure())]
-    dtypes += [leaf.dtype for leaf in jtu.tree_leaves(vector)]
-    floor = _CONVERGENCE_FLOOR_ULPS * jnp.finfo(jnp.result_type(*dtypes)).eps
-    return jnp.maximum(tolerance, floor) * _tree_norm(vector)
-
-
-class _RichardsonState(eqx.Module):
-    """The state of a `Richardson` solve, which is the operator being solved."""
-
-    operator: AbstractLinearOperator
-    """The operator that residuals are formed with."""
-
-
-class Richardson(AbstractLinearSolver[_RichardsonState]):
-    """Preconditioned Richardson iteration, which is iterative refinement.
-
-    Starting from `y0`, each step adds the preconditioner applied to the residual,
-    `y = y + M (b - A y)`. With the inverse of a factorization as the preconditioner,
-    every step is one back-substitution and one matrix-vector product.
-
-    It takes the same `options` as the Krylov solvers in `lineax`. A `preconditioner`
-    operator defaults to the identity, and `y0` defaults to zeros. The iteration stops
-    when `||b - A y|| <= rtol * ||b|| + atol`, with the relative part floored at
-    machine precision (see `_CONVERGENCE_FLOOR_ULPS`), or after `max_steps` steps.
-    """
-
-    rtol: float = eqx.field(static=True)
-    atol: float = eqx.field(default=0.0, static=True)
-    max_steps: int = eqx.field(default=10, static=True)
-
-    def init(
-        self, operator: AbstractLinearOperator, options: dict[str, Any]
-    ) -> _RichardsonState:
-        del options
-        return _RichardsonState(prepare_solver_state_operator(operator))
-
-    def compute(
-        self,
-        state: _RichardsonState,
-        vector: PyTree[Array],
-        options: dict[str, Any],
-    ) -> tuple[PyTree[Array], RESULTS, dict[str, Any]]:
-        operator = state.operator
-        preconditioner, initial_guess = preconditioner_and_y0(operator, vector, options)
-        initial_residual = _tree_sub(vector, operator.mv(initial_guess))
-        threshold = _convergence_threshold(operator, vector, self.rtol) + self.atol
-
-        # A start that already meets the tolerance runs no step, and records nothing so
-        # that the profile looks as if no refinement was used. The gate is a dynamic
-        # value instead of a branch, since a record inside a cond breaks `vmap`.
-        started = (_tree_norm(initial_residual) > threshold) & (self.max_steps > 0)
-        initial_guess, initial_residual = record_operation(
-            (initial_guess, initial_residual),
-            "refine_start",
-            "Richardson",
-            dynamic={
-                "residual_norm": _tree_norm(initial_residual),
-                "threshold": threshold,
-            },
-            condition=started,
-        )
-
-        def keep_going(
-            carry: tuple[PyTree[Array], PyTree[Array], Int[Array, ""]],
-        ) -> Bool[Array, ""]:
-            _, residual, step = carry
-            return (step < self.max_steps) & (_tree_norm(residual) > threshold)
-
-        def refine(
-            carry: tuple[PyTree[Array], PyTree[Array], Int[Array, ""]],
-        ) -> tuple[PyTree[Array], PyTree[Array], Int[Array, ""]]:
-            solution, residual, step = carry
-            solution = _tree_add(solution, preconditioner.mv(residual))
-            residual = _tree_sub(vector, operator.mv(solution))
-            solution, residual = record_operation(
-                (solution, residual),
-                "refine_step",
-                "Richardson",
-                dynamic={"step": step + 1, "residual_norm": _tree_norm(residual)},
-            )
-            return solution, residual, step + 1
-
-        solution, residual, steps = jax.lax.while_loop(
-            keep_going, refine, (initial_guess, initial_residual, jnp.array(0))
-        )
-        converged = _tree_norm(residual) <= threshold
-        solution = record_operation(
-            solution,
-            "refine_result",
-            "Richardson",
-            dynamic={
-                "step": steps,
-                "residual_norm": _tree_norm(residual),
-                "converged": converged,
-            },
-            condition=started,
-        )
-        result = RESULTS.where(converged, RESULTS.successful, RESULTS.max_steps_reached)
-        stats = {"num_steps": steps, "max_steps": self.max_steps}
-        return solution, result, stats
-
-    def transpose(
-        self, state: _RichardsonState, options: dict[str, Any]
-    ) -> tuple[_RichardsonState, dict[str, Any]]:
-        transposed_options = {}
-        if "preconditioner" in options:
-            transposed_options["preconditioner"] = options["preconditioner"].transpose()
-        return _RichardsonState(state.operator.transpose()), transposed_options
-
-    def conj(
-        self, state: _RichardsonState, options: dict[str, Any]
-    ) -> tuple[_RichardsonState, dict[str, Any]]:
-        conjugated_options = {}
-        if "preconditioner" in options:
-            conjugated_options["preconditioner"] = conj(options["preconditioner"])
-        return _RichardsonState(conj(state.operator)), conjugated_options
-
-    def assume_full_rank(self) -> bool:
-        return True
-
-
-Richardson.__init__.__doc__ = """**Arguments:**
-
-- `rtol`: the target relative residual, `||b - A y|| <= rtol * ||b||`.
-- `atol`: an absolute residual added to the target. Defaults to `0`.
-- `max_steps`: the maximum number of steps. Defaults to `10`.
-"""
-
-
-@runtime_checkable
-class IterativeOptions(Protocol):
-    """The fields and builder that every iterative solver option type has."""
-
-    max_steps: int
-    """The step cap when the factorization was made for the current operator."""
-    max_steps_stale: int
-    """The step cap when the factorization was made for an earlier operator."""
-    max_restarts: int
-    """How many more passes to run from the current solution when a pass ends above the
-    tolerance of the true residual. Zero means one pass."""
-
-    def build(
-        self, relative_tolerance: float, max_steps: int
-    ) -> AbstractLinearSolver[Any]:
-        """Build the solver, with a relative tolerance and a step cap."""
-        ...
-
-
-class RichardsonOptions(eqx.Module):
-    """Options for iterative refinement with the factorization as the preconditioner.
-
-    Each step costs one back-substitution and one matrix-vector product. It converges
-    when the preconditioned operator is close enough to the identity, so a stale
-    factorization needs few steps only when the operator has changed a little.
-    """
-
-    max_steps: int = eqx.field(default=10, static=True)
-    """The step cap when the factorization was made for the current operator."""
-    max_steps_stale: int = eqx.field(default=3, static=True)
-    """The step cap when the factorization was made for an earlier operator."""
-    max_restarts: int = eqx.field(default=0, static=True)
-    """Passes after the first. Richardson checks the true residual itself, so zero."""
-
-    def build(
-        self, relative_tolerance: float, max_steps: int
-    ) -> AbstractLinearSolver[Any]:
-        return Richardson(rtol=relative_tolerance, max_steps=max_steps)
-
-
-class GMRESOptions(eqx.Module):
-    """Options for GMRES with the factorization as the preconditioner.
-
-    GMRES finds the best correction in a Krylov space, so it can converge when the
-    factorization is too stale for Richardson iteration.
-    """
-
-    restart: int = eqx.field(default=20, static=True)
-    """The size of the Krylov space built before a restart."""
-    stagnation_iters: int = eqx.field(default=20, static=True)
-    """How many restarts without a decrease of the residual end the solve."""
-    max_steps: int = eqx.field(default=100, static=True)
-    """The step cap when the factorization was made for the current operator."""
-    max_steps_stale: int = eqx.field(default=10, static=True)
-    """The step cap when the factorization was made for an earlier operator."""
-    max_restarts: int = eqx.field(default=2, static=True)
-    """Passes after the first. GMRES stops on a preconditioned residual, so the true
-    residual can end above the target and a pass from the current solution fixes it."""
-
-    def build(
-        self, relative_tolerance: float, max_steps: int
-    ) -> AbstractLinearSolver[Any]:
-        return GMRES(
-            rtol=relative_tolerance,
-            atol=0.0,
-            max_steps=max_steps,
-            restart=self.restart,
-            stagnation_iters=self.stagnation_iters,
-        )
-
-
-class CGOptions(eqx.Module):
-    """Options for conjugate gradients with the factorization as the preconditioner.
-
-    The operator must be symmetric and positive definite, and carry
-    `lineax.positive_semidefinite_tag`. The factorization of an earlier matrix of that
-    kind is a positive definite preconditioner. Each step needs one matrix-vector product
-    and one solve, with short recurrences and no growing Krylov space.
-    """
-
-    max_steps: int = eqx.field(default=100, static=True)
-    """The step cap when the factorization was made for the current operator."""
-    max_steps_stale: int = eqx.field(default=10, static=True)
-    """The step cap when the factorization was made for an earlier operator."""
-    max_restarts: int = eqx.field(default=2, static=True)
-    """Passes after the first. CG stops on a preconditioned residual, so the true
-    residual can end above the target and a pass from the current solution fixes it."""
-
-    def build(
-        self, relative_tolerance: float, max_steps: int
-    ) -> AbstractLinearSolver[Any]:
-        return CG(rtol=relative_tolerance, atol=0.0, max_steps=max_steps)
-
-
-class BiCGStabOptions(eqx.Module):
-    """Options for BiCGStab with the factorization as the preconditioner.
-
-    BiCGStab handles a nonsymmetric operator with short recurrences. Each step needs two
-    matrix-vector products and two solves.
-    """
-
-    max_steps: int = eqx.field(default=100, static=True)
-    """The step cap when the factorization was made for the current operator."""
-    max_steps_stale: int = eqx.field(default=10, static=True)
-    """The step cap when the factorization was made for an earlier operator."""
-    max_restarts: int = eqx.field(default=2, static=True)
-    """Passes after the first. BiCGStab stops on a preconditioned residual, so the true
-    residual can end above the target and a pass from the current solution fixes it."""
-
-    def build(
-        self, relative_tolerance: float, max_steps: int
-    ) -> AbstractLinearSolver[Any]:
-        return BiCGStab(rtol=relative_tolerance, atol=0.0, max_steps=max_steps)
-
-
-SupportedIterativeOptions = (
-    RichardsonOptions | GMRESOptions | CGOptions | BiCGStabOptions
-)
-"""The iterative solver options that `HybridDirectIterative` accepts."""
 
 
 class ReuseOptions(eqx.Module):
@@ -497,72 +219,6 @@ def _initial_state(
         jnp.array(0, dtype=jnp.int32),
         jnp.array(False),
     )
-
-
-def _check_vector_structure(
-    operator: AbstractLinearOperator, vector: PyTree[Array]
-) -> None:
-    """Raise a `ValueError` unless `vector` has the structure that `operator` returns.
-
-    This is the check that `lineax.linear_solve` makes before it calls a solver.
-    """
-    vector_structure = strip_weak_dtype(jax.eval_shape(lambda: vector))
-    operator_structure = strip_weak_dtype(operator.out_structure())
-    # The comparison is `is True` to handle the possibility of a tracer.
-    if eqx.tree_equal(vector_structure, operator_structure) is not True:
-        raise ValueError(
-            "Vector and operator structures do not match. Got a vector with structure "
-            f"{vector_structure} and an operator with out-structure {operator_structure}."
-        )
-
-
-def _nan_unless_accepted(
-    solution: PyTree[Array], accepted: Bool[Array, ""], vector: PyTree[Array]
-) -> tuple[PyTree[Array], RESULTS]:
-    """Return the solution and its result, with NaN in place of a solution that failed.
-
-    The caller sees the failure in the result code and in the values, so a solution that
-    never met the tolerance cannot be mistaken for a good one. A vector with a
-    non-finite entry gets the result `nonfinite_input`, as in `lineax.linear_solve`.
-    """
-    finite_input = jnp.all(
-        jnp.stack([jnp.all(jnp.isfinite(leaf)) for leaf in jtu.tree_leaves(vector)])
-    )
-    failure = RESULTS.where(
-        finite_input, RESULTS.max_steps_reached, RESULTS.nonfinite_input
-    )
-    result = RESULTS.where(accepted, RESULTS.successful, failure)
-    checked = jtu.tree_map(lambda leaf: jnp.where(accepted, leaf, jnp.nan), solution)
-    return checked, result
-
-
-def _skip_unless(
-    predicate: Bool[Array, ""],
-    run: Callable[[], tuple[PyTree[Array], Int[Array, ""]]],
-) -> tuple[PyTree[Array], Int[Array, ""]]:
-    """Run `run` only where `predicate` is true, and return zeros elsewhere.
-
-    The branch that does not run returns zeros of the same structure.
-
-    Under `vmap` the predicate is reduced with any across the batch dimension, so the
-    cond stays a branch instead of becoming a select that runs `run` at every index. An
-    index where the predicate is false still gets zeros, as `run_masked` replaces its
-    output.
-    """
-
-    shapes = jax.eval_shape(run)
-    zeros = jtu.tree_map(lambda shape: jnp.zeros(shape.shape, shape.dtype), shapes)
-
-    def run_masked() -> tuple[PyTree[Array], Int[Array, ""]]:
-        # The predicate is batched here when it is batched outside the cond, so the
-        # select below applies at each index of the batch dimension.
-        return jtu.tree_map(
-            lambda result, zero: jnp.where(predicate, result, zero),
-            run(),
-            zeros,
-        )
-
-    return jax.lax.cond(eqxi.unvmap_any(predicate), run_masked, lambda: zeros)
 
 
 class HybridDirectIterative(AbstractLinearSolver[HybridState[Any]]):
@@ -738,7 +394,7 @@ class HybridDirectIterative(AbstractLinearSolver[HybridState[Any]]):
         )
 
         def above_target(solution: PyTree[Array]) -> Bool[Array, ""]:
-            return ~(_residual_norm(operator, solution, vector) <= threshold)
+            return ~(compute_residual_norm(operator, solution, vector) <= threshold)
 
         def needs_pass(
             carry: tuple[PyTree[Array], Int[Array, ""], Int[Array, ""]],
@@ -781,8 +437,8 @@ class HybridDirectIterative(AbstractLinearSolver[HybridState[Any]]):
         operator = check_numeric_factorization(state.operator, "HybridDirectIterative")
         # The solvers in `lineax` expect JAX arrays, as `lineax.linear_solve` converts them.
         vector = jtu.tree_map(inexact_asarray, vector)
-        _check_vector_structure(operator, vector)
-        threshold = _convergence_threshold(operator, vector, self.tol)
+        check_vector_structure(operator, vector)
+        threshold = compute_convergence_threshold(operator, vector, self.tol)
         reuse_options = self._reuse_options
 
         if reuse_options is None or state.transposed:
@@ -795,14 +451,16 @@ class HybridDirectIterative(AbstractLinearSolver[HybridState[Any]]):
                 threshold,
                 self.iterative.max_restarts,
             )
-            accepted = _residual_norm(operator, solution, vector) <= threshold
+            accepted = compute_residual_norm(operator, solution, vector) <= threshold
             stats = {
                 "num_steps": steps,
                 "refactored": jnp.array(False),
                 "reused": jnp.array(False),
                 "diagnostics": state.diagnostics,
             }
-            checked, result = _nan_unless_accepted(solution, accepted, vector)
+            checked, result = replace_with_nan_unless_accepted(
+                solution, accepted, vector
+            )
             return checked, result, stats, state
 
         # The attempt is skipped when a new factorization is already due.
@@ -810,7 +468,7 @@ class HybridDirectIterative(AbstractLinearSolver[HybridState[Any]]):
         if reuse_options.max_reuses is not None:
             attempt = attempt & (state.reuses < reuse_options.max_reuses)
 
-        solution_stale, steps_stale = _skip_unless(
+        solution_stale, steps_stale = skip_unless(
             attempt,
             lambda: self._iterate(
                 self._stale_solver,
@@ -823,7 +481,7 @@ class HybridDirectIterative(AbstractLinearSolver[HybridState[Any]]):
             ),
         )
         accepted_stale = attempt & (
-            _residual_norm(operator, solution_stale, vector) <= threshold
+            compute_residual_norm(operator, solution_stale, vector) <= threshold
         )
         solution_stale = record_operation(
             solution_stale,
@@ -831,7 +489,9 @@ class HybridDirectIterative(AbstractLinearSolver[HybridState[Any]]):
             "HybridDirectIterative",
             dynamic={
                 "steps": steps_stale,
-                "residual_norm": _residual_norm(operator, solution_stale, vector),
+                "residual_norm": compute_residual_norm(
+                    operator, solution_stale, vector
+                ),
                 "accepted": accepted_stale,
             },
             condition=attempt,
@@ -843,7 +503,7 @@ class HybridDirectIterative(AbstractLinearSolver[HybridState[Any]]):
         inner_state = conditional_update(
             self.direct.update, state.inner_state, operator, options, refactor
         )
-        solution_fresh, steps_fresh = _skip_unless(
+        solution_fresh, steps_fresh = skip_unless(
             ~accepted_stale,
             lambda: self._iterate(
                 self._fresh_solver,
@@ -856,7 +516,7 @@ class HybridDirectIterative(AbstractLinearSolver[HybridState[Any]]):
             ),
         )
         accepted_fresh = ~accepted_stale & (
-            _residual_norm(operator, solution_fresh, vector) <= threshold
+            compute_residual_norm(operator, solution_fresh, vector) <= threshold
         )
         solution_fresh = record_operation(
             solution_fresh,
@@ -864,7 +524,9 @@ class HybridDirectIterative(AbstractLinearSolver[HybridState[Any]]):
             "HybridDirectIterative",
             dynamic={
                 "steps": steps_fresh,
-                "residual_norm": _residual_norm(operator, solution_fresh, vector),
+                "residual_norm": compute_residual_norm(
+                    operator, solution_fresh, vector
+                ),
                 "accepted": accepted_fresh,
             },
             condition=~accepted_stale,
@@ -891,7 +553,7 @@ class HybridDirectIterative(AbstractLinearSolver[HybridState[Any]]):
             "reused": accepted_stale,
             "diagnostics": new_state.diagnostics,
         }
-        checked, result = _nan_unless_accepted(
+        checked, result = replace_with_nan_unless_accepted(
             solution, accepted_stale | accepted_fresh, vector
         )
         return checked, result, stats, new_state
