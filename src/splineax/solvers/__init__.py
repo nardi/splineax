@@ -11,12 +11,6 @@ from splineax.operators._sparsity_patterns import (
 
 from ._auto import AutoSparseLinearSolver as AutoSparseLinearSolver
 from ._diagnostics import SolverDiagnostics as SolverDiagnostics
-from ._iterative import HybridDirectIterative as HybridDirectIterative
-from ._iterative import HybridSettings as HybridSettings
-from ._iterative import HybridState as HybridState
-from ._iterative import IterativeRefinement as IterativeRefinement
-from ._iterative import IterativeRefinementSettings as IterativeRefinementSettings
-from ._iterative import ReuseOptions as ReuseOptions
 from ._linear_solve import linear_solve as linear_solve
 from ._protocols import SparseLinearSolver as SparseLinearSolver
 from ._protocols import StatefulSolver as StatefulSolver
@@ -29,6 +23,12 @@ from .direct.cudss import CuDSS as CuDSS
 from .direct.cudss import CuDSSMatrixType as CuDSSMatrixType
 from .direct.cudss import CuDSSMemory as CuDSSMemory
 from .direct.cudss import CuDSSReordering as CuDSSReordering
+from .hybrid import HybridDirectIterative as HybridDirectIterative
+from .hybrid import HybridSettings as HybridSettings
+from .hybrid import HybridState as HybridState
+from .hybrid import IterativeRefinement as IterativeRefinement
+from .hybrid import IterativeRefinementSettings as IterativeRefinementSettings
+from .hybrid import ReuseOptions as ReuseOptions
 from .iterative import BiCGStabOptions as BiCGStabOptions
 from .iterative import CGOptions as CGOptions
 from .iterative import GMRESOptions as GMRESOptions

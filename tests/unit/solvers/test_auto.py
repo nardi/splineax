@@ -39,10 +39,10 @@ from splineax import (
 from splineax._devices import is_cuda_backend_available
 from splineax.solvers import SparseLinearSolver
 from splineax.solvers._auto import _AutoDispatch
-from splineax.solvers._iterative import HybridState
 from splineax.solvers.direct._klu import KLUState
 from splineax.solvers.direct._pardiso import is_pardiso_available
 from splineax.solvers.direct.cudss._binding import is_cudss_available
+from splineax.solvers.hybrid._state import HybridState
 
 from .conftest import RIGHT_HAND_SIDE, SQUARE_MATRIX, OperatorFactory
 

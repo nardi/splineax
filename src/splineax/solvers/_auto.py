@@ -11,17 +11,17 @@ from splineax import _devices
 from splineax.operators._sparsity_patterns import SparsityPatternLike
 from splineax.solvers._protocols import SparseLinearSolver, TrackingSolverState
 
-from ._iterative import (
-    HybridSettings,
-    IterativeRefinementSettings,
-    _hybrid_from_settings,
-)
 from .direct._klu import KLU, KLUState
 from .direct._pardiso import Pardiso, PardisoState, is_pardiso_available
 from .direct._spsolve import Spsolve, SpsolveState
 from .direct.cudss._binding import is_cudss_available
 from .direct.cudss._solver import CuDSS
 from .direct.cudss._state import CuDSSState
+from .hybrid._settings import (
+    HybridSettings,
+    IterativeRefinementSettings,
+    create_hybrid_from_settings,
+)
 
 _State = KLUState | PardisoState | SpsolveState | CuDSSState
 
@@ -193,7 +193,7 @@ class AutoSparseLinearSolver(AbstractLinearSolver[TrackingSolverState]):
             return dispatch
         if settings is True:
             settings = IterativeRefinementSettings()
-        return _hybrid_from_settings(dispatch, settings)
+        return create_hybrid_from_settings(dispatch, settings)
 
     def select_solver(
         self, operator: AbstractLinearOperator
