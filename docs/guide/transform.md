@@ -95,7 +95,7 @@ def solve_twice_stateful_explicit(values, first, second):
 assert jnp.allclose(solve_twice_stateful_explicit(values, b1, b2), solve_twice(values, b1, b2))
 ```
 
-Reuse depends on the solver recognising that the two operators share a pattern. That is
+Reuse depends on the solver recognizing that the two operators share a pattern. That is
 what the tag from `create_sparsity_pattern_tag` above asserts. Without a tag the two
 solves are treated as unrelated matrices and each one analyzes from scratch. A tagged
 `lineax.JacobianLinearOperator` (see [Operators](operators.md#jacobian-operators))

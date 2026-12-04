@@ -14,7 +14,7 @@ Two tiers of coverage follow from that:
   This is what actually proves `_cudss.py`'s state machine is wired correctly, without a
   GPU.
 - **GPU-only, skipped everywhere else:** the real `spineax.cudss` module against real
-  CUDA, checking the things a fake can't stand in for (real registry/eviction behaviour,
+  CUDA, checking the things a fake can't stand in for (real registry/eviction behavior,
   real dtype support, real gradients).
 
 The solver-agnostic stateful-reuse contract (correctness, reuse, transpose, threading a
@@ -181,8 +181,8 @@ def test_init_keeps_a_bcsr_tagged_as_sorted(fake_cudss: FakeCuDSS) -> None:
     assert jnp.allclose(_dense_from_token(state), SQUARE_MATRIX)
 
 
-def test_init_materialises_tagged_jacobian(fake_cudss: FakeCuDSS) -> None:
-    """A tagged `lineax.JacobianLinearOperator` is materialised into the same CSR
+def test_init_materializes_tagged_jacobian(fake_cudss: FakeCuDSS) -> None:
+    """A tagged `lineax.JacobianLinearOperator` is materialized into the same CSR
     pattern as the equivalent `BCOOLinearOperator`."""
 
     def fn(x, args):

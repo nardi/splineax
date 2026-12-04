@@ -1,9 +1,9 @@
 """Test suite shared by every sparse operator.
 
-The same behavioural checks must hold for `BCOOLinearOperator` and
+The same behavioral checks must hold for `BCOOLinearOperator` and
 `BCSRLinearOperator` (the only differences between them are internal storage details).
 Rather than duplicating the suite per format, the `make_operator` fixture is
-parametrised over the two formats, so every test below runs once for each. Each test
+parametrized over the two formats, so every test below runs once for each. Each test
 receives a factory that wraps a *dense* reference matrix in the operator under test;
 this keeps the tests format-agnostic and lets us compare against the dense matrix as
 the source of truth.
@@ -82,7 +82,7 @@ def test_matrix_vector_product_matches_dense(make_operator: OperatorFactory) -> 
 
 
 def test_as_matrix_round_trips_to_dense(make_operator: OperatorFactory) -> None:
-    """`as_matrix` must materialise back to exactly the dense matrix we wrapped, so that
+    """`as_matrix` must materialize back to exactly the dense matrix we wrapped, so that
     densifying consumers (and our own band extraction tests) have a faithful reference."""
     assert jnp.allclose(make_operator(SQUARE_MATRIX).as_matrix(), SQUARE_MATRIX)
     assert jnp.allclose(make_operator(WIDE_MATRIX).as_matrix(), WIDE_MATRIX)

@@ -806,7 +806,7 @@ def test_remat_without_a_solve_passes_through() -> None:
     run = splx.thread_solver_state(fn)
     got = run(_data(), _b1())
     assert jnp.allclose(got, fn(_data(), _b1()), atol=1e-8)
-    # The transformed jaxpr still holds the rematerialisation boundary.
+    # The transformed jaxpr still holds the rematerialization boundary.
     threaded = make_jaxpr(lambda d: run(d, _b1()))(_data())
     assert _count_primitive(threaded.jaxpr, "remat") == 1
 
@@ -832,7 +832,7 @@ def _remat_fn(tag: object):
 @pytest.mark.cpu_only
 def test_threads_a_solve_inside_remat() -> None:
     """A solve inside a `jax.checkpoint` is threaded, so the output matches, the shared
-    pattern analyzes once, and the rematerialisation boundary survives."""
+    pattern analyzes once, and the rematerialization boundary survives."""
     tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(_dense()))
     fn = _remat_fn(tag)
     run = splx.thread_solver_state(fn)
@@ -862,7 +862,7 @@ def test_remat_threads_a_first_solve_without_prior_state() -> None:
 @pytest.mark.cpu_only
 def test_remat_composes_with_grad() -> None:
     """`grad` of a function whose `remat` threads a solve matches the plain one, so the
-    rewrite keeps working under the rematerialising backward pass."""
+    rewrite keeps working under the rematerializing backward pass."""
     tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(_dense()))
     fn = _remat_fn(tag)
     run = splx.thread_solver_state(fn)

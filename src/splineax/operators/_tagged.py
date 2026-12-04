@@ -1,4 +1,4 @@
-"""Sparse materialisation of tagged lineax operators.
+"""Sparse materialization of tagged lineax operators.
 
 A `lineax.JacobianLinearOperator` or `lineax.FunctionLinearOperator` that carries a
 content sparsity-pattern tag can be turned into a `BCOO` with asdex. The tag holds the
@@ -33,7 +33,7 @@ from ._sparsity_pattern_tags import (
 
 
 def materialise_as_bcoo(operator: lx.AbstractLinearOperator) -> BCOOLinearOperator:
-    """Materialise a sparse or tagged operator as a `BCOOLinearOperator`.
+    """Materialize a sparse or tagged operator as a `BCOOLinearOperator`.
 
     A `BCOOLinearOperator` is returned as it is, and a `BCSRLinearOperator` is
     converted. A `lineax.JacobianLinearOperator` or `lineax.FunctionLinearOperator` must
@@ -56,7 +56,7 @@ def materialise_as_bcoo(operator: lx.AbstractLinearOperator) -> BCOOLinearOperat
 def _materialise_with_tags(
     operator: lx.AbstractLinearOperator, outer_tags: frozenset[object]
 ) -> BCOOLinearOperator:
-    """Materialise `operator` as in `materialise_as_bcoo`, adding `outer_tags` to it.
+    """Materialize `operator` as in `materialise_as_bcoo`, adding `outer_tags` to it.
 
     `outer_tags` collects the tags of the `lineax.TaggedLinearOperator`s around it.
     """
@@ -112,14 +112,14 @@ def _checked_pattern_tag(
     if pattern_tag is None:
         raise TypeError(
             f"A `lineax.{operator_name}` needs a sparsity-pattern tag to be "
-            "materialised sparsely. Create one with "
+            "materialized sparsely. Create one with "
             "`splineax.create_sparsity_pattern_tag` or "
             "`splineax.create_sparsity_coloring_tag`."
         )
     if not isinstance(pattern_tag, ContentSparsityPatternTag):
         raise TypeError(
             f"The sparsity-pattern tag of this `lineax.{operator_name}` was created "
-            "without concrete indices, so it cannot be used to materialise the "
+            "without concrete indices, so it cannot be used to materialize the "
             "operator. Create the tag from a concrete pattern, outside `jax.jit`."
         )
     expected_shape = (operator.out_size(), operator.in_size())
@@ -131,7 +131,7 @@ def _checked_pattern_tag(
     leaves = jax.tree.leaves((operator.in_structure(), operator.out_structure()))
     if any(is_complex_dtype(leaf.dtype) for leaf in leaves):
         raise TypeError(
-            f"Sparse materialisation of a `lineax.{operator_name}` only supports real "
+            f"Sparse materialization of a `lineax.{operator_name}` only supports real "
             "dtypes."
         )
     return pattern_tag

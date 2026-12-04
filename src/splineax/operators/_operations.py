@@ -46,7 +46,7 @@ from splineax.operators._protocols import SparseLinearOperator
 
 def _bcoo_band(matrix: BCOO, offset: int) -> Inexact[Array, " size"]:
     """Extracts the diagonal band at `offset` from a 2-dimensional `BCOO`, without
-    materialising the dense matrix.
+    materializing the dense matrix.
 
     Entries on the band satisfy `col - row == offset`. They are scattered (and summed,
     in case of duplicate indices) into a vector of length `min(rows, cols) - |offset|`,

@@ -58,7 +58,7 @@ class SpsolveMatrix(eqx.Module):
 
     operator: AbstractLinearOperator
     """The sparse operator of the state, so that the state holds only arrays. A tagged
-    lineax operator is stored as the sparse matrix it materialises to."""
+    lineax operator is stored as the sparse matrix it materializes to."""
     matrix: BCSR
     """The sorted CSR matrix to solve."""
     packed_structures: PackedStructures

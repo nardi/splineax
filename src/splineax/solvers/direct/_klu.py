@@ -92,7 +92,7 @@ def _extract_coo(
     """Read an operator's COO triple and shape, upcasting the values.
 
     A tagged `lineax.JacobianLinearOperator` or `lineax.FunctionLinearOperator` is
-    materialised as a `BCOO` first.
+    materialized as a `BCOO` first.
     """
     (rows, columns, values), shape = extract_coo_arrays(
         convert_to_sparse_operator(operator, "KLU")
@@ -105,7 +105,7 @@ class KLUNumericFactorization(eqx.Module):
 
     operator: AbstractLinearOperator
     """The sparse operator of the factorization, so that the state holds only arrays. A
-    tagged lineax operator is stored as the sparse matrix it materialises to."""
+    tagged lineax operator is stored as the sparse matrix it materializes to."""
     coo: COOArrays
     """The extracted (Ai, Aj, Ax) triple."""
     numeric: NumericToken

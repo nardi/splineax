@@ -69,7 +69,7 @@ class CuDSSNumericFactorization(eqx.Module):
 
     operator: AbstractLinearOperator
     """The sparse operator of the factorization, so that the state holds only arrays. A
-    tagged lineax operator is stored as the sparse matrix it materialises to."""
+    tagged lineax operator is stored as the sparse matrix it materializes to."""
     packed_structures: PackedStructures
     """The lineax structure for ravel and unravel."""
 
