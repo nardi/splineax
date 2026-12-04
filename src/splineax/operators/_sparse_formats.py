@@ -84,8 +84,8 @@ def extract_csr_arrays(matrix: BCSR) -> CSRArrays:
     """Read the CSR arrays of `matrix`, with int32 indices.
 
     The gradient of the values is stopped, because the native analysis and factorization
-    have no differentiation rule. The gradient with respect to the matrix goes through the
-    operator that Lineax carries, and the factorization is a constant.
+    have no differentiation rule. The gradient with respect to the matrix goes through
+    the operator that Lineax carries, and the factorization is a constant.
     """
     return (
         matrix.indptr.astype(jnp.int32),
@@ -149,8 +149,8 @@ def transpose_bcsr(matrix: BCSR) -> BCSR:
     JAX does not implement `BCSR.transpose`, so the transpose goes through `BCOO`.
     """
     matrix_T = BCSR.from_bcoo(matrix.to_bcoo().T)
-    # `BCSR.from_bcoo` sorts, but it does not set `indices_sorted` on the result. The flag
-    # lets a solver skip a sort of the transposed matrix.
+    # `BCSR.from_bcoo` sorts, but it does not set `indices_sorted` on the result. The
+    # flag lets a solver skip a sort of the transposed matrix.
     return BCSR(
         (matrix_T.data, matrix_T.indices, matrix_T.indptr),
         shape=matrix_T.shape,
@@ -161,7 +161,8 @@ def transpose_bcsr(matrix: BCSR) -> BCSR:
 def gather_upper_triangle(
     csr: CSRArrays, selection: UpperTriangleSelection
 ) -> CSRArrays:
-    """Return the upper triangle of a sorted CSR matrix, and gather its values on the device.
+    """Return the upper triangle of a sorted CSR matrix, and gather its values on the
+    device.
 
     `selection` is the result of `select_upper_triangle` for the pattern of the matrix.
     """

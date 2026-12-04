@@ -28,6 +28,14 @@
 
 ---
 
+::: splineax.IterativeOptions
+
+---
+
+::: splineax.SupportedIterativeOptions
+
+---
+
 ::: splineax.RichardsonOptions
 
 ---
@@ -90,10 +98,10 @@ What a solver reports about its factorization, in `state.diagnostics` and in
 
 ::: splineax.SolverDiagnostics
 
-## Stateful solve transform
+## Solver state threading
 
-Threads a solver state through a function's `lineax.linear_solve` calls, so its solves reuse
-a factorization. See [Transforming existing Lineax code](../guide/transform.md).
+Threads a solver state through a function's `lineax.linear_solve` calls, so its solves
+reuse a factorization. See [Transforming existing Lineax code](../guide/transform.md).
 
 ::: splineax.thread_solver_state
 

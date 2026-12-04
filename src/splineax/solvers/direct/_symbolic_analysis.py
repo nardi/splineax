@@ -43,8 +43,8 @@ def check_symbolic_analysis_reuse(
 ) -> SymbolicAnalysisReusable | SymbolicAnalysisNotReusable:
     """Check if the analysis of a state with `state_tag` applies to an operator.
 
-    `update` reuses a symbolic analysis only when the state and the new operator have the
-    same sparsity pattern tag.
+    `update` reuses a symbolic analysis only when the state and the new operator have
+    the same sparsity pattern tag.
     """
     if state_tag is None:
         return SymbolicAnalysisNotReusable("State has no sparsity tag")
@@ -69,7 +69,8 @@ class NumericFactorization(Protocol):
 
     @property
     def operator(self) -> AbstractLinearOperator:
-        """The sparse operator of the factorization, compared by identity in `update`."""
+        """The sparse operator of the factorization, compared by identity in
+        `update`."""
         ...
 
 
@@ -107,7 +108,8 @@ _TransposableStateT = TypeVar("_TransposableStateT", bound=TransposableState)
 class TransposingSolver(Protocol[_TransposableStateT]):
     """A solver whose `transpose` reuses the factorization of a state.
 
-    `options` is the solver options dictionary of lineax, whose values depend on the solver.
+    `options` is the solver options dictionary of lineax, whose values depend on the
+    solver.
     """
 
     def transpose(
@@ -136,8 +138,8 @@ def update_state_for_transposed_operator(
     `transpose` is the result of `compare_transposed_patterns` for the two tags. The
     transposed operator is the matrix the state analyzed, so the state is updated with
     that matrix through the solver's own `update` and then transposed. This reuses the
-    analysis and the pivot order. An operator built on the state's own values, such as the
-    transpose of the operator the state was built on, needs no update at all.
+    analysis and the pivot order. An operator built on the state's own values, such as
+    the transpose of the operator the state was built on, needs no update at all.
     """
     operator_matrix = convert_to_sparse_operator(operator, solver_name)
     factorization = state.factorization
@@ -158,9 +160,9 @@ def update_state_for_transposed_operator(
         return state if state.transposed else solver.transpose(state, {})[0]
     state_tag = state.sparsity_tag
     if isinstance(state_tag, ContentSparsityPatternTag):
-        # Build the state's matrix from the operator's values, in the state's entry order
-        # and with the state's own tag. The tag knows whether its entries are sorted, which
-        # a double transpose of a `BCOO` would forget.
+        # Build the state's matrix from the operator's values, in the state's entry
+        # order and with the state's own tag. The tag knows whether its entries are
+        # sorted, which a double transpose of a `BCOO` would forget.
         matrix_values = operator_matrix.matrix.data
         if isinstance(transpose, ReorderedTranspose):
             matrix_values = matrix_values[jnp.asarray(transpose.entry_order)]

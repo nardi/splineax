@@ -13,7 +13,8 @@ from splineax.transform._equations import JaxprValue
 
 
 class JaxprEnvironment:
-    """Maps the variables of a jaxpr to their values, and marks those that carry tangents."""
+    """Maps the variables of a jaxpr to their values, and marks those that carry
+    tangents."""
 
     values: dict[Var, JaxprValue]
     """The value of each variable that the interpretation has written."""
@@ -51,7 +52,8 @@ class JaxprEnvironment:
     def write_outputs(
         self, eqn: JaxprEqn, outputs: Sequence[JaxprValue], depends_on_tangent: bool
     ) -> None:
-        """Write the output values of `eqn`, and mark them if an operand is a tangent."""
+        """Write the output values of `eqn`, and mark them if an operand is a
+        tangent."""
         if depends_on_tangent:
             self.tangent_variables.update(eqn.outvars)
         for outvar, value in zip(eqn.outvars, outputs):

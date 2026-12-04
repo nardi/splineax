@@ -13,6 +13,8 @@ from lineax import AbstractLinearOperator
 
 
 class SparseMatrix(Protocol):
+    """A sparse matrix that has a shape and a dtype, such as `BCOO` or `BCSR`."""
+
     @property
     def shape(self) -> tuple[int, ...]: ...
     @property

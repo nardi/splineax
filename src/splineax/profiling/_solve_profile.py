@@ -23,16 +23,16 @@ _SEQUENCE_STARTS = frozenset({"init", "init_symbolic"})
 class SolveProfile:
     """A log of the operations taken across one or more state-sequences.
 
-    Create one with `create_solve_profile`. `SolveProfile` is itself a context manager: entering
-    it (`with profile:`) makes it the active profile on this thread, so every operation recorded
-    while it is entered lands in it, and nothing recorded outside any `with` block, or while a
-    different profile is entered, does. A profile can be entered more than once, accumulating
-    further records each time.
+    Create one with `create_solve_profile`. `SolveProfile` is itself a context manager:
+    entering it (`with profile:`) makes it the active profile on this thread, so every
+    operation recorded while it is entered lands in it, and nothing recorded outside any
+    `with` block, or while a different profile is entered, does. A profile can be
+    entered more than once, accumulating further records each time.
 
-    `records` is the log in the order in which the operations ran, and `sequences` slices it into one list per
-    state-sequence (each generic `init`/`init_symbolic` starts a new one). Printing a
-    `SolveProfile` renders the indented tree, with factorizations built anew and
-    factorizations reused shown in different colors.
+    `records` is the log in the order in which the operations ran, and `sequences`
+    slices it into one list per state-sequence (each generic `init`/`init_symbolic`
+    starts a new one). Printing a `SolveProfile` renders the indented tree, with
+    factorizations built anew and factorizations reused shown in different colors.
     """
 
     def __init__(self) -> None:
@@ -40,7 +40,8 @@ class SolveProfile:
         """The records in the order in which their callbacks fired."""
 
     def __enter__(self) -> "SolveProfile":
-        """Make this profile the active one on this thread, for every operation inside."""
+        """Make this profile the active one on this thread, for every operation
+        inside."""
         push_profile(self)
         return self
 
@@ -50,13 +51,14 @@ class SolveProfile:
         exc: BaseException | None,
         traceback: TracebackType | None,
     ) -> None:
-        # Flush callbacks dispatched during this block before popping, so a solve issued
-        # just before the block closes still lands here rather than after the pop.
+        # Wait for the callbacks of this block before the pop. Thus the records of a
+        # solve that started at the end of the block are added to this profile.
         jax.effects_barrier()
         pop_profile(self)
 
     def append_record(self, record: ProfileRecord) -> None:
-        """Append one record to the log. A record callback calls this on its own thread."""
+        """Append one record to the log. A record callback calls this on its own
+        thread."""
         # `list.append` is atomic under the GIL, so no lock is needed.
         self._records.append(record)
 
@@ -145,17 +147,18 @@ def profile_solves(
     """Wrap `fn` so every call profiles its solves into a fresh `SolveProfile`.
 
     The wrapped function returns `(result, profile)` instead of `fn`'s own return value.
-    Use it bare as `@profile_solves`, or with arguments as `@profile_solves(enabled=False)`.
-    With `enabled=False`, every call runs `fn` directly and returns `(result, None)`. This
-    lets you switch profiling off in one place without changing the call sites.
+    Use it bare as `@profile_solves`, or with arguments as
+    `@profile_solves(enabled=False)`. With `enabled=False`, every call runs `fn`
+    directly and returns `(result, None)`. This lets you switch profiling off in one
+    place without changing the call sites.
 
-    Apply this directly to a `jax.jit`/`equinox.filter_jit`-decorated function, and always
-    call it through the decorated name. Used this way, the very first call for a given
-    input shape happens through this wrapper with a profile active, so that shape's
-    compiled executable is guaranteed to carry its profiling hooks. The hooks are only
-    built in at compile time. Calling the undecorated jit function separately, or through
-    a second wrapper with `enabled=False`, will forfeit profiling for any shape it compiles
-    first.
+    Apply this directly to a `jax.jit`/`equinox.filter_jit`-decorated function, and
+    always call it through the decorated name. Used this way, the very first call for a
+    given input shape happens through this wrapper with a profile active, so that
+    shape's compiled executable is guaranteed to carry its profiling hooks. The hooks
+    are only built in at compile time. Calling the undecorated jit function separately,
+    or through a second wrapper with `enabled=False`, will forfeit profiling for any
+    shape it compiles first.
 
     ```{.python notest}
     @splineax.profile_solves

@@ -34,8 +34,9 @@ _REUSED_OPS = frozenset(
 _SCI_FIELDS = frozenset({"rcond", "residual_norm", "threshold"})
 
 # The rebuild-reason codes, shared by klujax and pardiso_mkl_jax (their RebuildReason
-# enums use the same numbering). Rendered by name so a profile line reads `rebuild="none"`
-# rather than `rebuild=0`. An unknown code falls back to the raw integer.
+# enums use the same numbering). Rendered by name so a profile line reads
+# `rebuild="none"` rather than `rebuild=0`. An unknown code falls back to the raw
+# integer.
 _REBUILD_REASON_NAMES = (
     "none",
     "evicted",
@@ -48,8 +49,9 @@ _REBUILD_REASON_NAMES = (
 # Free-text output fields, quoted so a space-joined line stays readable.
 _TEXT_FIELDS = frozenset({"reason", "note"})
 
-# A canonical display order for fields, so a line reads the same regardless of dict order
-# (the runtime `dynamic` values come back from the callback in JAX's sorted-key order).
+# A canonical display order for fields, so a line reads the same regardless of dict
+# order (the runtime `dynamic` values come back from the callback in JAX's sorted-key
+# order).
 _FIELD_ORDER = {
     field: index
     for index, field in enumerate(

@@ -1,7 +1,7 @@
 """The interface that the primitive handlers use to interpret nested jaxprs.
 
-The handlers in `primitives` call back into the interpreter for the bodies of control flow
-and of functions with custom derivatives. They depend on this Protocol and not on
+The handlers in `primitives` call back into the interpreter for the bodies of control
+flow and of functions with custom derivatives. They depend on this Protocol and not on
 `StateThreadingInterpreter`, so that no handler module imports the interpreter module.
 """
 
@@ -17,7 +17,8 @@ from splineax.transform._solver_state import NoSolverState, ThreadedSolverState
 
 
 class NestedInterpreter(Protocol):
-    """An interpreter that threads a solver state through a jaxpr and its nested bodies."""
+    """An interpreter that threads a solver state through a jaxpr and its nested
+    bodies."""
 
     threaded_state: ThreadedSolverState
     """The solve filter and the solver state threaded so far."""

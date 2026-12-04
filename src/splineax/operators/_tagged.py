@@ -35,13 +35,13 @@ from ._sparsity_pattern_tags import (
 def materialise_as_bcoo(operator: lx.AbstractLinearOperator) -> BCOOLinearOperator:
     """Materialise a sparse or tagged operator as a `BCOOLinearOperator`.
 
-    A `BCOOLinearOperator` is returned as it is, and a `BCSRLinearOperator` is converted.
-    A `lineax.JacobianLinearOperator` or `lineax.FunctionLinearOperator` must carry a tag
-    from [`splineax.create_sparsity_pattern_tag`][] or [`splineax.create_sparsity_coloring_tag`][]
-    built from concrete indices. Its matrix is then computed with asdex, one JVP or VJP
-    per color of the tag's coloring. The entries of the result are in the order of the
-    tag's indices. A `lineax.TaggedLinearOperator` around either of them adds its own
-    tags.
+    A `BCOOLinearOperator` is returned as it is, and a `BCSRLinearOperator` is
+    converted. A `lineax.JacobianLinearOperator` or `lineax.FunctionLinearOperator` must
+    carry a tag from [`splineax.create_sparsity_pattern_tag`][] or
+    [`splineax.create_sparsity_coloring_tag`][] built from concrete indices. Its matrix
+    is then computed with asdex, one JVP or VJP per color of the tag's coloring. The
+    entries of the result are in the order of the tag's indices. A
+    `lineax.TaggedLinearOperator` around either of them adds its own tags.
 
     The direction of a tag's coloring is fixed if the tag holds one. Otherwise it is the
     `jac` of a `lineax.JacobianLinearOperator`, and asdex picks it when `jac` is None or
@@ -112,7 +112,8 @@ def _checked_pattern_tag(
     if pattern_tag is None:
         raise TypeError(
             f"A `lineax.{operator_name}` needs a sparsity-pattern tag to be "
-            "materialised sparsely. Create one with `splineax.create_sparsity_pattern_tag` or "
+            "materialised sparsely. Create one with "
+            "`splineax.create_sparsity_pattern_tag` or "
             "`splineax.create_sparsity_coloring_tag`."
         )
     if not isinstance(pattern_tag, ContentSparsityPatternTag):

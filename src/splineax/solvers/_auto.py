@@ -52,22 +52,24 @@ class _AutoDispatch(AbstractLinearSolver[_State]):
     def _chosen_solver(self) -> Pardiso | KLU | CuDSS | Spsolve:
         platform = self.platform if self.platform is not None else jax.default_backend()
         x64_enabled = jax.config.read("jax_enable_x64")
-        # Pardiso and KLU are both double precision only, so either is only a valid choice
-        # on CPU with x64 enabled. Pardiso is preferred when its optional dependency is
-        # installed. KLU (a hard dependency) is always available as a fallback.
+        # Pardiso and KLU are both double precision only, so either is only a valid
+        # choice on CPU with x64 enabled. Pardiso is preferred when its optional
+        # dependency is installed. KLU (a hard dependency) is always available as a
+        # fallback.
         if platform == "cpu" and x64_enabled:
             return Pardiso() if is_pardiso_available() else KLU()
         # CuDSS has no x64 gate: it supports f32 and f64 (and complex) directly.
-        # `is_cuda_backend_available` is the extra check `platform == "gpu"` cannot make on
-        # its own, since that string covers ROCm too, which CuDSS cannot run on.
+        # `is_cuda_backend_available` is the extra check `platform == "gpu"` cannot make
+        # on its own, since that string covers ROCm too, which CuDSS cannot run on.
         if (
             platform == "gpu"
             and is_cudss_available()
             and _devices.is_cuda_backend_available()
         ):
             return CuDSS()
-        # Everything else (TPU, ROCm, GPU without CuDSS installed, CPU without x64) falls
-        # back to Spsolve, which works in single or double precision and on any backend.
+        # Everything else (TPU, ROCm, GPU without CuDSS installed, CPU without x64)
+        # falls back to Spsolve, which works in single or double precision and on any
+        # backend.
         return Spsolve()
 
     def select_solver(self, operator: AbstractLinearOperator) -> AbstractLinearSolver:
@@ -87,9 +89,9 @@ class _AutoDispatch(AbstractLinearSolver[_State]):
         chosen = self._chosen_solver
         if isinstance(chosen, Pardiso) and not isinstance(state, PardisoState):
             chosen = KLU()
-        # The chosen solver made `state`, so it accepts it. The state type of each solver
-        # is narrower than `_State`, and the protocol cannot express this, so the type
-        # is cast.
+        # The chosen solver made `state`, so it accepts it. The state type of each
+        # solver is narrower than `_State`, and the protocol cannot express this, so the
+        # type is cast.
         return cast(SparseLinearSolver[_State], chosen)
 
     def init(
@@ -100,9 +102,9 @@ class _AutoDispatch(AbstractLinearSolver[_State]):
             try:
                 return chosen.init(operator, options)
             except TypeError:
-                # `pardiso_mkl_jax` does not support complex matrices. Fall back to `KLU`,
-                # which does, rather than surfacing Pardiso's error for a case Auto can
-                # handle. `KLU` is a hard dependency, always available here.
+                # `pardiso_mkl_jax` does not support complex matrices. Fall back to
+                # `KLU`, which does, rather than surfacing Pardiso's error for a case
+                # Auto can handle. `KLU` is a hard dependency, always available here.
                 return KLU().init(operator, options)
         return chosen.init(operator, options)
 
@@ -153,46 +155,48 @@ class _AutoDispatch(AbstractLinearSolver[_State]):
 
 
 class AutoSparseLinearSolver(AbstractLinearSolver[SolutionTrackingSolverState]):
-    """Selects a sparse direct solver based on the JAX platform, precision, and what is
-    installed, and by default refines its solution with iterative refinement.
+    """A solver that selects a sparse direct solver for the JAX platform and precision.
 
-    On CPU with x64 enabled, dispatches to `Pardiso` (Intel oneMKL Pardiso, factorization
-    reuse) if the optional `pardiso-mkl-jax` dependency is installed, otherwise `KLU`
-    (SuiteSparse, factorization reuse). Both are double precision only, hence the x64
-    requirement. On a CUDA GPU, dispatches to `CuDSS` (factorization reuse, any precision)
-    if its optional dependency is installed, with no x64 requirement. On any other
-    backend, or on CPU when x64 is disabled, it dispatches to `Spsolve`, which works in
-    single or double precision and on any backend. It exposes the same stateful API as
-    `Pardiso`, `KLU`, and `CuDSS` (`update`, `init_symbolic`), so it can be substituted
-    for any of them. When it dispatches to `Spsolve`, the reuse calls degrade to no-ops.
+    The selection depends on the platform, on x64 and on the installed packages:
 
-    `pardiso_mkl_jax` does not support complex matrices (see `Pardiso`'s docstring), so
-    `init` falls back to `KLU` for a complex operator even when `Pardiso` was otherwise
-    selected, keeping `Auto` able to solve anything `KLU` can. `init_symbolic` cannot make
-    the same check, since a bare sparsity pattern carries no values to inspect, so it stays
-    on `Pardiso`. Construct `KLU()` directly for symbolic-pattern reuse on a complex
-    operator. `CuDSS` supports complex directly, so it needs no equivalent fallback.
+    - On CPU with x64 enabled, it selects `Pardiso` if the optional `pardiso-mkl-jax`
+      dependency is installed, and `KLU` otherwise. Both reuse factorizations and solve
+      in double precision only, so they need x64.
+    - On a CUDA GPU, it selects `CuDSS` if its optional dependency is installed. `CuDSS`
+      reuses factorizations in each precision, so it does not need x64.
+    - In all other cases, it selects `Spsolve`, which solves in single or double
+      precision on each backend.
 
-    By default the chosen solver is combined with an iterative solver (see `iterative`),
-    which refines each solution until its relative residual is within tolerance or a step
-    cap is spent. Pass an `IterativeRefinementSettings` to tune those, a `HybridSettings`
-    to pick another iterative solver, or `iterative=False` to solve with the chosen direct
-    solver alone.
+    It has the same stateful API as `Pardiso`, `KLU` and `CuDSS`, so it can replace any
+    of them. If it selects `Spsolve`, the reuse calls do not save work.
+
+    `pardiso_mkl_jax` does not support complex matrices, so `init` selects `KLU` for a
+    complex operator in place of `Pardiso`. Thus `AutoSparseLinearSolver` can solve each
+    system that `KLU` can solve. `init_symbolic` cannot make the same check, because a
+    sparsity pattern has no values, so it keeps `Pardiso`. For the reuse of a symbolic
+    analysis with a complex operator, use `KLU()` directly. `CuDSS` supports complex
+    matrices, so it needs no such fallback.
+
+    By default the selected solver is combined with an iterative solver (see
+    `iterative`), which refines each solution until its relative residual is within the
+    tolerance or the maximum number of steps is reached. Pass an
+    `IterativeRefinementSettings` to tune those, a `HybridSettings` to pick another
+    iterative solver, or `iterative=False` to solve with the chosen direct solver alone.
     """
 
     platform: str | None = None
-    """Platform to select for. If None, `jax.default_backend()` is used. Set to e.g.
-    "cpu", "gpu", or "tpu" to override the choice explicitly. `Pardiso`/`KLU` are chosen
-    only when this resolves to "cpu" and x64 is enabled. `CuDSS` is chosen only when it
-    resolves to "gpu" and a CUDA (not ROCm) device is visible. Otherwise `Spsolve` is
-    chosen."""
+    """The platform that the solver is selected for. If None, `jax.default_backend()` is
+    used. Set "cpu", "gpu" or "tpu" to override the default. `Pardiso` and `KLU` are
+    chosen only when this resolves to "cpu" and x64 is enabled. `CuDSS` is chosen only
+    when it resolves to "gpu" and a CUDA (not ROCm) device is visible. Otherwise
+    `Spsolve` is chosen."""
     iterative: bool | IterativeRefinementSettings | HybridSettings = True
-    """Whether to combine the selected direct sparse solver with an iterative solver, either
-    to deal with limited precision (`IterativeRefinement`) or to allow increased
+    """Whether to combine the selected direct sparse solver with an iterative solver,
+    either to deal with limited precision (`IterativeRefinement`) or to allow increased
     factorization reuse (`HybridDirectIterative`). `True` (the default) refines with the
     `IterativeRefinementSettings` defaults, `False` uses the direct solver alone, and an
-    explicit `IterativeRefinementSettings` or `HybridSettings` allows choosing a specific
-    iterative solver and how it should be used."""
+    explicit `IterativeRefinementSettings` or `HybridSettings` allows choosing a
+    specific iterative solver and how it should be used."""
 
     @cached_property
     def _solver(self) -> SparseLinearSolver[SolutionTrackingSolverState]:
@@ -220,11 +224,12 @@ class AutoSparseLinearSolver(AbstractLinearSolver[SolutionTrackingSolverState]):
     def select_solver(
         self, operator: AbstractLinearOperator
     ) -> SparseLinearSolver[SolutionTrackingSolverState]:
-        """The exact solver `AutoSparseLinearSolver` will run, including any iterative solver.
+        """The exact solver `AutoSparseLinearSolver` will run, including any iterative
+        solver.
 
-        Mirrors `lineax.AutoLinearSolver.select_solver`. With an iterative solver this is a
-        `HybridDirectIterative` around the chosen direct solver. The operator is accepted
-        for signature parity but selection depends only on the platform.
+        Mirrors `lineax.AutoLinearSolver.select_solver`. With an iterative solver this
+        is a `HybridDirectIterative` around the chosen direct solver. The operator is
+        accepted for signature parity but selection depends only on the platform.
         """
         del operator
         return self._solver
@@ -287,8 +292,8 @@ AutoSparseLinearSolver.__init__.__doc__ = """**Arguments:**
     Otherwise `Spsolve` is chosen.
 - `iterative`: whether to combine the selected direct sparse solver with an iterative
     solver, either to deal with limited precision (`IterativeRefinement`) or to allow
-    increased factorization reuse (`HybridDirectIterative`). `True` (the default) refines
-    with the `IterativeRefinementSettings` defaults, `False` uses the direct solver alone,
-    and an explicit `IterativeRefinementSettings` or `HybridSettings` allows choosing a
-    specific iterative solver and how it should be used.
+    increased factorization reuse (`HybridDirectIterative`). `True` (the default)
+    refines with the `IterativeRefinementSettings` defaults, `False` uses the direct
+    solver alone, and an explicit `IterativeRefinementSettings` or `HybridSettings`
+    allows choosing a specific iterative solver and how it should be used.
 """

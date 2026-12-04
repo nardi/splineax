@@ -1,8 +1,8 @@
 """The options that select the iterative solver of `HybridDirectIterative`.
 
-Each option class builds one Lineax solver with the tolerance and step cap that the hybrid
-solver selects. The classes are separate from the hybrid solver, so that a user can
-create them without the hybrid solver.
+Each option class builds one Lineax solver with the tolerance and step cap that the
+hybrid solver selects. The classes are separate from the hybrid solver, so that a user
+can create them without the hybrid solver.
 """
 
 from typing import Protocol, runtime_checkable
@@ -91,8 +91,8 @@ class CGOptions(eqx.Module):
 
     The operator must be symmetric and positive definite, and carry
     `lineax.positive_semidefinite_tag`. The factorization of an earlier matrix of that
-    kind is a positive definite preconditioner. Each step needs one matrix-vector product
-    and one solve, with short recurrences and no growing Krylov space.
+    kind is a positive definite preconditioner. Each step needs one matrix-vector
+    product and one solve, with short recurrences and no growing Krylov space.
     """
 
     max_steps: int = eqx.field(default=100, static=True)

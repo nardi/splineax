@@ -33,10 +33,10 @@ def select_ordered_leaves(tree: PyTree) -> PyTree[bool]:
     It selects every array leaf except the `offsets` and `columns` of a cuDSS token.
     Under the COLAMD reorderings, the numeric phases of cuDSS read the structure buffers
     that `analyze` received, even when a later phase receives other buffers. An eager
-    `entangle` returns its payload in a new buffer. When a token holds only that copy, JAX
-    frees the original buffer, and cuDSS then reads freed device memory. The order of the
-    operations is kept, because every cuDSS phase takes the token `id`, which is still
-    entangled.
+    `entangle` returns its payload in a new buffer. When a token holds only that copy,
+    JAX frees the original buffer, and cuDSS then reads freed device memory. The order
+    of the operations is kept, because every cuDSS phase takes the token `id`, which is
+    still entangled.
     """
 
     def node_filter(node: object) -> PyTree[bool]:
@@ -54,7 +54,8 @@ def select_ordered_leaves(tree: PyTree) -> PyTree[bool]:
 
 
 CarrierT = TypeVar("CarrierT")
-"""The pytree that `record_operation_keeping_structure` returns, in the type that the caller passed."""
+"""The pytree that `record_operation_keeping_structure` returns, in the type that the
+caller passed."""
 
 
 def record_operation_keeping_structure(
@@ -89,9 +90,9 @@ def create_ordering_witness(value: Shaped[Array, "..."]) -> Shaped[Array, ""]:
 
     The scalar is a witness for `entangle`. Under `jax.vmap`, it stays unbatched and
     depends on every element of the batch. `entangle` batches its payload when its
-    witness is batched. A token with a batched `id` is a batch of factorizations, and the
-    cuDSS phases fail when the analysis was made for one matrix. This function lets a
-    state that a batched solution orders keep its unbatched token.
+    witness is batched. A token with a batched `id` is a batch of factorizations, and
+    the cuDSS phases fail when the analysis was made for one matrix. This function lets
+    a state that a batched solution orders keep its unbatched token.
     """
     return jnp.sum(value)
 

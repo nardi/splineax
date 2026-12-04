@@ -20,9 +20,9 @@ CONVERGENCE_FLOOR_ULPS = 100.0
 
 A solve in a fixed working precision cannot push the relative residual below a small
 multiple of that precision's machine epsilon, since the residual itself is formed with
-rounding error of that size. The convergence threshold is floored at this many ulps times
-the working epsilon, so a healthy solve at a tolerance tighter than the precision can
-reach still reports success. An ill-conditioned solve that cannot reach the floored
+rounding error of that size. The convergence threshold is floored at this many ulps
+times the working epsilon, so a healthy solve at a tolerance tighter than the precision
+can reach still reports success. An ill-conditioned solve that cannot reach the floored
 tolerance still fails."""
 
 
@@ -74,7 +74,8 @@ def check_vector_structure(
     if eqx.tree_equal(vector_structure, operator_structure) is not True:
         raise ValueError(
             "Vector and operator structures do not match. Got a vector with structure "
-            f"{vector_structure} and an operator with out-structure {operator_structure}."
+            f"{vector_structure} and an operator with out-structure "
+            f"{operator_structure}."
         )
 
 

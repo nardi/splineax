@@ -43,7 +43,8 @@ class FactorizationInverse(AbstractLinearOperator, Generic[DirectStateT]):
     options: SolverOptions = eqx.field(static=True)
     """The options that the direct solver receives on each solve."""
     structure: PyTree[jax.ShapeDtypeStruct] = eqx.field(static=True)
-    """The structure of the vectors, which is the same on both sides for a square matrix."""
+    """The structure of the vectors, which is the same on both sides for a square
+    matrix."""
     positive_semidefinite: bool = eqx.field(default=False, static=True)
     """Whether the inverse is symmetric and positive semidefinite, which holds when the
     matrix is. A conjugate gradient solver needs this of its preconditioner."""
@@ -59,7 +60,8 @@ class FactorizationInverse(AbstractLinearOperator, Generic[DirectStateT]):
 
     def as_matrix(self) -> Inexact[Array, "size size"]:
         raise NotImplementedError(
-            "The inverse of a factorization is only available as a matrix-vector product."
+            "The inverse of a factorization is only available as a matrix-vector "
+            "product."
         )
 
     def transpose(self) -> "FactorizationInverse":
@@ -79,7 +81,8 @@ class FactorizationInverse(AbstractLinearOperator, Generic[DirectStateT]):
 def _linearise_factorization_inverse(
     operator: FactorizationInverse,
 ) -> FactorizationInverse:
-    """The operator is applied through a solve, which is already linear and not traced."""
+    """The operator is applied through a solve, which is already linear and not
+    traced."""
     return operator
 
 

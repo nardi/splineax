@@ -104,7 +104,8 @@ class StagingCache(Generic[OutputT]):
         solver_state: NoSolverState | PyTree,
         keep_state: bool,
     ) -> StagedComputation:
-        """Return the staged computation for this call, and stage it on the first call."""
+        """Return the staged computation for this call, and stage it on the first
+        call."""
         call_leaves, call_treedef = jax.tree_util.tree_flatten(dynamic_call)
         static_leaves, static_treedef = jax.tree_util.tree_flatten(static_call)
         state_leaves, state_treedef = jax.tree_util.tree_flatten(solver_state)
@@ -131,13 +132,14 @@ class StagingCache(Generic[OutputT]):
         static_call: PyTree,
         solver_state: NoSolverState | PyTree,
     ) -> StagedComputation:
-        """Trace the function under this call and state, interpret it, and prune the result.
+        """Trace the function under this call and state, interpret it, and prune the
+        result.
 
-        Runs the state-threading interpreter once to build the transformed jaxpr, then drops
-        the dead init with `prune_dead_equations`. The output and state structures the interpreter
-        discovers are captured here so the caller can rebuild both from the evaluated leaves.
-        Only the leaves of `dynamic_call` are inputs of the jaxpr. The leaves of
-        `static_call` are constants of the trace.
+        Runs the state-threading interpreter once to build the transformed jaxpr, then
+        drops the dead init with `prune_dead_equations`. The output and state structures
+        the interpreter discovers are captured here so the caller can rebuild both from
+        the evaluated leaves. Only the leaves of `dynamic_call` are inputs of the jaxpr.
+        The leaves of `static_call` are constants of the trace.
         """
         call_leaves, call_treedef = jax.tree_util.tree_flatten(dynamic_call)
         state_leaves, state_treedef = jax.tree_util.tree_flatten(solver_state)
@@ -155,7 +157,8 @@ class StagingCache(Generic[OutputT]):
             return self.function(*these_args, **these_kwargs)
 
         def stage_body(*flat: JaxprValue) -> list[JaxprValue]:
-            """Trace and interpret the function, returning the output then the state leaves.
+            """Trace and interpret the function, returning the output then the state
+            leaves.
 
             Records the output structure, the final state structure, and the output leaf
             count in the enclosing scope, so `_stage` can read them after.
@@ -183,7 +186,8 @@ class StagingCache(Generic[OutputT]):
             num_output_leaves = len(outputs)
             return [*outputs, *final_leaves]
 
-        # The pruned jaxpr keeps every input, so that `eval_jaxpr` takes all the arguments.
+        # The pruned jaxpr keeps every input, so that `eval_jaxpr` takes all the
+        # arguments.
         staged = prune_dead_equations(
             make_jaxpr(stage_body)(*call_leaves, *state_leaves)
         )

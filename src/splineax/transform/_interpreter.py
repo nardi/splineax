@@ -38,15 +38,17 @@ from splineax.transform.primitives import (
 )
 
 _INLINE_PRIMITIVES = frozenset({"pjit", "jit", "closed_call", "core_call"})
-"""The higher-order primitives whose body we inline by interpreting it.
+"""The higher-order primitives whose body the interpreter inlines.
 
 Each is a pure staging boundary, so running its body in place computes the same values.
-`lineax` wraps every solve in one of these, so inlining is required, not an optimisation.
+`lineax` wraps every solve in one of these, so inlining is required, not an
+optimisation.
 """
 
 
 class StateThreadingInterpreter:
-    """Walks a jaxpr like `eval_jaxpr`, threading one solver state through the solves."""
+    """Walks a jaxpr like `eval_jaxpr`, threading one solver state through the
+    solves."""
 
     threaded_state: ThreadedSolverState
     """The solve filter and the solver state threaded so far."""
@@ -60,7 +62,8 @@ class StateThreadingInterpreter:
         """Return an interpreter for a nested body that starts from `solver_state`.
 
         The child has the same solve filter. Its solver state is separate, so the parent
-        does not see what the child threads until it adopts the solver state of the child.
+        does not see what the child threads until it adopts the solver state of the
+        child.
         """
         return StateThreadingInterpreter(
             ThreadedSolverState(self.threaded_state.solver_filter, solver_state)
@@ -73,7 +76,8 @@ class StateThreadingInterpreter:
         args: Sequence[JaxprValue],
         tangent_args: Sequence[bool] = (),
     ) -> list[JaxprValue]:
-        """Evaluate the jaxpr against these argument values, returning its output values.
+        """Evaluate the jaxpr against these argument values, returning its output
+        values.
 
         `tangent_args` flags the arguments that carry tangents. A solve that depends on
         one of them runs with the threaded state, and the state stays a function of the
@@ -96,13 +100,14 @@ class StateThreadingInterpreter:
         environment: JaxprEnvironment,
         operand_is_tangent: Sequence[bool] = (),
     ) -> list[JaxprValue]:
-        """Produce one equation's output values, threading the state through a matched solve.
+        """Produce one equation's output values, threading the state through a matched
+        solve.
 
-        A matched `linear_solve_p` is threaded, and so is a matched solve that `jax.vmap`
-        batched if only its vector is batched. An inline primitive has its body interpreted
-        in place, a higher-order primitive that nests a matched solve raises, and everything
-        else is rebound as `jax.core.eval_jaxpr` would. A threaded solve may rewrite
-        `environment`, see `thread_linear_solve`.
+        A matched `linear_solve_p` is threaded, and so is a matched solve that
+        `jax.vmap` batched if only its vector is batched. An inline primitive has its
+        body interpreted in place, a higher-order primitive that nests a matched solve
+        raises, and everything else is rebound as `jax.core.eval_jaxpr` would. A
+        threaded solve may rewrite `environment`, see `thread_linear_solve`.
         """
         primitive: Primitive = eqn.primitive
         solver_filter = self.threaded_state.solver_filter

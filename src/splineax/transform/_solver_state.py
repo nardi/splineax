@@ -40,12 +40,13 @@ class ThreadedSolverState:
         return matches_solver_filter(solver, self.solver_filter)
 
     def require_prior_solver_state(self, region: str) -> None:
-        """Raise if no solver state exists yet to seed the carry of a control flow region."""
+        """Raise if no solver state exists yet to seed the carry of a control flow
+        region."""
         if isinstance(self.solver_state, NoSolverState):
             raise NotImplementedError(
-                "`thread_solver_state` cannot thread a solver state into a "
-                f"`{region}` before a solve has created one. Solve once before it, or pass "
-                "an initial state."
+                f"`thread_solver_state` cannot thread a solver state into a `{region}` "
+                "before a solve has created one. Solve once before it, or pass an "
+                "initial state."
             )
 
     def adopt_nested_solver_state(self, nested: "ThreadedSolverState") -> None:

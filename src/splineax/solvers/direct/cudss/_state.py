@@ -39,11 +39,11 @@ def read_diagnostics(
 ) -> SolverDiagnostics:
     """Read what a factorized `token` reports about its matrix, by the matrix type.
 
-    - Type `1` (symmetric, LDL^T): the inertia and the perturbed pivots, both from `query`.
-      A perturbed pivot is counted as positive in the inertia, so a singular matrix has
-      `perturbed_pivots > 0` and is not definite. cuDSS factors a batch as one
-      block-diagonal matrix, so under `vmap` the counts and the pivots are those of the
-      whole batch, which is why the definiteness test asks for at least `n` positive
+    - Type `1` (symmetric, LDL^T): the inertia and the perturbed pivots, both from
+      `query`. A perturbed pivot is counted as positive in the inertia, so a singular
+      matrix has `perturbed_pivots > 0` and is not definite. cuDSS factors a batch as
+      one block-diagonal matrix, so under `vmap` the counts and the pivots are those of
+      the whole batch, which is why the definiteness test asks for at least `n` positive
       eigenvalues rather than exactly `n`.
     - Any other type, or any complex matrix: nothing. Cholesky (type `3`) reports no
       counts and hides a perturbed pivot, and the inertia of a complex symmetric matrix
@@ -90,8 +90,8 @@ class CuDSSState(eqx.Module):
     """
 
     factorization: SymbolicAnalysisOnly | CuDSSNumericFactorization
-    """The operator of the factorization, or `SymbolicAnalysisOnly` before any values are
-    known."""
+    """The operator of the factorization, or `SymbolicAnalysisOnly` before any values
+    are known."""
     token: "FactorToken"
     """The cuDSS token, analyzed-only or factorized. Also carries the CSR arrays and the
     analyze parameters, which `transpose` reads back."""
@@ -99,15 +99,15 @@ class CuDSSState(eqx.Module):
     conjugate_solve: bool = eqx.field(static=True, default=False)
     sparsity_tag: object | None = eqx.field(static=True, default=None)
     diagnostics: SolverDiagnostics = eqx.field(default_factory=SolverDiagnostics)
-    """What the factorization reports about its matrix, see `read_diagnostics`. Empty for
-    a symbolic-only state and for the matrix types that report nothing."""
+    """What the factorization reports about its matrix, see `read_diagnostics`. Empty
+    for a symbolic-only state and for the matrix types that report nothing."""
 
     def track(self, solution: PyTree[Array]) -> "CuDSSState":
         """Return a copy of the state dependent on `solution`.
 
-        Accepts the lineax `Solution` or a bare value pytree. The state becomes dependent
-        on the solution values, so that further operations on it, like the `factorize`
-        in a later `update`, will be ordered after this call.
+        Accepts the lineax `Solution` or a bare value pytree. The state becomes
+        dependent on the solution values, so that further operations on it, like the
+        `factorize` in a later `update`, will be ordered after this call.
         """
         value = create_solution_witness(solution, record_operation_keeping_structure)
         # Each leaf of the witness becomes a scalar that `jax.vmap` does not batch, see
@@ -122,9 +122,11 @@ class CuDSSState(eqx.Module):
         )
 
     def release(self) -> None:
-        """Release the state's cache entry, unless traced (see `release_unless_traced`)."""
-        # Under `jit` the release does not run, so the records are events that state this.
-        # Outside `jit` they follow the token like the records of any other operation.
+        """Release the state's cache entry, unless traced (see
+        `release_unless_traced`)."""
+        # Under `jit` the release does not run, so the records are events that state
+        # this. Outside `jit` they follow the token like the records of any other
+        # operation.
         if isinstance(self.token.id, jax.core.Tracer):
             record_event(
                 EventRecord("release"),

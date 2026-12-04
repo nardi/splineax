@@ -72,8 +72,8 @@ from splineax.solvers.direct._validation import (
 
 
 def import_klujax() -> ModuleType:
-    # Lazy import: deferred until a KLU solve actually runs, so importing splineax never
-    # pays for loading klujax's compiled extension unless the solver is used.
+    # The import waits until a `KLU` solve runs. Thus an import of splineax does not
+    # load the compiled extension of klujax.
     import klujax
 
     return klujax
@@ -123,7 +123,8 @@ class KLUState(eqx.Module):
     """
 
     factorization: SymbolicAnalysisOnly | KLUNumericFactorization
-    """The numeric factorization, or `SymbolicAnalysisOnly` before any values are known."""
+    """The numeric factorization, or `SymbolicAnalysisOnly` before any values are
+    known."""
     symbol: SymbolToken
     """The symbolic analysis token, always present."""
     shape: tuple[int, ...] = eqx.field(static=True)
@@ -135,9 +136,9 @@ class KLUState(eqx.Module):
     def track(self, solution: PyTree[Array]) -> "KLUState":
         """Return a copy of the state dependent on `solution`.
 
-        Accepts the lineax `Solution` or a bare value pytree. The state becomes dependent
-        on the solution values, so that further operations on it will be ordered after
-        this call.
+        Accepts the lineax `Solution` or a bare value pytree. The state becomes
+        dependent on the solution values, so that further operations on it will be
+        ordered after this call.
         """
         witness = create_solution_witness(solution)
         symbol = add_solution_dependency(self.symbol, witness)
@@ -181,9 +182,9 @@ def _refactor_or_factor(
     `refactor_with_status` catches a failure without an exception, and `rcond` catches
     pivots that leave `U` close to singular. See `refactorize_or_factorize`.
     """
-    # The third return value is the RebuildReason per left-hand side: it says whether the
-    # numeric handle was rebuilt from the token's carried arrays rather than reused from
-    # the cache. It does not change the reuse decision, but the profile reports it.
+    # The third return value is the RebuildReason per left-hand side: it says whether
+    # the numeric handle was rebuilt from the token's carried arrays rather than reused
+    # from the cache. It does not change the reuse decision, but the profile reports it.
     refreshed, status, rebuild = klujax.refactor_with_status(
         row, col, values, numeric, symbol
     )
@@ -191,8 +192,8 @@ def _refactor_or_factor(
     reciprocal_condition = klujax.rcond(symbol, refreshed, dtype=dtype)
 
     def factor_fresh() -> NumericToken:
-        # The symbol is batched when a solve it is ordered after is. The batching rule of
-        # `factor` then needs the values batched too, and entangling them carries the
+        # The symbol is batched when a solve it is ordered after is. The batching rule
+        # of `factor` then needs the values batched too, and entangling them carries the
         # batch axis over. Outside `vmap` this changes nothing.
         return klujax.factor(row, col, entangle(values, symbol), symbol)
 
@@ -240,9 +241,10 @@ class KLU(AbstractLinearSolver[KLUState]):
     ) -> KLUState:
         """Analyze and factor `operator` into a ready-to-solve state.
 
-        Shared by `init` and by `update`'s rebuild path. Each of them passes the function
-        that records its own generic operation, so the profile records the analyze and
-        factor without a second `init` boundary when a changed pattern forces a rebuild.
+        Shared by `init` and by `update`'s rebuild path. Each of them passes the
+        function that records its own generic operation, so the profile records the
+        analyze and factor without a second `init` boundary when a changed pattern
+        forces a rebuild.
         """
         del options
         check_square_operator(operator, "KLU")
@@ -317,11 +319,13 @@ class KLU(AbstractLinearSolver[KLUState]):
         operator: AbstractLinearOperator,
         options: SolverOptions = {},
     ) -> KLUState:
-        """Fold a new operator into `state`, reusing the analysis where the pattern holds.
+        """Fold a new operator into `state`, reusing the analysis where the pattern
+        holds.
 
-        Repeated calls with the same operator object are a no-op. When the operator shares
-        the state's sparsity tag, the symbolic analysis is reused and only the numeric
-        factorization is redone. Otherwise the operator is analyzed from scratch.
+        Repeated calls with the same operator object are a no-op. When the operator
+        shares the state's sparsity tag, the symbolic analysis is reused and only the
+        numeric factorization is redone. Otherwise the operator is analyzed from
+        scratch.
         """
         if is_factorized_operator(state.factorization, operator):
             # Nothing changed, so this is a no-op.
@@ -341,8 +345,9 @@ class KLU(AbstractLinearSolver[KLUState]):
                 )
             case NotTransposed():
                 pass
-        # Cannot reuse the analysis, so analyze from scratch. Recorded as a rebuild, with the
-        # reason, so the analyze below is attributed to it rather than read as a first init.
+        # Cannot reuse the analysis, so analyze from scratch. Recorded as a rebuild,
+        # with the reason, so the analyze below is attributed to it rather than read as
+        # a first init.
         return self._analyze_and_factor(
             operator,
             options,
@@ -403,16 +408,16 @@ class KLU(AbstractLinearSolver[KLUState]):
             row, col, values, b = ensure_device_platform(
                 (row, col, values, b),
                 "cpu",
-                "`KLU` can only solve on CPU; klujax wraps the CPU-only SuiteSparse KLU "
-                "library.",
+                "`KLU` can only solve on CPU, because klujax wraps the CPU-only "
+                "SuiteSparse KLU library.",
             )
             klujax = import_klujax()
             b = _upcast(b)
             numeric = factorization.numeric
-            # The `_with_status` variants also report the RebuildReason per numeric handle:
-            # whether the resident factorization was reused or rebuilt from the token's
-            # carried arrays. A rebuild is still correct, only slower, so the profile reports
-            # it rather than the solve branching on it.
+            # The `_with_status` variants also report the RebuildReason per numeric
+            # handle: whether the resident factorization was reused or rebuilt from the
+            # token's carried arrays. A rebuild is still correct, only slower, so the
+            # profile reports it rather than the solve branching on it.
             if state.transposed:
                 operation, solve = (
                     "tsolve_with_numeric",
@@ -429,7 +434,8 @@ class KLU(AbstractLinearSolver[KLUState]):
             return solution, RESULTS.successful, {"diagnostics": state.diagnostics}
 
     def transposes_cheaply(self, state: KLUState) -> bool:
-        """Whether `transpose` reuses the factorization. It always does, through `tsolve`."""
+        """Whether `transpose` reuses the factorization. It always does, through
+        `tsolve`."""
         del state
         return True
 

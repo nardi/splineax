@@ -21,8 +21,8 @@ from splineax.solvers.iterative._options import (
 class IterativeRefinementSettings(eqx.Module):
     """The `tol` and `max_steps` of an iterative refinement, without a solver bound yet.
 
-    A solver that offers refinement as an option, such as `AutoSparseLinearSolver`, takes
-    one of these instead of separate tolerance and step-cap arguments. See
+    A solver that offers refinement as an option, such as `AutoSparseLinearSolver`,
+    takes one of these instead of separate tolerance and step-cap arguments. See
     `IterativeRefinement` for what each does.
     """
 
@@ -50,8 +50,8 @@ def IterativeRefinement(
 
     The wrapped `solver` supplies the factorization. Each solve starts from one direct
     solve and then corrects it with the residual until `||b - A x|| <= tol * ||b||`, or
-    returns NaN after `max_steps` corrections. Every new operator is factored, so this is
-    a `HybridDirectIterative` with `RichardsonOptions` and `reuse_direct=False`.
+    returns NaN after `max_steps` corrections. Every new operator is factored, so this
+    is a `HybridDirectIterative` with `RichardsonOptions` and `reuse_direct=False`.
 
     **Arguments:**
 

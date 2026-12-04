@@ -22,7 +22,8 @@ from splineax.solvers.hybrid._state import DirectStateT, HybridState
 
 
 class FactorizationReuseOptions(eqx.Module):
-    """Options for when `HybridDirectIterative` keeps a factorization for a new operator."""
+    """Options for when `HybridDirectIterative` keeps a factorization for a new
+    operator."""
 
     max_reuses: int | None = eqx.field(default=None, static=True)
     """How many solves in a row may use the same factorization before it is made again.

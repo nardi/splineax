@@ -16,18 +16,14 @@ if TYPE_CHECKING:
 
 
 def is_cudss_available() -> bool:
-    """Whether the optional cuDSS binding is importable, without importing it.
+    """Return whether the optional cuDSS binding can be imported, without the import.
 
-    Checked with `importlib.util.find_spec` (no execution), which only imports the
-    binding's lightweight top-level package, not its `cudss` submodule: that
-    submodule's real import calls `jax.devices()` and dlopens the CUDA extension, and
-    must stay deferred until a solve actually runs (mirrors `_pardiso.py`'s
-    `is_pardiso_available`).
+    `importlib.util.find_spec` imports only the top-level `spineax` package and not its
+    `cudss` submodule. The `cudss` submodule calls `jax.devices()` and loads the CUDA
+    extension when it is imported, so that import waits until a solve runs.
 
-    `find_spec` on a dotted name only returns `None` for a missing submodule. If the
-    top-level package itself isn't installed at all (the common case here, since the
-    binding is an optional dependency), it raises `ModuleNotFoundError` instead, which
-    is caught here alongside the "not installed" case it otherwise signals.
+    `find_spec` returns None for a missing submodule. If `spineax` itself is not
+    installed, `find_spec` raises `ModuleNotFoundError`, and the function returns False.
     """
     try:
         return importlib.util.find_spec("spineax.cudss") is not None
@@ -36,24 +32,22 @@ def is_cudss_available() -> bool:
 
 
 def import_spineax_cudss() -> ModuleType:
-    # Lazy import: deferred until a CuDSS solve actually runs, so importing splineax, or
-    # even constructing a `CuDSS` instance, never touches CUDA unless the solver is
-    # actually used (mirrors `_klu.py`'s `import_klujax()`).
+    # The import waits until a `CuDSS` solve runs. Thus an import of splineax or a new
+    # `CuDSS` instance does not load CUDA.
     from spineax import cudss
 
     return cudss
 
 
 def release_unless_traced(cudss: ModuleType, token: "FactorToken") -> bool:
-    """Release `token` eagerly, unless its id is still a tracer (running under jit).
+    """Release `token` eagerly, unless its id is a tracer under `jax.jit`.
 
     Returns whether the release ran. `spineax.cudss.release` calls `jax.device_get` on
-    the token id, so it can only run eagerly, never traced (there is no traced release
-    primitive for cuDSS, unlike klujax's/Pardiso's native handles). Skipping the release
-    under jit is safe: the cache bounds memory on its own, evicting old factorizations as
-    needed and transparently rebuilding one that is still referenced but was evicted
-    (`spineax.cudss.rebuild_count()` counts this). A skipped release is therefore only
-    ever a missed optimization: correct but slower, never wrong.
+    the token id, so it cannot run in a traced function. cuDSS has no traced release
+    primitive, unlike the handles of klujax and Pardiso. A skipped release does not
+    give wrong results. The cache has a size limit and removes old factorizations. If a
+    solve needs a factorization that was removed, cuDSS computes it again, which
+    `spineax.cudss.rebuild_count()` counts.
     """
     if isinstance(token.id, jax.core.Tracer):
         return False

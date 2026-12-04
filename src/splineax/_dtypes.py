@@ -1,7 +1,8 @@
 """A predicate on JAX and NumPy dtypes that the operators and the solvers share.
 
 The sparse operators read it for their symmetry checks, and the direct solvers read it
-for their dtype policies. It is not in `operators/` or `solvers/` because both import it.
+for their dtype policies. It is not in `operators/` or `solvers/` because both import
+it.
 """
 
 import jax.numpy as jnp
