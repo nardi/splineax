@@ -7,7 +7,8 @@ from __future__ import annotations
 
 import contextlib
 import warnings
-from typing import Any
+from types import ModuleType
+from typing import Any, cast
 
 import equinox as eqx
 import jax
@@ -20,12 +21,14 @@ from jaxtyping import Array
 
 import splineax as splx
 import splineax.solvers.direct.cudss._binding as _binding_module
+import splineax.solvers.direct.cudss._solver as _solver_module
 from splineax import (
     BCOOLinearOperator,
     BCSRLinearOperator,
     CuDSS,
 )
 from splineax.solvers import CuDSSReordering
+from splineax.solvers.direct._symbolic_analysis import SymbolicAnalysisOnly
 from splineax.solvers.direct.cudss._state import CuDSSState
 from tests.fake_cudss import FakeCuDSS
 from tests.unit.conftest import (
@@ -802,3 +805,41 @@ def test_gpu_gradients_match_dense_reference(make_operator: OperatorFactory) -> 
     grad_cudss = jax.grad(solve_with_cudss)(nonzero_values)
     grad_dense = jax.grad(solve_dense)(nonzero_values)
     assert jnp.allclose(grad_cudss, grad_dense, atol=1e-4)
+
+
+def test_transpose_of_a_symbolic_state_analyzes_without_factorizing(
+    fake_cudss: FakeCuDSS,
+) -> None:
+    """`transpose` of a symbolic-only state analyzes the transposed general matrix and
+    does not factorize it, since the state holds no values."""
+    operator = BCOOLinearOperator(BCOO.fromdense(SQUARE_MATRIX))
+    solver = CuDSS()
+    state = solver.init_symbolic(operator, {})
+    analyze_before = len(fake_cudss.analyze_calls)
+    transposed_state, _ = solver.transpose(state, {})
+    state.release()
+    transposed_state.release()
+    assert isinstance(transposed_state.factorization, SymbolicAnalysisOnly)
+    assert len(fake_cudss.analyze_calls) == analyze_before + 1
+    assert not fake_cudss.factorize_calls
+
+
+def test_assume_full_rank_is_true(fake_cudss: FakeCuDSS) -> None:
+    """`assume_full_rank` returns `True` for `CuDSS`."""
+    assert CuDSS().assume_full_rank() is True
+
+
+def test_conjugate_solve_conjugates_the_right_hand_side_and_the_solution(
+    fake_cudss: FakeCuDSS,
+) -> None:
+    """With `conjugate_solve`, `_cudss_solve` solves `conj(A) conj(x) = conj(b)`, which
+    is the transposed solve for a Hermitian matrix type."""
+    operator = BCOOLinearOperator(BCOO.fromdense(COMPLEX_MATRIX))
+    state = CuDSS().init(operator, {})
+    vector = jnp.array([1.0 + 1.0j, 2.0 + 0.0j, 3.0 - 1.0j, 2.0j])
+    # `FakeCuDSS` has the functions of the `spineax.cudss` module that the solve calls.
+    cudss = cast(ModuleType, fake_cudss)
+    solution = _solver_module._cudss_solve(cudss, state.token, vector, None, True)
+    state.release()
+    expected = jnp.conj(jnp.linalg.solve(COMPLEX_MATRIX, jnp.conj(vector)))
+    assert jnp.allclose(solution, expected, atol=1e-5)

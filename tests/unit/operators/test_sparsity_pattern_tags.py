@@ -1,6 +1,8 @@
 """Tests for the sparsity pattern tags in
 `splineax.operators._sparsity_pattern_tags`."""
 
+from typing import cast
+
 import asdex
 import jax
 import jax.numpy as jnp
@@ -15,9 +17,11 @@ from splineax import (
     create_sparsity_coloring_tag,
     create_sparsity_pattern_tag,
     materialise_as_bcoo,
+    sparse_indices_sorted,
 )
 from splineax.operators._sparsity_pattern_tags import (
     ContentSparsityPatternTag,
+    find_sparsity_pattern_tag,
     select_sparsity_pattern_tag,
 )
 from tests.unit.operators.conftest import (
@@ -144,3 +148,45 @@ def test_colored_pattern_tag_materializes_the_jacobian() -> None:
     np.testing.assert_allclose(
         materialise_as_bcoo(operator).as_matrix(), expected, rtol=1e-6
     )
+
+
+def test_sorted_marker_reprs_as_its_name() -> None:
+    """The repr of `sparse_indices_sorted` is its name, as for lineax tags."""
+    assert repr(sparse_indices_sorted) == "sparse_indices_sorted"
+
+
+def test_content_tag_differs_from_identity_tag() -> None:
+    """A content tag and an identity tag never compare equal, in either order."""
+    content = create_sparsity_pattern_tag(BCOO.fromdense(SQUARE_MATRIX))
+    identity = create_sparsity_pattern_tag()
+    assert content != identity
+    assert identity != content
+
+
+def test_symmetric_lazy_coloring_is_not_carried_over() -> None:
+    """A cached symmetric coloring has no transposed counterpart, so the transposed tag
+    colors again on first use."""
+    pattern = create_banded_pattern(6)
+    tag = create_sparsity_pattern_tag(pattern)
+    assert isinstance(tag, ContentSparsityPatternTag)
+    tag._colorings[None] = asdex.jacobian_coloring_from_sparsity(
+        pattern, symmetric=True
+    )
+    transposed = tag.transpose()
+    assert transposed.get_jacobian_coloring(None).symmetric is False
+
+
+def test_sorting_drops_a_symmetric_coloring() -> None:
+    """A symmetric coloring does not move to sorted entries, so the sorted tag has no
+    coloring."""
+    coloring = asdex.jacobian_coloring_from_sparsity(
+        create_banded_pattern(6), symmetric=True
+    )
+    tag = create_sparsity_coloring_tag(coloring)
+    assert tag.sort_row_major().coloring is None
+
+
+def test_plain_object_has_no_sparsity_pattern_tag() -> None:
+    """`find_sparsity_pattern_tag` returns None for an object without tags."""
+    plain = cast(lx.AbstractLinearOperator, jnp.eye(2))
+    assert find_sparsity_pattern_tag(plain) is None

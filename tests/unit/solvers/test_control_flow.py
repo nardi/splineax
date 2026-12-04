@@ -5,9 +5,12 @@ from __future__ import annotations
 import jax
 import jax.numpy as jnp
 import lineax as lx
+import pytest
+from jax.experimental.sparse import BCOO
 
 import splineax as splx
-from splineax.solvers._control_flow import conditional_update
+from splineax import BCOOLinearOperator
+from splineax.solvers._control_flow import conditional_update, select_pytree
 from tests.unit.conftest import RIGHT_HAND_SIDE, SQUARE_MATRIX
 from tests.unit.solvers.conftest import (
     EXPECTED_SOLUTION,
@@ -57,3 +60,32 @@ def test_conditional_update_keeps_its_branch_under_vmap(
     state.release()
 
     assert "cond" in {eqn.primitive.name for eqn in batched.jaxpr.eqns}
+
+
+def test_conditional_update_rejects_a_new_sparsity_pattern_under_jit(
+    solver: splx.SparseLinearSolver,
+) -> None:
+    """A traced `refactor` with an operator of another sparsity pattern raises
+    `ValueError`."""
+    first, _ = create_shared_pattern_operators()
+    state = solver.init(first, {})
+    other = BCOOLinearOperator(BCOO.fromdense(3.0 * jnp.eye(4)))
+
+    @jax.jit
+    def solve(refactor: jax.Array) -> object:
+        return conditional_update(solver.update, state, other, {}, refactor)
+
+    with pytest.raises(ValueError, match="same sparsity pattern"):
+        solve(jnp.array(True))
+    state.release()
+
+
+def test_select_pytree_takes_non_array_leaves_from_the_true_branch() -> None:
+    """`select_pytree` takes a non-array leaf from `on_true` for either predicate."""
+    on_true = {"array": jnp.array([1.0, 2.0]), "label": "true"}
+    on_false = {"array": jnp.array([3.0, 4.0]), "label": "false"}
+    selected = select_pytree(jnp.array(False), on_true, on_false)
+    selected_array = selected["array"]
+    assert isinstance(selected_array, jax.Array)
+    assert jnp.allclose(selected_array, jnp.array([3.0, 4.0]))
+    assert selected["label"] == "true"

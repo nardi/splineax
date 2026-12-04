@@ -323,3 +323,38 @@ def test_custom_vjp_backward_may_branch_on_a_concrete_residual() -> None:
         jax.grad(lambda b: jnp.sum(fn(data, b) ** 2))(right_hand_side),
         atol=1e-8,
     )
+
+
+@pytest.mark.cpu_only
+def test_custom_vjp_backward_without_a_solve_gives_its_cotangent() -> None:
+    """A `custom_vjp` whose forward solves and whose backward does not gives the
+    gradient of the backward function, matching the untransformed function."""
+    indices = create_sparse_indices()
+    tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
+
+    def operator_of(data: jax.Array) -> splx.BCOOLinearOperator:
+        return splx.BCOOLinearOperator(BCOO((data, indices), shape=(3, 3)), tags=tag)
+
+    @jax.custom_vjp
+    def solve(data: jax.Array, right_hand_side: jax.Array) -> jax.Array:
+        return lx.linear_solve(operator_of(data), right_hand_side, splx.KLU()).value
+
+    def solve_forward(data, right_hand_side):
+        solution = solve(data, right_hand_side)
+        return solution, data
+
+    def solve_backward(data, cotangent):
+        return jnp.zeros_like(data), 3.0 * cotangent
+
+    solve.defvjp(solve_forward, solve_backward)
+
+    def fn(data: jax.Array, right_hand_side: jax.Array) -> jax.Array:
+        return solve(data, right_hand_side) + solve(1.1 * data, right_hand_side)
+
+    run = splx.thread_solver_state(fn)
+    data, right_hand_side = create_sparse_data(), create_first_right_hand_side()
+    assert jnp.allclose(
+        jax.grad(lambda b: jnp.sum(run(data, b)))(right_hand_side),
+        jax.grad(lambda b: jnp.sum(fn(data, b)))(right_hand_side),
+        atol=1e-8,
+    )

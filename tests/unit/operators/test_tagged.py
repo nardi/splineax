@@ -11,10 +11,11 @@ import jax.numpy as jnp
 import lineax as lx
 import numpy as np
 import pytest
-from jax.experimental.sparse import BCOO
+from jax.experimental.sparse import BCOO, BCSR
 
 from splineax import (
     BCOOLinearOperator,
+    BCSRLinearOperator,
     JacobianDirection,
     create_sparsity_coloring_tag,
     create_sparsity_pattern_tag,
@@ -24,6 +25,7 @@ from splineax.operators._sparsity_pattern_tags import (
     ContentSparsityPatternTag,
     select_sparsity_pattern_tag,
 )
+from tests.unit.operators.conftest import SQUARE_MATRIX
 
 
 def elementwise_function(point: jax.Array, args: object) -> jax.Array:
@@ -346,3 +348,29 @@ def test_pattern_with_extra_entries_gives_the_correct_matrix() -> None:
     assert matrix.nse == 25
     expected = jax.jacfwd(shifted_function)(point, None)
     np.testing.assert_allclose(matrix.todense(), expected)
+
+
+def test_bcoo_inside_tagged_operator_adds_the_tags() -> None:
+    """`materialise_as_bcoo` of a tagged `BCOOLinearOperator` adds the outer tags to
+    the result."""
+    tagged = lx.TaggedLinearOperator(
+        BCOOLinearOperator(BCOO.fromdense(SQUARE_MATRIX)), lx.symmetric_tag
+    )
+    result = materialise_as_bcoo(tagged)
+    assert lx.symmetric_tag in result.tags
+    np.testing.assert_allclose(result.as_matrix(), SQUARE_MATRIX)
+
+
+def test_bcsr_operator_materializes_as_bcoo() -> None:
+    """`materialise_as_bcoo` of a `BCSRLinearOperator` returns a `BCOOLinearOperator`."""
+    operator = BCSRLinearOperator(BCSR.fromdense(SQUARE_MATRIX))
+    result = materialise_as_bcoo(operator)
+    assert isinstance(result, BCOOLinearOperator)
+    np.testing.assert_allclose(result.as_matrix(), SQUARE_MATRIX)
+
+
+def test_bcoo_operator_without_tags_is_returned_as_it_is() -> None:
+    """`materialise_as_bcoo` of a `BCOOLinearOperator` without a tagged wrapper returns
+    the operator itself."""
+    operator = BCOOLinearOperator(BCOO.fromdense(SQUARE_MATRIX))
+    assert materialise_as_bcoo(operator) is operator

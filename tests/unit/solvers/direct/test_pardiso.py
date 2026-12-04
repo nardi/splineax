@@ -440,3 +440,56 @@ def test_update_reuse_stays_accurate_on_matching_sensitive_values() -> None:
 
     residual = float(jnp.abs(second_bcoo.todense() @ solution - vector).max())
     assert residual < 1e-8
+
+
+@pytest.mark.usefixtures("enable_x64")
+@pytest.mark.cpu_only
+def test_track_symbolic_state_returns_it_unchanged() -> None:
+    """`track` returns a symbolic-only state as it is, since no native handle depends on
+    the solution."""
+    state = Pardiso().init_symbolic(BCOO.fromdense(SQUARE_MATRIX))
+    assert state.track(RIGHT_HAND_SIDE) is state
+
+
+@pytest.mark.usefixtures("enable_x64")
+@pytest.mark.cpu_only
+def test_release_symbolic_state_calls_no_native_release() -> None:
+    """`release` of a symbolic-only state calls no `primitive.release`, since no native
+    handle exists."""
+    state = Pardiso().init_symbolic(BCOO.fromdense(SQUARE_MATRIX))
+    with _spy("release") as release_calls:
+        state.release()
+    assert not release_calls
+
+
+@pytest.mark.usefixtures("enable_x64")
+@pytest.mark.cpu_only
+def test_transpose_symbolic_state_keeps_the_analysis() -> None:
+    """`transpose` of a symbolic-only state sets `transposed` and keeps the deferred
+    analysis."""
+    solver = Pardiso()
+    state = solver.init_symbolic(BCOO.fromdense(SQUARE_MATRIX))
+    transposed, _ = solver.transpose(state, {})
+    assert transposed.transposed
+    assert isinstance(transposed.factorization, SymbolicAnalysisOnly)
+
+
+@pytest.mark.usefixtures("enable_x64")
+@pytest.mark.cpu_only
+def test_transposes_cheaply_is_true() -> None:
+    """`transposes_cheaply` is `True`, since `Pardiso` solves the transpose with the same
+    factorization."""
+    solver = Pardiso()
+    state = solver.init_symbolic(BCOO.fromdense(SQUARE_MATRIX))
+    assert solver.transposes_cheaply(state)
+
+
+def test_select_factored_triangle_factors_the_full_matrix_for_a_non_square_tag() -> (
+    None
+):
+    """`_select_factored_triangle` picks the full matrix for a non-square pattern tag."""
+    operator = BCOOLinearOperator(BCOO.fromdense(jnp.eye(4)), lx.symmetric_tag)
+    wide_tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(jnp.ones((3, 4))))
+    # The wide tag stores 12 entries, so the entry count check passes.
+    selected = _pardiso_module._select_factored_triangle(operator, wide_tag, 12)
+    assert isinstance(selected, _pardiso_module._FullMatrix)

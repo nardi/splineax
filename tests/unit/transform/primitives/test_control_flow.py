@@ -690,3 +690,38 @@ def test_transform_threads_a_tagged_operator_through_a_hybrid_loop(
         newton(initial),
         atol=1e-10,
     )
+
+
+@pytest.mark.usefixtures("enable_x64")
+@pytest.mark.cpu_only
+@pytest.mark.parametrize("solve_first", [False, True], ids=["no_prior", "prior"])
+@pytest.mark.parametrize("length", [0, 1], ids=["zero_steps", "one_step"])
+def test_scan_of_zero_or_one_step_matches_the_plain_function(
+    length: int, solve_first: bool
+) -> None:
+    """A `scan` of zero or one step gives the output of the untransformed function,
+    with or without a solve before it."""
+    tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
+    indices = create_sparse_indices()
+
+    def fn(data: jax.Array, b: jax.Array) -> jax.Array:
+        operator = splx.BCOOLinearOperator(
+            BCOO((data, indices), shape=(3, 3)), tags=tag
+        )
+        start = b
+        if solve_first:
+            start = lx.linear_solve(operator, b, splx.KLU()).value
+
+        def body(carry: jax.Array, rhs: jax.Array):
+            solution = lx.linear_solve(operator, carry + rhs, splx.KLU()).value
+            return solution, solution
+
+        final, _ = jax.lax.scan(body, start, jnp.broadcast_to(b, (length, 3)))
+        return final
+
+    run = splx.thread_solver_state(fn)
+    assert jnp.allclose(
+        run(create_sparse_data(), create_first_right_hand_side()),
+        fn(create_sparse_data(), create_first_right_hand_side()),
+        atol=1e-8,
+    )

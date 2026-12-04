@@ -388,6 +388,36 @@ def test_hybrid_reports_the_stale_factorization(pardiso: Pardiso) -> None:
 
 
 @pytest.mark.cpu_only
+def test_update_and_compute_keeps_the_factorization_of_the_same_operator(
+    enable_x64: None,
+) -> None:
+    """`update_and_compute` with the operator of the state solves without refactoring."""
+    operator = BCOOLinearOperator(BCOO.fromdense(SQUARE_MATRIX))
+    solver = HybridDirectIterative(KLU())
+    state = solver.init(operator, {})
+    solution, result, stats, new_state = solver.update_and_compute(
+        state, operator, RIGHT_HAND_SIDE, {}
+    )
+    expected = jnp.linalg.solve(np.asarray(SQUARE_MATRIX), np.asarray(RIGHT_HAND_SIDE))
+    assert result == lx.RESULTS.successful
+    assert not bool(stats["refactored"])
+    assert jnp.allclose(solution, expected, atol=1e-5)
+    new_state.release()
+
+
+@pytest.mark.cpu_only
+def test_transpose_of_a_symbolic_state_has_no_operator(enable_x64: None) -> None:
+    """`transpose` of a state from `init_symbolic` keeps the state without an operator
+    and marks it as transposed."""
+    solver = HybridDirectIterative(KLU())
+    state = solver.init_symbolic(BCOO.fromdense(SQUARE_MATRIX), {})
+    transposed, _ = solver.transpose(state, {})
+    assert transposed.operator is None
+    assert bool(transposed.transposed)
+    state.release()
+
+
+@pytest.mark.cpu_only
 def test_conj_conjugates_the_operator_of_the_state(enable_x64: None) -> None:
     """`conj` of `HybridDirectIterative` returns a state whose operator is `conj(A)`,
     and `compute` on that state solves with `conj(A)`."""
