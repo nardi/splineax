@@ -10,27 +10,19 @@ from typing import Any, cast
 
 import jax
 import jax.core
-import jax.numpy as jnp
-import numpy as np
 from jax import make_jaxpr
-from jax._src.interpreters.partial_eval import convert_constvars_jaxpr
 from jax.custom_derivatives import CustomVJPPrimal, SymbolicZero
 from jax.extend.core import ClosedJaxpr, Jaxpr, JaxprEqn
 from jax.interpreters.ad import Zero
 from jaxtyping import Array
 
+from splineax.solvers._tangents import create_zero_tangent_array
 from splineax.transform._jaxprs import (
     contains_selected_linear_solve,
     prune_dead_equations,
+    separate_constants,
 )
 from splineax.transform._protocols import NestedInterpreter
-
-
-def _instantiate_zero(zero: SymbolicZero) -> Array | np.ndarray:
-    """The array of zeros that a symbolic zero tangent stands for."""
-    if zero.dtype == jax.dtypes.float0:
-        return np.zeros(zero.shape, dtype=jax.dtypes.float0)
-    return jnp.zeros(zero.shape, zero.dtype)
 
 
 def thread_remat(
@@ -55,23 +47,20 @@ def thread_remat(
     def new_body(*args: Any) -> list[Any]:
         """Run the checkpointed body, threading the state alongside its operands."""
         nonlocal output_state_treedef
-        incoming = jax.tree_util.tree_unflatten(
-            state_treedef, list(args[num_operands:])
-        )
-        inner = interpreter.create_child(incoming)
-        outputs = inner.interpret(body, [], list(args[:num_operands]))
-        interpreter.threaded_state.adopt_nested_solver_state(inner.threaded_state)
-        out_leaves, output_state_treedef = jax.tree_util.tree_flatten(
-            interpreter.threaded_state.solver_state
+        outputs, out_leaves, output_state_treedef = interpreter.interpret_nested_body(
+            body,
+            [],
+            list(args[:num_operands]),
+            list(args[num_operands:]),
+            state_treedef,
         )
         return [*outputs, *out_leaves]
 
     traced = prune_dead_equations(make_jaxpr(new_body)(*operands, *state_leaves))
     bind_params = dict(eqn.primitive.get_bind_params(eqn.params))
-    bind_params["jaxpr"] = convert_constvars_jaxpr(traced.jaxpr)
-    results = eqn.primitive.bind(
-        *traced.consts, *operands, *state_leaves, **bind_params
-    )
+    separated, consts = separate_constants(traced)
+    bind_params["jaxpr"] = separated.jaxpr
+    results = eqn.primitive.bind(*consts, *operands, *state_leaves, **bind_params)
     num_outputs = len(eqn.outvars)
     interpreter.threaded_state.solver_state = jax.tree_util.tree_unflatten(
         output_state_treedef, list(results[num_outputs:])
@@ -128,7 +117,9 @@ def thread_custom_jvp_call(
         if not original_symbolic_zeros:
             # A rule that did not ask for symbolic zeros gets arrays, as JAX would give.
             operand_tangents = [
-                _instantiate_zero(tangent) if type(tangent) is SymbolicZero else tangent
+                create_zero_tangent_array(tangent)
+                if type(tangent) is SymbolicZero
+                else tangent
                 for tangent in operand_tangents
             ]
         # The rule takes the primals after the constants, and only the nonzero tangents.

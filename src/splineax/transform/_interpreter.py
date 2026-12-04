@@ -18,6 +18,7 @@ from splineax.transform._equations import (
     reconstruct_solve_arguments,
 )
 from splineax.transform._jaxprs import (
+    bind_equation,
     contains_selected_linear_solve,
     find_nested_jaxprs,
 )
@@ -139,9 +140,7 @@ class StateThreadingInterpreter:
                 "the transform for this function."
             )
 
-        bind_params = primitive.get_bind_params(eqn.params)
-        result = primitive.bind(*operands, **bind_params)
-        return list(result) if primitive.multiple_results else [result]
+        return bind_equation(eqn, operands)
 
     def interpret_nested_body(
         self,
