@@ -43,6 +43,11 @@ It provides:
 pip install splineax
 ```
 
+splineax supports JAX 0.10. The code imports private names from `jax._src`, which a new
+minor version of JAX can change. Thus a new minor version of JAX is supported only after
+the tests pass on it. A minor version of JAX that is older than two years is dropped, as
+[SPEC0](https://scientific-python.org/specs/spec-0000/) recommends.
+
 ## Quick example
 
 Solve a 10000 x 10000 system. As a dense matrix it would need 10^8 entries, but kept
