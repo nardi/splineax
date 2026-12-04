@@ -5,6 +5,9 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  # The weekly run tests new patch releases of JAX when no commit is pushed.
+  schedule:
+    - cron: "17 4 * * 1"
 
 jobs:
   pytest:
@@ -82,7 +85,48 @@ jobs:
             "$(uv pip freeze | grep '^pardiso-mkl-jax==')"
 
       - name: Run tests
-        run: uv run --no-sync pytest
+        run: uv run --no-sync pytest -n auto
+
+  jax-next:
+    # This job installs JAX versions above the upper limit of `pyproject.toml`: the
+    # next minor version and the newest release. A failure does not block a pull
+    # request. A pass shows that the upper limit can go up.
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        jax: ["0.12", "newest"]
+    env:
+      # JAX 0.11 and later need Python 3.12.
+      UV_PYTHON: "3.12"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Set up Python
+        run: uv python install 3.12
+
+      - name: Sync dependencies
+        run: uv sync --locked --extra pardiso
+
+      - name: Install JAX ${{ matrix.jax }}
+        env:
+          JAX_VERSION: ${{ matrix.jax }}
+        run: |
+          if [ "$JAX_VERSION" = newest ]; then
+            uv pip install --upgrade-package jax --upgrade-package jaxlib jax jaxlib
+          else
+            uv pip install --upgrade-package jax --upgrade-package jaxlib \
+              "jax==$JAX_VERSION.*" "jaxlib==$JAX_VERSION.*"
+          fi
+
+      - name: Run tests
+        run: uv run --no-sync pytest -n auto
 
   lint:
     runs-on: ubuntu-latest
