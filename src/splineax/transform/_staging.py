@@ -6,13 +6,13 @@ from typing import Any, Generic, NamedTuple, TypeVar
 import equinox as eqx
 import jax
 from jax import make_jaxpr
-from jax._src.interpreters.partial_eval import dce_jaxpr
 from jax.extend.core import Jaxpr
 from jaxtyping import PyTree
 
 from splineax._profile import profiling_active
 from splineax.transform._equations import SolverFilter
 from splineax.transform._interpreter import StateThreadingInterpreter
+from splineax.transform._jaxprs import prune_dead_equations
 from splineax.transform._solver_state import NoSolverState, ThreadedSolverState
 
 OutputT = TypeVar("OutputT")
@@ -127,7 +127,7 @@ class StagingCache(Generic[OutputT]):
         """Trace the function under this call and state, interpret it, and prune the result.
 
         Runs the state-threading interpreter once to build the transformed jaxpr, then drops
-        the dead init with `dce_jaxpr`. The output and state structures the interpreter
+        the dead init with `prune_dead_equations`. The output and state structures the interpreter
         discovers are captured here so the caller can rebuild both from the evaluated leaves.
         Only the leaves of `dynamic_call` are inputs of the jaxpr. The leaves of
         `static_call` are constants of the trace.
@@ -176,16 +176,13 @@ class StagingCache(Generic[OutputT]):
             num_output_leaves = len(outputs)
             return [*outputs, *final_leaves]
 
-        staged = make_jaxpr(stage_body)(*call_leaves, *state_leaves)
-        # Prune the dead init `lineax` built, keeping every input so `eval_jaxpr` can be
-        # handed all the arguments. `instantiate=True` keeps the signature and drops only
-        # dead internal equations.
-        pruned, _ = dce_jaxpr(
-            staged.jaxpr, [True] * len(staged.jaxpr.outvars), instantiate=True
+        # The pruned jaxpr keeps every input, so that `eval_jaxpr` takes all the arguments.
+        staged = prune_dead_equations(
+            make_jaxpr(stage_body)(*call_leaves, *state_leaves)
         )
         assert output_treedef is not None and state_out_treedef is not None
         return StagedComputation(
-            jaxpr=pruned,
+            jaxpr=staged.jaxpr,
             consts=staged.consts,
             output_treedef=output_treedef,
             state_treedef=state_out_treedef,

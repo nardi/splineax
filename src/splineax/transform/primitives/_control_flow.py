@@ -15,7 +15,11 @@ from jax import make_jaxpr
 from jax.extend.core import ClosedJaxpr, JaxprEqn
 from jaxtyping import Array, Bool
 
-from splineax.transform._jaxprs import prune_dead_equations, separate_constants
+from splineax.transform._jaxprs import (
+    bind_equation,
+    prune_dead_equations,
+    separate_constants,
+)
 from splineax.transform._protocols import NestedInterpreter
 from splineax.transform._solver_state import NoSolverState
 
@@ -65,13 +69,6 @@ def thread_cond(
         state_treedef, list(results[num_outputs:])
     )
     return list(results[:num_outputs])
-
-
-def _rebind_unchanged(eqn: JaxprEqn, operands: list[Any]) -> list[Any]:
-    """Rebind a primitive with its operands unchanged, threading no state."""
-    bind_params = dict(eqn.primitive.get_bind_params(eqn.params))
-    result = eqn.primitive.bind(*operands, **bind_params)
-    return list(result) if eqn.primitive.multiple_results else [result]
 
 
 def _check_loop_state_structure(
@@ -183,7 +180,7 @@ def thread_scan(
 
     if length == 0:
         # The body never runs, so no solve happens and there is nothing to thread.
-        return _rebind_unchanged(eqn, operands)
+        return bind_equation(eqn, operands)
 
     if not isinstance(interpreter.threaded_state.solver_state, NoSolverState):
         carry_final, stacked_ys = _bind_scan_with_solver_state(

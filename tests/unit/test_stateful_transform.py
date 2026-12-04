@@ -384,6 +384,74 @@ def test_cond_without_prior_state_raises() -> None:
         splx.stateful_solve_transform(fn)(_data(), _b1(), jnp.array(1.0))
 
 
+def _cond_constant_fn(tag: object):
+    """A function whose `cond` branch solves with a vector scaled by a closed-over array.
+
+    The array is concrete, so the traced branch holds it as a constant of its jaxpr.
+    """
+    indices = _indices()
+    scale = jnp.asarray(np.array([1.0, 2.0, 3.0]))
+
+    def fn(data: jax.Array, b: jax.Array, flag: jax.Array):
+        operator = splx.BCOOLinearOperator(
+            BCOO((data, indices), shape=(3, 3)), tags=tag
+        )
+        first = lx.linear_solve(operator, b, splx.KLU()).value
+        second = jax.lax.cond(
+            flag > 0,
+            lambda: lx.linear_solve(operator, b * scale, splx.KLU()).value,
+            lambda: b * scale,
+        )
+        return first + second
+
+    return fn
+
+
+@pytest.mark.cpu_only
+def test_cond_branch_with_constants_composes_with_transforms() -> None:
+    """A `cond` branch that closes over an array matches the plain run under `jit`,
+    `grad`, `vmap` and a `while_loop` that writes to a `Ref`."""
+    tag = splx.sparsity_pattern_tag(BCOO.fromdense(_dense()))
+    fn = _cond_constant_fn(tag)
+    run = splx.stateful_solve_transform(fn)
+    data, flag = _data(), jnp.array(1.0)
+
+    def loss(algorithm, b):
+        return jnp.sum(algorithm(data, b, flag) ** 2)
+
+    assert jnp.allclose(
+        jax.jit(lambda b: run(data, b, flag))(_b1()), fn(data, _b1(), flag), atol=1e-8
+    )
+    assert jnp.allclose(
+        jax.grad(lambda b: loss(run, b))(_b1()),
+        jax.grad(lambda b: loss(fn, b))(_b1()),
+        atol=1e-6,
+    )
+    batch = jnp.stack([_b1(), _b2()])
+    assert jnp.allclose(
+        jax.vmap(lambda b: run(data, b, flag))(batch),
+        jax.vmap(lambda b: fn(data, b, flag))(batch),
+        atol=1e-8,
+    )
+
+    def accumulate(algorithm, b):
+        total = jax.new_ref(jnp.zeros(3))
+
+        def body(carry):
+            index, vector = carry
+            total[...] += algorithm(data, vector, flag)
+            return index + 1, vector + 1.0
+
+        jax.lax.while_loop(lambda carry: carry[0] < 2, body, (0, b))
+        return total[...]
+
+    assert jnp.allclose(
+        jax.jit(lambda b: accumulate(run, b))(_b1()),
+        accumulate(fn, _b1()),
+        atol=1e-8,
+    )
+
+
 def _static_argument_fn():
     """A function that takes its tag, solver, and two other static values as arguments."""
     indices = _indices()
