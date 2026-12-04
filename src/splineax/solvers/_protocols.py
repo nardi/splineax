@@ -30,7 +30,8 @@ class SolutionTrackingSolverState(Protocol):
     `track`, and its `release` does nothing.
 
     `diagnostics` contains what the solver reports about the factorization in the state.
-    A solver that reports nothing has a `SolverDiagnostics` with all fields None.
+    A solver that reports nothing has a `SolverDiagnostics` with all fields
+    `NotReported()`.
     """
 
     @property

@@ -15,6 +15,7 @@ from splineax.operators._sparsity_pattern_tags import (
 )
 
 from ._auto import AutoSparseLinearSolver as AutoSparseLinearSolver
+from ._diagnostics import NotReported as NotReported
 from ._diagnostics import SolverDiagnostics as SolverDiagnostics
 from ._linear_solve import linear_solve as linear_solve
 from ._protocols import SolutionTrackingSolverState as SolutionTrackingSolverState
