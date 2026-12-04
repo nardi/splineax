@@ -14,8 +14,10 @@ import lineax as lx
 import numpy as np
 import pytest
 from jax.experimental.sparse import BCOO, BCSR
+from jaxtyping import PyTree
 
 import splineax as splx
+import splineax.solvers._linear_solve as _linear_solve_module
 from splineax import (
     BCOOLinearOperator,
     BCSRLinearOperator,
@@ -23,6 +25,8 @@ from splineax import (
     PerformanceWarning,
     create_sparsity_coloring_tag,
 )
+from splineax.solvers._protocols import StatefulSolver, TrackableState
+from splineax.solvers._tangents import create_symbolic_zero_tangents, has_tangent
 
 from ..conftest import (
     COMPLEX_MATRIX,
@@ -37,6 +41,7 @@ from ..conftest import (
     square_function,
 )
 from .conftest import EXPECTED_SOLUTION
+from .jacobi_solver import UntrackedJacobiSolver
 
 
 def _unsorted_bcoo(dense_matrix: jax.Array) -> BCOO:
@@ -550,6 +555,65 @@ def test_gradient_through_a_tagged_jacobian_solve(solver) -> None:
     np.testing.assert_allclose(gradient, jax.grad(dense_loss)(point), rtol=1e-6)
 
 
+@pytest.mark.cpu_only
+def test_linear_solve_without_a_solver_uses_the_auto_solver(enable_x64: None) -> None:
+    """`splineax.linear_solve` with no solver solves with `AutoSparseLinearSolver`."""
+    operator = BCOOLinearOperator(BCOO.fromdense(SQUARE_MATRIX))
+    solution, state = splx.linear_solve(operator, RIGHT_HAND_SIDE)
+    state.release()
+    expected = jnp.linalg.solve(np.asarray(SQUARE_MATRIX), np.asarray(RIGHT_HAND_SIDE))
+    assert jnp.allclose(solution.value, expected, atol=1e-5)
+
+
+def test_linear_solve_with_a_lineax_solver_returns_the_state(
+    enable_x64: None,
+) -> None:
+    """A lineax solver without the stateful API solves through `lineax.linear_solve`,
+    and `splineax.linear_solve` returns the incoming state unchanged."""
+    operator = lx.MatrixLinearOperator(SQUARE_MATRIX)
+    incoming = lx.LU().init(operator, {})
+    solution, state = splx.linear_solve(
+        operator, RIGHT_HAND_SIDE, lx.LU(), state=incoming
+    )
+    expected = jnp.linalg.solve(np.asarray(SQUARE_MATRIX), np.asarray(RIGHT_HAND_SIDE))
+    assert state is incoming
+    assert jnp.allclose(solution.value, expected, atol=1e-5)
+
+
+def test_untracked_state_solves_and_differentiates(enable_x64: None) -> None:
+    """A solver whose state has no `track` method solves, and its tangent solve reuses
+    the state without tracking the solution."""
+    operator = BCOOLinearOperator(BCOO.fromdense(SQUARE_MATRIX))
+    solver = UntrackedJacobiSolver()
+    diagonal = jnp.diag(SQUARE_MATRIX)
+
+    solution, state = splx.linear_solve(operator, RIGHT_HAND_SIDE, solver)
+    assert not isinstance(state, TrackableState)
+    assert jnp.allclose(solution.value, RIGHT_HAND_SIDE / diagonal)
+
+    _, tangent = jax.jvp(
+        lambda vector: splx.linear_solve(operator, vector, solver)[0].value,
+        (RIGHT_HAND_SIDE,),
+        (RIGHT_HAND_SIDE,),
+    )
+    assert jnp.allclose(tangent, RIGHT_HAND_SIDE / diagonal)
+
+
+def test_jvp_raises_for_a_solver_without_full_rank_assumption(
+    enable_x64: None,
+) -> None:
+    """`jax.jvp` of a solve raises `NotImplementedError` if the solver does not assume
+    a full-rank operator."""
+    operator = BCOOLinearOperator(BCOO.fromdense(SQUARE_MATRIX))
+    solver = UntrackedJacobiSolver(full_rank=False)
+    with pytest.raises(NotImplementedError, match="full-rank"):
+        jax.jvp(
+            lambda vector: splx.linear_solve(operator, vector, solver)[0].value,
+            (RIGHT_HAND_SIDE,),
+            (RIGHT_HAND_SIDE,),
+        )
+
+
 def test_linear_solve_with_a_lineax_solver_and_no_state(enable_x64: None) -> None:
     """A lineax solver solves without a `state` argument, and the returned state is
     `None`."""
@@ -558,3 +622,35 @@ def test_linear_solve_with_a_lineax_solver_and_no_state(enable_x64: None) -> Non
     expected = jnp.linalg.solve(np.asarray(SQUARE_MATRIX), np.asarray(RIGHT_HAND_SIDE))
     assert state is None
     assert jnp.allclose(solution.value, expected, atol=1e-5)
+
+
+@pytest.mark.cpu_only
+@pytest.mark.parametrize(
+    "solver",
+    [splx.KLU(), UntrackedJacobiSolver()],
+    ids=["tracked_state", "untracked_state"],
+)
+def test_jvp_rule_without_tangents_returns_symbolic_zeros(
+    enable_x64: None, solver: StatefulSolver[PyTree]
+) -> None:
+    """The JVP rule returns symbolic zero tangents and solves no tangent system if no
+    input has a tangent. The rule tracks the solution only on a state with a `track`
+    method.
+
+    `jax.jvp` does not call the rule in this case, so the test calls it directly."""
+    operator = BCOOLinearOperator(BCOO.fromdense(SQUARE_MATRIX))
+    tangents = (
+        create_symbolic_zero_tangents(operator),
+        create_symbolic_zero_tangents(RIGHT_HAND_SIDE),
+        None,
+    )
+    (solution, state), output_tangents = _linear_solve_module._stateful_solve_jvp(
+        (operator, RIGHT_HAND_SIDE, None),
+        tangents,
+        solver=solver,
+        options=None,
+        throw=True,
+    )
+    state.release()
+    assert jnp.allclose(solution.value, solver.compute(state, RIGHT_HAND_SIDE, {})[0])
+    assert not has_tangent(output_tangents)

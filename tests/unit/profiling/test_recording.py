@@ -15,6 +15,7 @@ from jax.experimental.sparse import BCOO
 from jaxtyping import Array
 
 import splineax as splx
+from splineax.profiling._recording import record_operation
 
 from ..conftest import (
     RIGHT_HAND_SIDE,
@@ -199,3 +200,26 @@ def test_generic_operations_in_program_order_under_transforms(
         assert generic_ops == expected_ops
     else:
         assert sorted(generic_ops) == sorted(expected_ops)
+
+
+def test_dynamic_output_with_several_elements_records_a_list() -> None:
+    """A dynamic output that holds several elements is recorded as a list of Python
+    numbers."""
+    profile = splx.create_solve_profile()
+    with profile:
+        result = record_operation(
+            jnp.zeros(()), "probe", dynamic={"values": jnp.arange(3.0)}
+        )
+        jax.block_until_ready(result)
+    assert profile.records[0].outputs["values"] == [0.0, 1.0, 2.0]
+
+
+def test_carrier_without_arrays_returns_unchanged_and_records_nothing() -> None:
+    """A carrier with no array leaves comes back as it was, and no record is added even
+    with a profile active."""
+    carrier = {"label": "text"}
+    profile = splx.create_solve_profile()
+    with profile:
+        result = record_operation(carrier, "probe")
+    assert result is carrier
+    assert profile.records == []

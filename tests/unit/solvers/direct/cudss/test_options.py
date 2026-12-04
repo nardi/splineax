@@ -108,3 +108,14 @@ def test_mtype_id_spd() -> None:
         frozenset({lx.symmetric_tag, lx.positive_semidefinite_tag}),
     )
     assert select_matrix_type_id(operator) == 3
+
+
+def test_init_symbolic_reads_the_matrix_type_from_an_operator(
+    fake_cudss: FakeCuDSS,
+) -> None:
+    """`init_symbolic` reads the matrix type from the tags of an operator, so a
+    symmetric operator is analyzed as LDL^T."""
+    operator = create_symmetric_operator(DEFINITE_MATRIX)
+    state = CuDSS().init_symbolic(operator, {})
+    state.release()
+    assert state.token.mtype_id == 1
