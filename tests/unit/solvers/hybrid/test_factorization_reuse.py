@@ -106,7 +106,7 @@ def test_slow_solve_makes_a_new_factorization_next(
     solver = HybridDirectIterative(
         direct,
         RichardsonOptions(max_steps_stale=30),
-        reuse_direct=FactorizationReuseOptions(slow_fraction=0.01),
+        reuse_direct=FactorizationReuseOptions(refactor_next_step_fraction=0.01),
     )
 
     _, first, second = solve_sequence(solver, operators)
@@ -143,7 +143,7 @@ def test_profile_records_the_reuse_attempt_and_the_refactor(
     solver = HybridDirectIterative(
         direct,
         RichardsonOptions(max_steps_stale=8),
-        reuse_direct=FactorizationReuseOptions(slow_fraction=None),
+        reuse_direct=FactorizationReuseOptions(refactor_next_step_fraction=None),
     )
 
     profile = splx.create_solve_profile()
