@@ -25,7 +25,7 @@ backend.
 import splineax as splx
 
 solver = splx.Spsolve(
-    tol=1e-6, reorder=splx.solvers.ReorderingScheme.SYMRCM
+    tol=1e-6, reorder=splx.solvers.SpsolveReordering.SYMRCM
 )
 ```
 
@@ -71,7 +71,7 @@ solver = splx.Pardiso()
 ```
 
 `Pardiso` follows the lineax tags. An operator tagged `lineax.symmetric_tag` that also
-carries a [`sparsity_pattern_tag`][splineax.sparsity_pattern_tag] is factored as a
+carries a tag from [`create_sparsity_pattern_tag`][splineax.create_sparsity_pattern_tag] is factored as a
 symmetric indefinite matrix and reports diagnostics (see [Factorization
 diagnostics](#factorization-diagnostics)). Any other operator is factored as a general
 matrix and reports nothing. `perturbed_pivots` also counts structurally zero diagonal
@@ -144,7 +144,7 @@ checked against the matrix, and `POSITIVE_DEFINITE` reports nothing.
 A direct solver can report facts about the factorization it holds, such as whether the
 matrix is positive definite. A solve returns them as `solution.stats["diagnostics"]`,
 and a solver state holds them as `state.diagnostics`. Inside
-[`stateful_solve_transform`][splineax.stateful_solve_transform] use the stats, since the
+[`thread_solver_state`][splineax.thread_solver_state] use the stats, since the
 final state only comes back at the end.
 
 [`SolverDiagnostics`][splineax.SolverDiagnostics] has four fields. A field is `None`
@@ -158,7 +158,7 @@ when the solver does not report it.
 
 ```{.python notest}
 sparsity = BCOO.fromdense(matrix)
-tags = {lx.symmetric_tag, splx.sparsity_pattern_tag(sparsity)}
+tags = {lx.symmetric_tag, splx.create_sparsity_pattern_tag(sparsity)}
 operator = splx.BCOOLinearOperator(sparsity, tags=tags)
 
 solution, state = splx.linear_solve(operator, b, splx.Pardiso())
@@ -259,12 +259,12 @@ jax.config.update("jax_enable_x64", True)
 
 dense = jnp.array([[4.0, 1.0, 0.0], [1.0, 5.0, 2.0], [0.0, 2.0, 6.0]])
 vector = jnp.array([1.0, 2.0, 3.0])
-tag = splx.sparsity_pattern_tag(BCOO.fromdense(dense))
+tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(dense))
 
 solver = splx.HybridDirectIterative(
     splx.KLU(),
     splx.GMRESOptions(),
-    reuse_direct=splx.ReuseOptions(max_reuses=20),
+    reuse_direct=splx.FactorizationReuseOptions(max_reuses=20),
 )
 
 state = None
@@ -312,7 +312,7 @@ Richardson iteration.
 ### Reuse options
 
 `reuse_direct` is `True` by default. Pass `False` to factor every new matrix, or a
-[`ReuseOptions`][splineax.ReuseOptions] to set the limits. `max_reuses` is the number of
+[`FactorizationReuseOptions`][splineax.FactorizationReuseOptions] to set the limits. `max_reuses` is the number of
 solves in a row that may use the same factorization. `slow_fraction` is the fraction of
 `max_steps_stale` that a reuse may use before the next solve makes a new factorization.
 

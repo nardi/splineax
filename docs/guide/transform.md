@@ -9,7 +9,7 @@ since this requires changing how the solver is used. This means that they have
 to be rewritten to be able to reuse factorizations over multiple solves.
 
 To make this process easier and adaptable to code from third-party libraries,
-`splineax.stateful_solve_transform` provides a function transformation that
+`splineax.thread_solver_state` provides a function transformation that
 takes a "naive" function calling `lineax.linear_solve` multiple times and
 threads a solver state through it. The internal solves then reuse
 factorizations, without having to change algorithm code.
@@ -51,7 +51,7 @@ dense = jnp.array(
 )
 pattern = BCOO.fromdense(dense)
 indices = pattern.indices
-tag = splx.sparsity_pattern_tag(pattern)
+tag = splx.create_sparsity_pattern_tag(pattern)
 
 values = pattern.data
 b1 = jnp.array([1.0, 2.0, 3.0, 4.0])
@@ -70,7 +70,7 @@ Here is a function written against plain lineax. It solves one matrix against tw
 right-hand sides, unaware that anything is being reused.
 
 ```{.python continuation}
-solve_twice_stateful = splx.stateful_solve_transform(solve_twice)
+solve_twice_stateful = splx.thread_solver_state(solve_twice)
 result = solve_twice_stateful(values, b1, b2)
 
 assert jnp.allclose(result, solve_twice(values, b1, b2))
@@ -97,7 +97,7 @@ assert jnp.allclose(solve_twice_stateful_explicit(values, b1, b2), solve_twice(v
 ```
 
 Reuse depends on the solver recognising that the two operators share a pattern. That is what
-the `sparsity_pattern_tag` above asserts. Without a tag the two solves are treated as
+the tag from `create_sparsity_pattern_tag` above asserts. Without a tag the two solves are treated as
 unrelated matrices and each one analyzes from scratch. A tagged
 `lineax.JacobianLinearOperator` (see [Operators](operators.md#jacobian-operators)) already
 carries such a tag, so a Jacobian solved at many points needs no further tagging.
@@ -121,7 +121,7 @@ def iterate(values, b):
     return final
 
 
-run = splx.stateful_solve_transform(iterate)
+run = splx.thread_solver_state(iterate)
 final = run(values, b1)
 
 assert jnp.allclose(final, iterate(values, b1))
@@ -148,7 +148,7 @@ which lets you thread a state across successive calls of the transformed
 function. Passing a state makes the wrapped function return the pair by default.
 
 ```{.python continuation}
-keep = splx.stateful_solve_transform(solve_twice, return_final_state=True)
+keep = splx.thread_solver_state(solve_twice, return_final_state=True)
 output, state = keep(values, b1, b2)
 # Pass the state back into another call to `keep`.
 output, state = keep(values, b1, b2, state=state)
@@ -166,7 +166,7 @@ def mixed(matrix, b):
     return lx.linear_solve(lx.MatrixLinearOperator(matrix), b, lx.LU()).value
 
 
-out = splx.stateful_solve_transform(mixed)(dense, b1)
+out = splx.thread_solver_state(mixed)(dense, b1)
 
 assert jnp.allclose(out, jnp.linalg.solve(dense, b1))
 ```
@@ -225,7 +225,7 @@ listed here.
 
 - **Reuse needs a shared pattern.** Threading a state does not by itself reuse a
   factorization. The solver reuses one only when it can tell two operators share a pattern,
-  which comes from a [`splineax.sparsity_pattern_tag`][]. You have to make sure the operators
+  which comes from a [`splineax.create_sparsity_pattern_tag`][]. You have to make sure the operators
   get this tag, by supplying it when the operator is constructed.
 - **`lax.cond` needs an initial state.** A solve inside a `cond` branch is threaded only when
   a solve before the `cond` has already created the state, since the untaken branch has to

@@ -87,7 +87,7 @@ def _symmetric_operator(
 ) -> Operator:
     """An operator tagged symmetric, with a sparsity tag of its own pattern."""
     operator = make(jnp.asarray(dense), tags)
-    pattern = splx.sparsity_pattern_tag(operator.matrix)
+    pattern = splx.create_sparsity_pattern_tag(operator.matrix)
     return make(jnp.asarray(dense), tags | {pattern})
 
 
@@ -150,7 +150,7 @@ def test_select_upper_triangle(
     """The selection gathers the upper triangle of the sorted CSR values, with a zero
     for every diagonal entry that the pattern lacks."""
     operator = _symmetric_operator(dense, make)
-    selection = select_upper_triangle(splx.sparsity_pattern_tag(operator))
+    selection = select_upper_triangle(splx.create_sparsity_pattern_tag(operator))
     size = len(dense)
     rows = np.repeat(np.arange(size), np.diff(selection.indptr))
     columns = selection.indices
@@ -166,8 +166,8 @@ def test_select_upper_triangle(
 
 def test_select_upper_triangle_is_cached() -> None:
     """Equal tags share one selection, so it is computed once per pattern."""
-    first = splx.sparsity_pattern_tag(_symmetric_operator(DEFINITE))
-    second = splx.sparsity_pattern_tag(_symmetric_operator(DEFINITE))
+    first = splx.create_sparsity_pattern_tag(_symmetric_operator(DEFINITE))
+    second = splx.create_sparsity_pattern_tag(_symmetric_operator(DEFINITE))
     assert select_upper_triangle(first) is select_upper_triangle(second)
 
 
@@ -296,7 +296,7 @@ def _shifted_operator_factory(dense: np.ndarray):
     """A function from a shift to the operator of `dense + shift * I` on one pattern."""
     template = _symmetric_operator(dense)
     matrix = template.matrix
-    pattern = splx.sparsity_pattern_tag(template)
+    pattern = splx.create_sparsity_pattern_tag(template)
     on_diagonal = jnp.asarray(matrix.indices[:, 0] == matrix.indices[:, 1])
 
     def operator_at(shift: jax.Array) -> splx.BCOOLinearOperator:
@@ -353,7 +353,7 @@ def test_shift_search_through_the_transform(
     diagnostics_solver: splx.SparseLinearSolver,
 ) -> None:
     """The same search written with `lineax.linear_solve` reads the flag from the stats
-    inside `stateful_solve_transform`."""
+    inside `thread_solver_state`."""
     dense = _tridiagonal([2.0, 1.0, 3.0, 0.5, 2.5, 1.5]) - 2.6 * np.eye(6)
     operator_at = _shifted_operator_factory(dense)
     shifts = jnp.asarray(_SHIFTS)
@@ -377,7 +377,7 @@ def test_shift_search_through_the_transform(
         )
         return shifts[index]
 
-    threaded = jax.jit(splx.stateful_solve_transform(search))
+    threaded = jax.jit(splx.thread_solver_state(search))
     assert float(threaded()) == _smallest_definite_shift(dense)
 
 
@@ -610,7 +610,7 @@ def test_gpu_vmap_over_values_reports_the_whole_batch(enable_x64: None) -> None:
     element reports the counts of the whole batch and definiteness of the whole batch."""
     pattern = BCOO.fromdense(jnp.asarray(INDEFINITE))
     on_diagonal = pattern.indices[:, 0] == pattern.indices[:, 1]
-    tag = splx.sparsity_pattern_tag(pattern)
+    tag = splx.create_sparsity_pattern_tag(pattern)
     solver = CuDSS(diagnostics=True)
     shifts = np.array([0.0, 2.0, 4.0, 6.0])
 
@@ -653,7 +653,7 @@ def test_symmetric_pardiso_is_differentiable(pardiso: Pardiso) -> None:
     """Diagnostics in the stats do not get in the way of a gradient, which matches the
     gradient of a dense solve."""
     sparsity = BCOO.fromdense(jnp.asarray(DEFINITE))
-    pattern = splx.sparsity_pattern_tag(sparsity)
+    pattern = splx.create_sparsity_pattern_tag(sparsity)
     rhs = _rhs(DEFINITE)
 
     def sparse_loss(scale: jax.Array) -> jax.Array:

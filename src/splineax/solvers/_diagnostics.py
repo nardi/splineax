@@ -12,7 +12,7 @@ class SolverDiagnostics(eqx.Module):
 
     The diagnostics of a state are `state.diagnostics`. A solve also returns them as
     `solution.stats["diagnostics"]`, which is the way to read them inside
-    `splineax.stateful_solve_transform`, where the final state is only returned at the end.
+    `splineax.thread_solver_state`, where the final state is only returned at the end.
     """
 
     positive_definite: Bool[Array, ""] | None = None

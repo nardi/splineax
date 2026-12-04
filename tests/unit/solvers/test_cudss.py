@@ -189,7 +189,7 @@ def test_init_materialises_tagged_jacobian(fake_cudss: FakeCuDSS) -> None:
         del args
         return x * 2.0
 
-    tag = splx.sparsity_pattern_tag(BCOO.fromdense(jnp.eye(4)))
+    tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(jnp.eye(4)))
     operator = lx.JacobianLinearOperator(fn, jnp.arange(4.0), tags=tag)
     state = CuDSS().init(operator, {})
     assert jnp.allclose(_dense_from_token(state), 2.0 * jnp.eye(4))
@@ -265,7 +265,9 @@ def test_update_with_a_transposed_pattern_analyzes_again(
     with the transposed pattern. `update` analyzes the new operator again."""
     solver = CuDSS()
     sparsity = BCOO.fromdense(SQUARE_MATRIX)
-    first = BCOOLinearOperator(sparsity, tags=splx.sparsity_pattern_tag(sparsity))
+    first = BCOOLinearOperator(
+        sparsity, tags=splx.create_sparsity_pattern_tag(sparsity)
+    )
     state = solver.init(first, {})
     updated = solver.update(state, first.transpose())
     solution = solver.compute(updated, RIGHT_HAND_SIDE, {})[0]
@@ -279,14 +281,14 @@ def test_update_with_a_transposed_pattern_analyzes_again(
 def test_update_reuses_analysis_across_shared_pattern(
     fake_cudss: FakeCuDSS,
 ) -> None:
-    """Two operators sharing a `sparsity_pattern_tag` let `update` reuse the analysis: one
+    """Two operators sharing a tag from `create_sparsity_pattern_tag` let `update` reuse the analysis: one
     analyze, a fresh factorize per operator, and correct solves for both.
 
     This is the threading the stateful API buys on cuDSS: `factorize` renames the token's
     registry entry rather than dropping the analysis, so no re-analysis is needed."""
     solver = CuDSS()
     sparsity = BCOO.fromdense(SQUARE_MATRIX)
-    tag = splx.sparsity_pattern_tag(sparsity)
+    tag = splx.create_sparsity_pattern_tag(sparsity)
     first = BCOOLinearOperator(sparsity, tags=tag)
     second_matrix = 2.0 * SQUARE_MATRIX
     second = BCOOLinearOperator(BCOO.fromdense(second_matrix), tags=tag)
@@ -326,7 +328,7 @@ def test_init_symbolic_then_update_reuses_analysis(
     pattern and factorizes without re-analyzing."""
     solver = CuDSS()
     sparsity = BCOO.fromdense(SQUARE_MATRIX)
-    tag = splx.sparsity_pattern_tag(sparsity)
+    tag = splx.create_sparsity_pattern_tag(sparsity)
     operator = BCOOLinearOperator(sparsity, tags=tag)
 
     state = solver.init_symbolic(sparsity)
@@ -345,7 +347,7 @@ def _profiled_update(
     """Update a state built on `SQUARE_MATRIX` to `second_dense`, which shares its
     sparsity tag, and solve, all under a solve profile. Returns the profile and the
     solution."""
-    tag = splx.sparsity_pattern_tag(BCOO.fromdense(SQUARE_MATRIX))
+    tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(SQUARE_MATRIX))
     first = BCOOLinearOperator(BCOO.fromdense(SQUARE_MATRIX), tags=tag)
     second = BCOOLinearOperator(BCOO.fromdense(second_dense), tags=tag)
     solver = CuDSS(reordering=reordering)
@@ -426,7 +428,7 @@ def test_update_falls_back_when_reused_pivots_go_bad(
 def _shared_pattern_operators() -> tuple[BCOOLinearOperator, BCOOLinearOperator]:
     """Two operators sharing one sparsity tag, the second with doubled values."""
     sparsity = BCOO.fromdense(SQUARE_MATRIX)
-    tag = splx.sparsity_pattern_tag(sparsity)
+    tag = splx.create_sparsity_pattern_tag(sparsity)
     first = BCOOLinearOperator(sparsity, tags=tag)
     second = BCOOLinearOperator(BCOO.fromdense(2.0 * SQUARE_MATRIX), tags=tag)
     return first, second
@@ -706,7 +708,7 @@ def test_gpu_threading_a_state_avoids_rebuilds(
 
     solver = CuDSS()
     sparsity = BCOO.fromdense(SQUARE_MATRIX)
-    tag = splx.sparsity_pattern_tag(sparsity)
+    tag = splx.create_sparsity_pattern_tag(sparsity)
     scales = [2.0, 0.5, 3.0, 1.5]
     rebuilds_before = spineax_cudss.rebuild_count()
 
@@ -738,7 +740,7 @@ def test_gpu_linear_solve_from_symbolic_state_keeps_one_registry_entry() -> None
 
     solver = CuDSS()
     sparsity = BCOO.fromdense(SQUARE_MATRIX)
-    tag = splx.sparsity_pattern_tag(sparsity)
+    tag = splx.create_sparsity_pattern_tag(sparsity)
     registry_before = spineax_cudss.registry_size()
     rebuilds_before = spineax_cudss.rebuild_count()
 

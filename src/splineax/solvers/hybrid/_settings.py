@@ -10,7 +10,7 @@ from typing import Any
 import equinox as eqx
 
 from splineax.solvers._protocols import SparseLinearSolver
-from splineax.solvers.hybrid._factorization_reuse import ReuseOptions
+from splineax.solvers.hybrid._factorization_reuse import FactorizationReuseOptions
 from splineax.solvers.hybrid._solver import HybridDirectIterative
 from splineax.solvers.iterative._options import (
     GMRESOptions,
@@ -38,7 +38,7 @@ class HybridSettings(eqx.Module):
 
     iterative: SupportedIterativeOptions = GMRESOptions()
     """The iterative solver and its options."""
-    reuse_direct: bool | ReuseOptions = True
+    reuse_direct: bool | FactorizationReuseOptions = True
     """Whether to try the factorization of the previous operator first."""
     tol: float = eqx.field(default=1e-10, static=True)
     """Target relative residual, `||b - A x|| <= tol * ||b||`."""

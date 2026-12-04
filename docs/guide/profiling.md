@@ -35,7 +35,7 @@ b1 = jnp.array([1.0, 2.0, 3.0, 4.0])
 b2 = b1[::-1]
 
 # Two matrices that share a sparsity pattern, tagged so `update` can reuse the analysis.
-tag = splx.sparsity_pattern_tag(BCOO.fromdense(dense))
+tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(dense))
 first = splx.BCOOLinearOperator(BCOO.fromdense(dense), tags=tag)
 second = splx.BCOOLinearOperator(BCOO.fromdense(2.0 * dense), tags=tag)
 solver = splx.KLU()
@@ -164,7 +164,7 @@ taken instead of a refactor.
 
 ```{.python continuation}
 other = BCOO.fromdense(dense[::-1])  # a different sparsity pattern
-changed = splx.BCOOLinearOperator(other, tags=splx.sparsity_pattern_tag(other))
+changed = splx.BCOOLinearOperator(other, tags=splx.create_sparsity_pattern_tag(other))
 profile = splx.create_solve_profile()
 with profile:
     solution, state = splx.linear_solve(first, b1, solver)
@@ -202,6 +202,6 @@ sequence 0
 - **Full detail needs `splineax.linear_solve`.** While a profile is open,
   `splineax.linear_solve` runs the solver's `compute` directly so the `compute`
   operations (the triangular solve and the iterative-refinement steps) are captured. A
-  solve issued through `lineax.linear_solve` (or a `stateful_solve_transform`) still
+  solve issued through `lineax.linear_solve` (or a `thread_solver_state`) still
   records the generic and structural operations (`init`, `update`, `analyze`, `factor`,
   `refactor`, ...), but not the ones inside `compute`.

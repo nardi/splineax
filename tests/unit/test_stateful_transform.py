@@ -1,4 +1,4 @@
-"""Tests for `stateful_solve_transform`.
+"""Tests for `thread_solver_state`.
 
 The transform is checked against the untransformed function on hand-written algorithms, so
 the benchmark is exact: same output, plus a threaded state that reuses a factorization. It
@@ -92,8 +92,8 @@ def _count_primitive(jaxpr, needle: str) -> int:
 @pytest.mark.cpu_only
 def test_output_matches_untransformed() -> None:
     """The transform reproduces the function's output, with no state in or out by default."""
-    fn = _two_solve_fn(splx.sparsity_pattern_tag(BCOO.fromdense(_dense())))
-    run = splx.stateful_solve_transform(fn)
+    fn = _two_solve_fn(splx.create_sparsity_pattern_tag(BCOO.fromdense(_dense())))
+    run = splx.thread_solver_state(fn)
     got = run(_data(), _b1(), _b2())
     expected = fn(_data(), _b1(), _b2())
     assert jnp.allclose(got[0], expected[0], atol=1e-8)
@@ -103,9 +103,9 @@ def test_output_matches_untransformed() -> None:
 @pytest.mark.cpu_only
 def test_reuses_factorization_across_solves() -> None:
     """Two solves sharing a pattern analyze once, so the pruned jaxpr holds one analysis."""
-    tag = splx.sparsity_pattern_tag(BCOO.fromdense(_dense()))
+    tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(_dense()))
     fn = _two_solve_fn(tag)
-    run = splx.stateful_solve_transform(fn)
+    run = splx.thread_solver_state(fn)
     b1, b2 = _b1(), _b2()
     threaded = make_jaxpr(lambda d: run(d, b1, b2))(_data())
     plain = make_jaxpr(lambda d: fn(d, b1, b2))(_data())
@@ -118,7 +118,7 @@ def test_returned_solution_state_is_the_threaded_state() -> None:
     """A function that returns the full `Solution`s still analyzes once. Each `Solution`
     carries the threaded state its solve used, so the `init` `lineax` ran is dead and
     pruned."""
-    tag = splx.sparsity_pattern_tag(BCOO.fromdense(_dense()))
+    tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(_dense()))
     indices = _indices()
     solver = splx.KLU()
 
@@ -131,7 +131,7 @@ def test_returned_solution_state_is_the_threaded_state() -> None:
             lx.linear_solve(operator, b2, solver),
         )
 
-    run = splx.stateful_solve_transform(fn)
+    run = splx.thread_solver_state(fn)
     b1, b2 = _b1(), _b2()
     threaded = make_jaxpr(lambda d: run(d, b1, b2))(_data())
     assert _count_primitive(threaded.jaxpr, "analyze") == 1
@@ -144,9 +144,9 @@ def test_returned_solution_state_is_the_threaded_state() -> None:
 @pytest.mark.cpu_only
 def test_composes_with_jit_vmap_and_diff() -> None:
     """`jit`, `vmap`, `jacfwd`, and `jacrev` of the wrapped function match the plain one."""
-    tag = splx.sparsity_pattern_tag(BCOO.fromdense(_dense()))
+    tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(_dense()))
     fn = _two_solve_fn(tag)
-    run = splx.stateful_solve_transform(fn)
+    run = splx.thread_solver_state(fn)
     data = _data()
 
     def first(bb):
@@ -169,9 +169,9 @@ def test_composes_with_jit_vmap_and_diff() -> None:
 @pytest.mark.cpu_only
 def test_differentiates_through_the_matrix() -> None:
     """A gradient with respect to the matrix values matches the untransformed function."""
-    tag = splx.sparsity_pattern_tag(BCOO.fromdense(_dense()))
+    tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(_dense()))
     fn = _two_solve_fn(tag)
-    run = splx.stateful_solve_transform(fn)
+    run = splx.thread_solver_state(fn)
 
     def loss(data, algorithm):
         return jnp.sum(algorithm(data, _b1(), _b2())[0] ** 2)
@@ -184,7 +184,7 @@ def test_differentiates_through_the_matrix() -> None:
 @pytest.mark.cpu_only
 def test_vmap_over_operators_agrees_both_ways() -> None:
     """Transforming a vmap and vmapping a transform agree, threading one non-batched state."""
-    tag = splx.sparsity_pattern_tag(BCOO.fromdense(_dense()))
+    tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(_dense()))
     indices = _indices()
 
     def fn(data, b):
@@ -196,12 +196,8 @@ def test_vmap_over_operators_agrees_both_ways() -> None:
     scales = jnp.array([1.0, 2.0, 0.5])
     batched_data = scales[:, None] * _data()[None, :]
 
-    outer = jax.vmap(splx.stateful_solve_transform(fn))(
-        batched_data, jnp.stack([_b1()] * 3)
-    )
-    inner = splx.stateful_solve_transform(jax.vmap(fn))(
-        batched_data, jnp.stack([_b1()] * 3)
-    )
+    outer = jax.vmap(splx.thread_solver_state(fn))(batched_data, jnp.stack([_b1()] * 3))
+    inner = splx.thread_solver_state(jax.vmap(fn))(batched_data, jnp.stack([_b1()] * 3))
     reference = jax.vmap(fn)(batched_data, jnp.stack([_b1()] * 3))
     assert jnp.allclose(outer, reference, atol=1e-8)
     assert jnp.allclose(inner, reference, atol=1e-8)
@@ -214,7 +210,7 @@ def test_vmap_over_operators_while_profiling() -> None:
     `KLU` has no batching rule for `analyze`. The records of `init` must not batch the
     indices of the matrix, which are the same for each element of the batch.
     """
-    tag = splx.sparsity_pattern_tag(BCOO.fromdense(_dense()))
+    tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(_dense()))
     indices = _indices()
 
     def fn(data, b):
@@ -227,7 +223,7 @@ def test_vmap_over_operators_while_profiling() -> None:
     vectors = jnp.stack([_b1()] * 2)
     profile = splx.create_solve_profile()
     with profile:
-        outer = jax.vmap(splx.stateful_solve_transform(fn))(batched_data, vectors)
+        outer = jax.vmap(splx.thread_solver_state(fn))(batched_data, vectors)
     assert jnp.allclose(outer, jax.vmap(fn)(batched_data, vectors), atol=1e-8)
     assert [record.operation for record in profile.records].count("analyze") == 1
 
@@ -236,7 +232,7 @@ def test_vmap_over_operators_while_profiling() -> None:
 def test_caches_the_staged_jaxpr_per_signature() -> None:
     """Repeated calls with one signature stage the interpreter once; a new signature stages
     again."""
-    tag = splx.sparsity_pattern_tag(BCOO.fromdense(_dense()))
+    tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(_dense()))
     indices = _indices()
     traces: list[bool] = []
 
@@ -247,7 +243,7 @@ def test_caches_the_staged_jaxpr_per_signature() -> None:
         )
         return lx.linear_solve(operator, b, splx.KLU()).value
 
-    run = splx.stateful_solve_transform(fn)
+    run = splx.thread_solver_state(fn)
     run(_data(), _b1())
     run(_data(), _b2())
     after_same = len(traces)
@@ -317,9 +313,9 @@ def _cond_fn(tag: object):
 @pytest.mark.cpu_only
 def test_threads_a_solve_inside_cond() -> None:
     """A solve inside a `cond` branch is threaded, so both branches match the plain run."""
-    tag = splx.sparsity_pattern_tag(BCOO.fromdense(_dense()))
+    tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(_dense()))
     fn = _cond_fn(tag)
-    run = splx.stateful_solve_transform(fn)
+    run = splx.thread_solver_state(fn)
     for flag in (jnp.array(1.0), jnp.array(-1.0)):
         got = run(_data(), _b1(), flag)
         assert jnp.allclose(got, fn(_data(), _b1(), flag), atol=1e-8)
@@ -329,8 +325,8 @@ def test_threads_a_solve_inside_cond() -> None:
 def test_reuses_factorization_across_a_cond() -> None:
     """The branch solve reuses the state from the solve before the `cond`, so the taken
     branch analyzes zero extra times and the pruned jaxpr holds one analysis."""
-    tag = splx.sparsity_pattern_tag(BCOO.fromdense(_dense()))
-    run = splx.stateful_solve_transform(_cond_fn(tag))
+    tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(_dense()))
+    run = splx.thread_solver_state(_cond_fn(tag))
     b1, flag = _b1(), jnp.array(1.0)
     threaded = make_jaxpr(lambda d: run(d, b1, flag))(_data())
     assert _count_primitive(threaded.jaxpr, "analyze") == 1
@@ -340,9 +336,9 @@ def test_reuses_factorization_across_a_cond() -> None:
 def test_cond_composes_with_jit_vmap_and_grad() -> None:
     """`jit`, `vmap`, and `grad` of a function whose `cond` threads a solve match the plain
     one, so the branch rewrite composes with the outer transforms."""
-    tag = splx.sparsity_pattern_tag(BCOO.fromdense(_dense()))
+    tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(_dense()))
     fn = _cond_fn(tag)
-    run = splx.stateful_solve_transform(fn)
+    run = splx.thread_solver_state(fn)
     data, flag = _data(), jnp.array(1.0)
 
     def loss(algorithm, b):
@@ -381,7 +377,7 @@ def test_cond_without_prior_state_raises() -> None:
         )
 
     with pytest.raises(NotImplementedError, match="cond"):
-        splx.stateful_solve_transform(fn)(_data(), _b1(), jnp.array(1.0))
+        splx.thread_solver_state(fn)(_data(), _b1(), jnp.array(1.0))
 
 
 def _cond_constant_fn(tag: object):
@@ -411,9 +407,9 @@ def _cond_constant_fn(tag: object):
 def test_cond_branch_with_constants_composes_with_transforms() -> None:
     """A `cond` branch that closes over an array matches the plain run under `jit`,
     `grad`, `vmap` and a `while_loop` that writes to a `Ref`."""
-    tag = splx.sparsity_pattern_tag(BCOO.fromdense(_dense()))
+    tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(_dense()))
     fn = _cond_constant_fn(tag)
-    run = splx.stateful_solve_transform(fn)
+    run = splx.thread_solver_state(fn)
     data, flag = _data(), jnp.array(1.0)
 
     def loss(algorithm, b):
@@ -479,9 +475,9 @@ class _UnhashableSetting:
 
 def test_accepts_static_argument_leaves(sparse_solver: SparseSolverCase) -> None:
     """A tag, a solver, a string, and a callable are valid arguments, also under `jit`."""
-    tag = splx.sparsity_pattern_tag(BCOO.fromdense(_dense()))
+    tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(_dense()))
     function, _ = _static_argument_fn()
-    run = splx.stateful_solve_transform(function)
+    run = splx.thread_solver_state(function)
     static_arguments = (
         tag,
         sparse_solver.make_solver(),
@@ -498,9 +494,9 @@ def test_caches_the_staged_jaxpr_per_static_argument(
     sparse_solver: SparseSolverCase,
 ) -> None:
     """Equal static leaves share one staged jaxpr, and a new static value stages again."""
-    tag = splx.sparsity_pattern_tag(BCOO.fromdense(_dense()))
+    tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(_dense()))
     function, traces = _static_argument_fn()
-    run = splx.stateful_solve_transform(function)
+    run = splx.thread_solver_state(function)
     solver = sparse_solver.make_solver()
     run(_data(), _b1(), tag, solver, "apply", {"function": jnp.sin})
     run(_data(), _b2(), tag, solver, "apply", {"function": jnp.sin})
@@ -516,9 +512,9 @@ def test_caches_an_unhashable_static_leaf_by_identity(
     sparse_solver: SparseSolverCase,
 ) -> None:
     """A static leaf that is not hashable shares a staged jaxpr only with itself."""
-    tag = splx.sparsity_pattern_tag(BCOO.fromdense(_dense()))
+    tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(_dense()))
     function, traces = _static_argument_fn()
-    run = splx.stateful_solve_transform(function)
+    run = splx.thread_solver_state(function)
     solver = sparse_solver.make_solver()
     setting = _UnhashableSetting()
     run(_data(), _b1(), tag, solver, "skip", {"function": setting})
@@ -532,8 +528,8 @@ def test_stages_again_when_a_profile_becomes_active(
     sparse_solver: SparseSolverCase,
 ) -> None:
     """A jaxpr that was staged without a profile is not used while a profile records."""
-    tag = splx.sparsity_pattern_tag(BCOO.fromdense(_dense()))
-    run = splx.stateful_solve_transform(_two_solve_fn(tag, sparse_solver.make_solver()))
+    tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(_dense()))
+    run = splx.thread_solver_state(_two_solve_fn(tag, sparse_solver.make_solver()))
     run(_data(), _b1(), _b2())
     profile = splx.create_solve_profile()
     with profile:
@@ -589,9 +585,9 @@ def _while_fn(tag: object):
 def test_threads_a_solve_inside_scan() -> None:
     """A solve in a `scan` body is threaded, so the output matches and the shared pattern
     analyzes once across the prior solve and every iteration."""
-    tag = splx.sparsity_pattern_tag(BCOO.fromdense(_dense()))
+    tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(_dense()))
     fn = _scan_fn(tag)
-    run = splx.stateful_solve_transform(fn)
+    run = splx.thread_solver_state(fn)
     assert jnp.allclose(run(_data(), _b1()), fn(_data(), _b1()), atol=1e-8)
     threaded = make_jaxpr(lambda d: run(d, _b1()))(_data())
     assert _count_primitive(threaded.jaxpr, "analyze") == 1
@@ -601,9 +597,9 @@ def test_threads_a_solve_inside_scan() -> None:
 def test_threads_a_solve_inside_while() -> None:
     """A solve in a `while_loop` body is threaded, so the output matches and the shared
     pattern analyzes once across the prior solve and every iteration."""
-    tag = splx.sparsity_pattern_tag(BCOO.fromdense(_dense()))
+    tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(_dense()))
     fn = _while_fn(tag)
-    run = splx.stateful_solve_transform(fn)
+    run = splx.thread_solver_state(fn)
     assert jnp.allclose(run(_data(), _b1()), fn(_data(), _b1()), atol=1e-8)
     threaded = make_jaxpr(lambda d: run(d, _b1()))(_data())
     assert _count_primitive(threaded.jaxpr, "analyze") == 1
@@ -613,9 +609,9 @@ def test_threads_a_solve_inside_while() -> None:
 def test_scan_composes_with_jit_and_grad() -> None:
     """`jit` and `grad` of a function whose `scan` threads a solve match the plain one, so
     the loop-carry rewrite composes with the outer transforms."""
-    tag = splx.sparsity_pattern_tag(BCOO.fromdense(_dense()))
+    tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(_dense()))
     fn = _scan_fn(tag)
-    run = splx.stateful_solve_transform(fn)
+    run = splx.thread_solver_state(fn)
     data = _data()
     assert jnp.allclose(
         jax.jit(lambda b: run(data, b))(_b1()), fn(data, _b1()), atol=1e-8
@@ -635,9 +631,9 @@ _CUDSS_ANALYZE = "spineax_token_analyze"
 def test_cudss_state_threads_through_the_transform() -> None:
     """On a GPU the transform threads a `CuDSS` state like any other. The output matches
     the plain function, and two solves sharing a pattern analyze once."""
-    tag = splx.sparsity_pattern_tag(BCOO.fromdense(_dense()))
+    tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(_dense()))
     fn = _two_solve_fn(tag, splx.CuDSS())
-    run = splx.stateful_solve_transform(fn)
+    run = splx.thread_solver_state(fn)
     got = run(_data(), _b1(), _b2())
     expected = fn(_data(), _b1(), _b2())
     assert jnp.allclose(got[0], expected[0], atol=1e-8)
@@ -655,9 +651,9 @@ def test_cudss_state_threads_through_a_scan_under_jit_and_grad() -> None:
     """A `CuDSS` solve in a `scan` body is threaded, analyzing once across the prior solve
     and every iteration, and `jit` and `grad` of the transformed function match the plain
     one."""
-    tag = splx.sparsity_pattern_tag(BCOO.fromdense(_dense()))
+    tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(_dense()))
     fn = _scan_fn(tag, splx.CuDSS())
-    run = splx.stateful_solve_transform(fn)
+    run = splx.thread_solver_state(fn)
     data = _data()
     threaded = make_jaxpr(lambda d: run(d, _b1()))(data)
     assert _count_primitive(threaded.jaxpr, _CUDSS_ANALYZE) == 1
@@ -713,9 +709,9 @@ def _loop_only_while_fn(tag: object):
 def test_scan_without_prior_state_threads() -> None:
     """A `scan` whose only solves are inside it has its first iteration unrolled to create the
     state, so the output matches and the shared pattern analyzes once."""
-    tag = splx.sparsity_pattern_tag(BCOO.fromdense(_dense()))
+    tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(_dense()))
     fn = _loop_only_scan_fn(tag)
-    run = splx.stateful_solve_transform(fn)
+    run = splx.thread_solver_state(fn)
     assert jnp.allclose(run(_data(), _b1()), fn(_data(), _b1()), atol=1e-8)
     threaded = make_jaxpr(lambda d: run(d, _b1()))(_data())
     assert _count_primitive(threaded.jaxpr, "analyze") == 1
@@ -725,9 +721,9 @@ def test_scan_without_prior_state_threads() -> None:
 def test_while_without_prior_state_threads() -> None:
     """A `while_loop` whose only solves are inside it unrolls its first iteration behind a
     guard, so the output matches and the shared pattern analyzes once."""
-    tag = splx.sparsity_pattern_tag(BCOO.fromdense(_dense()))
+    tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(_dense()))
     fn = _loop_only_while_fn(tag)
-    run = splx.stateful_solve_transform(fn)
+    run = splx.thread_solver_state(fn)
     assert jnp.allclose(run(_data(), _b1()), fn(_data(), _b1()), atol=1e-8)
     threaded = make_jaxpr(lambda d: run(d, _b1()))(_data())
     assert _count_primitive(threaded.jaxpr, "analyze") == 1
@@ -738,9 +734,9 @@ def test_while_without_prior_state_batches_under_a_profile() -> None:
     """A `vmap` of a loop-only `while_loop` still traces while a profile records, since the
     loop is guarded by a select and not by a `cond`, which cannot hold the profile's
     callbacks when it is batched."""
-    tag = splx.sparsity_pattern_tag(BCOO.fromdense(_dense()))
+    tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(_dense()))
     fn = _loop_only_while_fn(tag)
-    run = splx.stateful_solve_transform(fn)
+    run = splx.thread_solver_state(fn)
     right_hand_sides = jnp.stack([_b1(), _b2()])
     with splx.create_solve_profile():
         batched = jax.vmap(lambda b: run(_data(), b))(right_hand_sides)
@@ -752,10 +748,10 @@ def test_while_without_prior_state_batches_under_a_profile() -> None:
 def test_transform_leaves_a_jitted_function_unchanged() -> None:
     """Transforming a call of a jitted loop does not rewrite the loop the jit has cached, so
     calling the jitted function afterwards still gives the plain result."""
-    tag = splx.sparsity_pattern_tag(BCOO.fromdense(_dense()))
+    tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(_dense()))
     fn = _loop_only_while_fn(tag)
     jitted = jax.jit(fn)
-    run = splx.stateful_solve_transform(lambda data, b: jitted(data, b))
+    run = splx.thread_solver_state(lambda data, b: jitted(data, b))
     assert jnp.allclose(run(_data(), _b1()), fn(_data(), _b1()), atol=1e-8)
     assert jnp.allclose(jitted(_data(), _b1()), fn(_data(), _b1()), atol=1e-8)
 
@@ -764,7 +760,7 @@ def test_transform_leaves_a_jitted_function_unchanged() -> None:
 def test_while_that_runs_zero_times_keeps_its_carry() -> None:
     """When the loop condition is false at once, the unrolled solve is discarded and the
     original carry is returned, matching the untransformed function."""
-    tag = splx.sparsity_pattern_tag(BCOO.fromdense(_dense()))
+    tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(_dense()))
     indices = _indices()
 
     def fn(data, b):
@@ -779,7 +775,7 @@ def test_while_that_runs_zero_times_keeps_its_carry() -> None:
         _, final = jax.lax.while_loop(lambda c: c[0] < 0, body, (0, b))
         return final
 
-    run = splx.stateful_solve_transform(fn)
+    run = splx.thread_solver_state(fn)
     assert jnp.allclose(run(_data(), _b1()), fn(_data(), _b1()), atol=1e-8)
 
 
@@ -787,8 +783,8 @@ def test_while_that_runs_zero_times_keeps_its_carry() -> None:
 def test_incompatible_seed_state_raises_a_clear_error() -> None:
     """A state whose structure differs from the loop-carry structure, such as one from
     `init_symbolic`, cannot be carried, so threading it into a loop raises a clear error."""
-    tag = splx.sparsity_pattern_tag(BCOO.fromdense(_dense()))
-    run = splx.stateful_solve_transform(_loop_only_scan_fn(tag))
+    tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(_dense()))
+    run = splx.thread_solver_state(_loop_only_scan_fn(tag))
     symbolic_state = splx.KLU().init_symbolic(BCOO.fromdense(_dense()))
     with pytest.raises(ValueError, match="pytree structure"):
         run(_data(), _b1(), state=symbolic_state)
@@ -797,7 +793,7 @@ def test_incompatible_seed_state_raises_a_clear_error() -> None:
 @pytest.mark.cpu_only
 def test_remat_without_a_solve_passes_through() -> None:
     """`remat` is not inlined, so a `remat` with no matched solve rebinds and stays intact."""
-    tag = splx.sparsity_pattern_tag(BCOO.fromdense(_dense()))
+    tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(_dense()))
     indices = _indices()
 
     def fn(data, b):
@@ -807,7 +803,7 @@ def test_remat_without_a_solve_passes_through() -> None:
         )
         return lx.linear_solve(operator, rescaled, splx.KLU()).value
 
-    run = splx.stateful_solve_transform(fn)
+    run = splx.thread_solver_state(fn)
     got = run(_data(), _b1())
     assert jnp.allclose(got, fn(_data(), _b1()), atol=1e-8)
     # The transformed jaxpr still holds the rematerialisation boundary.
@@ -837,9 +833,9 @@ def _remat_fn(tag: object):
 def test_threads_a_solve_inside_remat() -> None:
     """A solve inside a `jax.checkpoint` is threaded, so the output matches, the shared
     pattern analyzes once, and the rematerialisation boundary survives."""
-    tag = splx.sparsity_pattern_tag(BCOO.fromdense(_dense()))
+    tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(_dense()))
     fn = _remat_fn(tag)
-    run = splx.stateful_solve_transform(fn)
+    run = splx.thread_solver_state(fn)
     assert jnp.allclose(run(_data(), _b1()), fn(_data(), _b1()), atol=1e-8)
     threaded = make_jaxpr(lambda d: run(d, _b1()))(_data())
     assert _count_primitive(threaded.jaxpr, "analyze") == 1
@@ -859,7 +855,7 @@ def test_remat_threads_a_first_solve_without_prior_state() -> None:
 
         return jax.checkpoint(solve)(b)
 
-    run = splx.stateful_solve_transform(fn)
+    run = splx.thread_solver_state(fn)
     assert jnp.allclose(run(_data(), _b1()), fn(_data(), _b1()), atol=1e-8)
 
 
@@ -867,9 +863,9 @@ def test_remat_threads_a_first_solve_without_prior_state() -> None:
 def test_remat_composes_with_grad() -> None:
     """`grad` of a function whose `remat` threads a solve matches the plain one, so the
     rewrite keeps working under the rematerialising backward pass."""
-    tag = splx.sparsity_pattern_tag(BCOO.fromdense(_dense()))
+    tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(_dense()))
     fn = _remat_fn(tag)
-    run = splx.stateful_solve_transform(fn)
+    run = splx.thread_solver_state(fn)
     data = _data()
     assert jnp.allclose(
         jax.grad(lambda b: jnp.sum(run(data, b) ** 2))(_b1()),
@@ -885,7 +881,7 @@ def test_return_final_state_paths() -> None:
     A single-output `fn` keeps the two shapes, an array alone versus an `(array, state)`
     pair, unambiguous.
     """
-    tag = splx.sparsity_pattern_tag(BCOO.fromdense(_dense()))
+    tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(_dense()))
     indices = _indices()
 
     def fn(data, b):
@@ -897,24 +893,22 @@ def test_return_final_state_paths() -> None:
     expected = fn(_data(), _b1())
 
     # Default with no initial state: the output alone, released inside.
-    out = splx.stateful_solve_transform(fn)(_data(), _b1())
+    out = splx.thread_solver_state(fn)(_data(), _b1())
     assert isinstance(out, jax.Array)
     assert jnp.allclose(out, expected, atol=1e-8)
 
     # Explicit true: the output paired with the state.
-    keep = splx.stateful_solve_transform(fn, return_final_state=True)
+    keep = splx.thread_solver_state(fn, return_final_state=True)
     out_true, state = keep(_data(), _b1())
     assert jnp.allclose(out_true, expected, atol=1e-8)
 
     # Default with an initial state passed at call time: the pair again.
-    out_seed, seeded = splx.stateful_solve_transform(fn)(_data(), _b1(), state=state)
+    out_seed, seeded = splx.thread_solver_state(fn)(_data(), _b1(), state=state)
     assert jnp.allclose(out_seed, expected, atol=1e-8)
     seeded.release()
 
     # Explicit false: the output alone even though a state was threaded.
-    out_false = splx.stateful_solve_transform(fn, return_final_state=False)(
-        _data(), _b1()
-    )
+    out_false = splx.thread_solver_state(fn, return_final_state=False)(_data(), _b1())
     assert isinstance(out_false, jax.Array)
     assert jnp.allclose(out_false, expected, atol=1e-8)
 
@@ -965,9 +959,9 @@ def _function_calling_solve_twice(solve):
 @pytest.mark.cpu_only
 def test_custom_jvp_solves_thread_one_state_by_default() -> None:
     """Two calls of a `custom_jvp` solve share one analysis, and the output matches."""
-    tag = splx.sparsity_pattern_tag(BCOO.fromdense(_dense()))
+    tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(_dense()))
     fn = _function_calling_solve_twice(_custom_jvp_solve(tag))
-    run = splx.stateful_solve_transform(fn)
+    run = splx.thread_solver_state(fn)
     assert jnp.allclose(run(_data(), _b1()), fn(_data(), _b1()), atol=1e-8)
     threaded = make_jaxpr(lambda data: run(data, _b1()))(_data())
     plain = make_jaxpr(lambda data: fn(data, _b1()))(_data())
@@ -983,9 +977,9 @@ def test_custom_jvp_threading_keeps_its_rule() -> None:
     The rule solves a tangent system. The threaded state depends on the primal values
     only, so the batched tangents of `jacfwd` and the transposed solve of `grad` work.
     """
-    tag = splx.sparsity_pattern_tag(BCOO.fromdense(_dense()))
+    tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(_dense()))
     fn = _function_calling_solve_twice(_custom_jvp_solve(tag))
-    run = splx.stateful_solve_transform(fn)
+    run = splx.thread_solver_state(fn)
     data, right_hand_side = _data(), _b1()
     assert jnp.allclose(
         jax.jacfwd(run)(data, right_hand_side),
@@ -1013,9 +1007,9 @@ def test_release_frees_the_factorization_of_a_tangent_solve(
     of the function reads the state from after that refactor. The solver then does not
     rebuild a factorization that the `release` freed too early.
     """
-    tag = splx.sparsity_pattern_tag(BCOO.fromdense(_dense()))
+    tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(_dense()))
     solve = _custom_jvp_solve(tag, sparse_solver.make_solver())
-    run = splx.stateful_solve_transform(lambda data, b: solve(data, b))
+    run = splx.thread_solver_state(lambda data, b: solve(data, b))
     jacobian = jax.jit(jax.jacfwd(run, argnums=1))
     jax.block_until_ready(jacobian(_data(), _b1()))
     rebuilds_before = sparse_solver.rebuild_total()
@@ -1029,9 +1023,9 @@ def test_kept_state_releases_after_a_derivative(
     transformation, sparse_solver: SparseSolverCase
 ) -> None:
     """A kept final state that is tracked with a Jacobian releases after its solves."""
-    tag = splx.sparsity_pattern_tag(BCOO.fromdense(_dense()))
+    tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(_dense()))
     solve = _custom_jvp_solve(tag, sparse_solver.make_solver())
-    run = splx.stateful_solve_transform(
+    run = splx.thread_solver_state(
         lambda data, b: solve(data, b), return_final_state=True
     )
 
@@ -1057,7 +1051,7 @@ def _check_gradient_of_root(make_solver) -> None:
     """
     optx = pytest.importorskip("optimistix")
     dense = jnp.array([[3.0, 1.0], [1.0, 2.0]])
-    tag = splx.sparsity_pattern_tag(BCOO.fromdense(jnp.ones_like(dense)))
+    tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(jnp.ones_like(dense)))
 
     def sum_of_root(right_hand_side: jax.Array) -> jax.Array:
         sparse_solver = make_solver()
@@ -1073,7 +1067,7 @@ def _check_gradient_of_root(make_solver) -> None:
                 adjoint=optx.ImplicitAdjoint(linear_solver=sparse_solver),
             ).value
 
-        return jnp.sum(splx.stateful_solve_transform(solve)())
+        return jnp.sum(splx.thread_solver_state(solve)())
 
     gradient = jax.jit(jax.grad(sum_of_root))(jnp.array([2.0, -8.0]))
     assert jnp.allclose(gradient, jnp.sum(jnp.linalg.inv(dense), axis=0), atol=1e-8)
@@ -1099,7 +1093,7 @@ def test_threads_a_solve_that_vmap_batched(sparse_solver: SparseSolverCase) -> N
     Under `jax.vmap` the solve is a batched form of `linear_solve_p`. The transform runs it
     against the threaded state, so the function analyzes one time.
     """
-    tag = splx.sparsity_pattern_tag(BCOO.fromdense(_dense()))
+    tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(_dense()))
     solver = sparse_solver.make_solver()
     indices = _indices()
 
@@ -1114,7 +1108,7 @@ def test_threads_a_solve_that_vmap_batched(sparse_solver: SparseSolverCase) -> N
         return first, batched(vectors)
 
     vectors = jnp.stack([_b1(), _b2(), 2.0 * _b1()])
-    run = splx.stateful_solve_transform(function)
+    run = splx.thread_solver_state(function)
     profile = splx.create_solve_profile()
     with profile:
         threaded = jax.block_until_ready(run(_data(), vectors))
@@ -1140,7 +1134,9 @@ def test_jacobian_inside_the_transform_does_not_rebuild(
     optx = pytest.importorskip("optimistix")
     size = 4
     dense = 3.0 * jnp.eye(size) - jnp.eye(size, k=1) - jnp.eye(size, k=-1)
-    tag = splx.sparsity_pattern_tag(BCOO.fromdense(jnp.where(dense != 0, 1.0, 0.0)))
+    tag = splx.create_sparsity_pattern_tag(
+        BCOO.fromdense(jnp.where(dense != 0, 1.0, 0.0))
+    )
 
     def find_root(right_hand_side: jax.Array) -> jax.Array:
         solver = sparse_solver.make_solver()
@@ -1155,14 +1151,14 @@ def test_jacobian_inside_the_transform_does_not_rebuild(
 
     right_hand_side = jnp.linspace(1.0, 2.0, size)
     expected = transformation(find_root)(right_hand_side)
-    run = jax.jit(splx.stateful_solve_transform(transformation(find_root)))
+    run = jax.jit(splx.thread_solver_state(transformation(find_root)))
     jax.block_until_ready(run(right_hand_side))
     rebuilds_before = sparse_solver.rebuild_total()
     result = jax.block_until_ready(run(right_hand_side))
     assert jnp.allclose(result, expected, atol=1e-8)
     assert sparse_solver.rebuild_total() == rebuilds_before
     # A new function stages again, because a profile is active now.
-    profiled = jax.jit(splx.stateful_solve_transform(transformation(find_root)))
+    profiled = jax.jit(splx.thread_solver_state(transformation(find_root)))
     profile = splx.create_solve_profile()
     with profile:
         jax.block_until_ready(profiled(right_hand_side))
@@ -1181,7 +1177,7 @@ def _fresh_system(size: int) -> tuple[jax.Array, object]:
     uses a size that no other test uses.
     """
     dense = 3.0 * jnp.eye(size) - jnp.eye(size, k=1) - jnp.eye(size, k=-1)
-    return dense, splx.sparsity_pattern_tag(BCOO.fromdense(dense))
+    return dense, splx.create_sparsity_pattern_tag(BCOO.fromdense(dense))
 
 
 def test_jacrev_inside_the_transform_records_one_state(
@@ -1209,7 +1205,7 @@ def test_jacrev_inside_the_transform_records_one_state(
             adjoint=optx.ImplicitAdjoint(linear_solver=sparse_solver.make_solver()),
         ).value
 
-    run = jax.jit(splx.stateful_solve_transform(jax.jacrev(find_root)))
+    run = jax.jit(splx.thread_solver_state(jax.jacrev(find_root)))
     profile = splx.create_solve_profile()
     with profile:
         jax.block_until_ready(run(jnp.linspace(1.0, 2.0, size)))
@@ -1230,7 +1226,7 @@ def test_keeps_the_records_of_a_solve_that_the_filter_rejects(
         )
         return lx.linear_solve(operator, vector, solver).value
 
-    run = splx.stateful_solve_transform(function, filter_solver=lambda solver: False)
+    run = splx.thread_solver_state(function, filter_solver=lambda solver: False)
     profile = splx.create_solve_profile()
     with profile:
         jax.block_until_ready(run(BCOO.fromdense(dense).data, jnp.ones(dense.shape[0])))
@@ -1242,7 +1238,7 @@ def test_keeps_the_records_of_a_solve_that_the_filter_rejects(
 @pytest.mark.cpu_only
 def test_custom_jvp_solve_threads_through_a_scan() -> None:
     """A `custom_jvp` solve in a loop body reuses the carried state on every step."""
-    tag = splx.sparsity_pattern_tag(BCOO.fromdense(_dense()))
+    tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(_dense()))
     solve = _custom_jvp_solve(tag)
 
     def fn(data: jax.Array, right_hand_side: jax.Array) -> jax.Array:
@@ -1251,7 +1247,7 @@ def test_custom_jvp_solve_threads_through_a_scan() -> None:
 
         return jax.lax.scan(step, right_hand_side, None, length=4)[0]
 
-    run = splx.stateful_solve_transform(fn)
+    run = splx.thread_solver_state(fn)
     assert jnp.allclose(run(_data(), _b1()), fn(_data(), _b1()), atol=1e-8)
     assert jnp.allclose(
         jax.jacfwd(run)(_data(), _b1()), jax.jacfwd(fn)(_data(), _b1()), atol=1e-8
@@ -1296,9 +1292,9 @@ def _custom_vjp_solve(tag: object, symbolic_zeros: bool):
 def test_custom_vjp_solves_thread_one_state_by_default(symbolic_zeros: bool) -> None:
     """Two calls of a `custom_vjp` solve share one analysis, and the gradient through
     their forward and backward functions matches the plain function."""
-    tag = splx.sparsity_pattern_tag(BCOO.fromdense(_dense()))
+    tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(_dense()))
     fn = _function_calling_solve_twice(_custom_vjp_solve(tag, symbolic_zeros))
-    run = splx.stateful_solve_transform(fn)
+    run = splx.thread_solver_state(fn)
     data, right_hand_side = _data(), _b1()
     assert jnp.allclose(
         run(data, right_hand_side), fn(data, right_hand_side), atol=1e-8
@@ -1323,9 +1319,9 @@ def _analysis_count(function, *arguments) -> int:
 def test_custom_vjp_backward_solves_reuse_the_forward_analysis() -> None:
     """The backward function solves the transposed system. It is traced, so its solve is
     found, and the transposed update reuses the analysis of the forward solves."""
-    tag = splx.sparsity_pattern_tag(BCOO.fromdense(_dense()))
+    tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(_dense()))
     fn = _function_calling_solve_twice(_custom_vjp_solve(tag, False))
-    run = splx.stateful_solve_transform(fn)
+    run = splx.thread_solver_state(fn)
     data, right_hand_side = _data(), _b1()
 
     def loss(function):
@@ -1341,7 +1337,7 @@ def test_custom_vjp_backward_may_branch_on_a_concrete_residual() -> None:
     """A backward function can branch in Python on a residual that is a concrete value,
     as the loop adjoints of `equinox` do, so such a residual is not traced."""
     indices = _indices()
-    tag = splx.sparsity_pattern_tag(BCOO.fromdense(_dense()))
+    tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(_dense()))
 
     def operator_of(data: jax.Array) -> splx.BCOOLinearOperator:
         return splx.BCOOLinearOperator(BCOO((data, indices), shape=(3, 3)), tags=tag)
@@ -1368,7 +1364,7 @@ def test_custom_vjp_backward_may_branch_on_a_concrete_residual() -> None:
     def fn(data, right_hand_side):
         return solve(data, right_hand_side) + solve(1.1 * data, right_hand_side)
 
-    run = splx.stateful_solve_transform(fn)
+    run = splx.thread_solver_state(fn)
     data, right_hand_side = _data(), _b1()
     assert jnp.allclose(
         jax.grad(lambda b: jnp.sum(run(data, b) ** 2))(right_hand_side),
@@ -1385,13 +1381,13 @@ def test_filter_solver_skips_a_dense_solve() -> None:
     def mixed(matrix, b):
         return lx.linear_solve(lx.MatrixLinearOperator(matrix), b, lx.LU()).value
 
-    got = splx.stateful_solve_transform(mixed)(_DENSE, _b1())
+    got = splx.thread_solver_state(mixed)(_DENSE, _b1())
     assert jnp.allclose(
         got, np.linalg.solve(np.asarray(_DENSE), np.asarray(_b1())), atol=1e-8
     )
 
-    tag = splx.sparsity_pattern_tag(BCOO.fromdense(_dense()))
-    predicate = splx.stateful_solve_transform(
+    tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(_dense()))
+    predicate = splx.thread_solver_state(
         _two_solve_fn(tag), filter_solver=lambda solver: isinstance(solver, splx.KLU)
     )
     out = predicate(_data(), _b1(), _b2())
@@ -1408,7 +1404,7 @@ def test_explicit_state_is_replaced_for_a_matched_solve() -> None:
     transform ignores the stale state, updates to `b`, and returns `b`'s solution.
     """
     indices = _indices()
-    tag = splx.sparsity_pattern_tag(BCOO.fromdense(_dense()))
+    tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(_dense()))
     data_a = _data()
     data_b = 2.0 * data_a
     matrix_a = np.asarray(_DENSE)
@@ -1428,7 +1424,7 @@ def test_explicit_state_is_replaced_for_a_matched_solve() -> None:
         return lx.linear_solve(operator_b, b, solver, state=stale).value
 
     plain = fn(data_a, data_b, _b1())
-    transformed = splx.stateful_solve_transform(fn)(data_a, data_b, _b1())
+    transformed = splx.thread_solver_state(fn)(data_a, data_b, _b1())
     assert jnp.allclose(plain, solution_a, atol=1e-8)
     assert jnp.allclose(transformed, solution_b, atol=1e-8)
 
@@ -1450,6 +1446,6 @@ def test_explicit_state_survives_an_unthreaded_solve() -> None:
         ).value
 
     plain = fn(matrix_a, matrix_b, _b1())
-    transformed = splx.stateful_solve_transform(fn)(matrix_a, matrix_b, _b1())
+    transformed = splx.thread_solver_state(fn)(matrix_a, matrix_b, _b1())
     assert jnp.allclose(transformed, plain, atol=1e-8)
     assert jnp.allclose(transformed, solution_a, atol=1e-8)

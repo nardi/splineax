@@ -21,7 +21,7 @@ from lineax._solver.misc import (
 
 from splineax.operators._coercion import convert_to_sparse_operator
 from splineax.operators._sparse_formats import sort_to_bcsr, transpose_bcsr
-from splineax.operators._sparsity_pattern_tags import operator_pattern_tag
+from splineax.operators._sparsity_pattern_tags import find_sparsity_pattern_tag
 from splineax.operators._sparsity_patterns import SparsityPatternLike
 from splineax.profiling._recording import (
     EventRecord,
@@ -80,7 +80,7 @@ class SpsolveState(eqx.Module):
         """No-op, since a Spsolve state owns nothing to free."""
 
 
-class ReorderingScheme(IntEnum):
+class SpsolveReordering(IntEnum):
     NO_REORDERING = 0
     SYMRCM = 1
     SYMAMD = 2
@@ -93,7 +93,7 @@ def _spsolve(
     indptr: Array,
     b: Inexact[Array, " size"],
     tol: float,
-    reorder: "ReorderingScheme",
+    reorder: "SpsolveReordering",
 ) -> Inexact[Array, " size"]:
     """`spsolve` augmented with the sequential `vmap` rule it does not provide natively.
 
@@ -133,7 +133,9 @@ class Spsolve(AbstractLinearSolver[SpsolveState]):
     """
 
     tol: float = eqx.field(default=1e-6, static=True)
-    reorder: ReorderingScheme = eqx.field(default=ReorderingScheme.SYMRCM, static=True)
+    reorder: SpsolveReordering = eqx.field(
+        default=SpsolveReordering.SYMRCM, static=True
+    )
 
     def init(
         self, operator: AbstractLinearOperator, options: dict[str, Any] = {}
@@ -208,7 +210,7 @@ class Spsolve(AbstractLinearSolver[SpsolveState]):
             lambda matrix: record_rebuilt_update(
                 matrix,
                 operator,
-                operator_pattern_tag(operator),
+                find_sparsity_pattern_tag(operator),
                 shape,
                 "No factorization to reuse",
             ),

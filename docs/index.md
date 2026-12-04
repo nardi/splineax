@@ -14,7 +14,7 @@ It provides:
   [`BCSRLinearOperator`][splineax.BCSRLinearOperator].
 - **Sparse Jacobians**: a `lineax.JacobianLinearOperator` or
   `lineax.FunctionLinearOperator` can be tagged with a
-  [`sparsity_coloring_tag`][splineax.sparsity_coloring_tag], in which case the sparse
+  [`create_sparsity_coloring_tag`][splineax.create_sparsity_coloring_tag], in which case the sparse
   solvers materialize the operator as a sparse matrix via
   [asdex](https://github.com/adrhill/asdex).
 - **Stateful solver protocols**: [`StatefulSolver`][splineax.StatefulSolver] and [`SparseLinearSolver`][splineax.SparseLinearSolver] allow for writing solver-agnostic code that reuses factorizations over multiple solves with multiple operators.
@@ -30,7 +30,7 @@ It provides:
   can reuse an old factorization for new operators, and
   [`IterativeRefinement`][splineax.IterativeRefinement] is a special case of it.
 - **Lineax code interop**:
-  [`stateful_solve_transform`][splineax.stateful_solve_transform] rewrites a function that
+  [`thread_solver_state`][splineax.thread_solver_state] rewrites a function that
   calls `lineax.linear_solve` so its solves thread a solver state and reuse a
   factorization.
 
