@@ -238,7 +238,7 @@ class HybridDirectIterative(AbstractLinearSolver[HybridState[DirectStateT]]):
         check_vector_structure(operator, vector)
         threshold = compute_convergence_threshold(operator, vector, self.tol)
         reuse_options = self._reuse_options
-        positive_semidefinite = isinstance(self.iterative, CGOptions)
+        needs_positive_semidefinite = isinstance(self.iterative, CGOptions)
 
         if isinstance(reuse_options, FactorizationReuseDisabled) or state.transposed:
             solution, steps = iterate_with_factorization(
@@ -250,7 +250,7 @@ class HybridDirectIterative(AbstractLinearSolver[HybridState[DirectStateT]]):
                 options,
                 threshold,
                 self.iterative.max_restarts,
-                positive_semidefinite,
+                needs_positive_semidefinite,
             )
             accepted = compute_residual_norm(operator, solution, vector) <= threshold
             stats = {
@@ -277,7 +277,7 @@ class HybridDirectIterative(AbstractLinearSolver[HybridState[DirectStateT]]):
                 options,
                 threshold,
                 0,
-                positive_semidefinite,
+                needs_positive_semidefinite,
             ),
         )
         accepted_stale = attempt & (
@@ -315,7 +315,7 @@ class HybridDirectIterative(AbstractLinearSolver[HybridState[DirectStateT]]):
                 options,
                 threshold,
                 self.iterative.max_restarts,
-                positive_semidefinite,
+                needs_positive_semidefinite,
             ),
         )
         accepted_fresh = ~accepted_stale & (

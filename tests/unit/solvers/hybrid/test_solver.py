@@ -337,6 +337,34 @@ def test_cg_reuses_the_factorization_of_a_symmetric_operator(
 
 
 @pytest.mark.cpu_only
+def test_cg_reuses_the_factorization_of_a_negative_semidefinite_operator(
+    direct: splx.SparseLinearSolver,
+) -> None:
+    """Conjugate gradients reaches the tolerance with a stale factorization of a negative
+    semidefinite operator, because the preconditioner is the negated inverse."""
+    positive_operators, positive_matrices = _symmetric_operators([0.0, 1e-3])
+    matrices = [-matrix for matrix in positive_matrices]
+    tag = splx.find_sparsity_pattern_tag(positive_operators[0])
+    operators = [
+        BCOOLinearOperator(
+            BCOO.fromdense(jnp.asarray(matrix)),
+            tags=frozenset({tag, lx.negative_semidefinite_tag}),
+        )
+        for matrix in matrices
+    ]
+    solver = HybridDirectIterative(direct, CGOptions(max_steps_stale=20))
+
+    _, reused = solve_sequence(solver, operators)
+
+    assert reused.result == lx.RESULTS.successful
+    assert reused.stats["reused"]
+    assert (
+        compute_dense_relative_residual(matrices[1], reused.value)
+        <= REFINEMENT_TOLERANCE
+    )
+
+
+@pytest.mark.cpu_only
 def test_nonfinite_vector_gives_the_nonfinite_input_result(
     direct: splx.SparseLinearSolver,
 ) -> None:
