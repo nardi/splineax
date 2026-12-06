@@ -4,6 +4,7 @@ import jax
 import jax.numpy as jnp
 import pytest
 
+import splineax._devices as devices_module
 from splineax._devices import ensure_device_platform, is_cuda_backend_available
 
 
@@ -58,3 +59,39 @@ def test_is_cuda_backend_available_matches_the_devices() -> None:
         expected = False
     assert is_cuda_backend_available() is expected
     assert is_cuda_backend_available() is expected
+
+
+def test_is_cuda_backend_available_is_false_without_a_cuda_backend(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`is_cuda_backend_available` is false if JAX has no CUDA backend.
+
+    The test replaces `jax.devices` with a function that raises a `RuntimeError`, as JAX
+    does for an unknown backend. The test clears the cache before and after the call.
+    """
+
+    def raise_runtime_error(backend: str) -> list[jax.Device]:
+        raise RuntimeError(f"Unknown backend {backend}.")
+
+    is_cuda_backend_available.cache_clear()
+    monkeypatch.setattr(devices_module.jax, "devices", raise_runtime_error)
+    try:
+        assert is_cuda_backend_available() is False
+    finally:
+        is_cuda_backend_available.cache_clear()
+
+
+def test_is_cuda_backend_available_is_true_with_a_cuda_device(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`is_cuda_backend_available` is true if JAX lists a CUDA device.
+
+    The test replaces `jax.devices` with a function that returns one device. The test
+    clears the cache before and after the call.
+    """
+    is_cuda_backend_available.cache_clear()
+    monkeypatch.setattr(devices_module.jax, "devices", lambda backend: ["device"])
+    try:
+        assert is_cuda_backend_available() is True
+    finally:
+        is_cuda_backend_available.cache_clear()

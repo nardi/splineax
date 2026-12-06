@@ -38,6 +38,12 @@ def banded_function(point: jax.Array, args: object) -> jax.Array:
     return jnp.diff(point) * point[:-1] + jnp.cos(point[1:])
 
 
+def shifted_function(point: jax.Array, args: object) -> jax.Array:
+    """A diagonal term plus a cyclic shift, whose Jacobian has two nonzeros per row."""
+    del args
+    return 4.0 * point + jnp.roll(point, 1)
+
+
 EVALUATION_POINT = jnp.linspace(1.0, 2.0, 6)
 
 
@@ -392,6 +398,41 @@ class TestOperatorBehavior:
             elementwise_function, EVALUATION_POINT, tags=lx.diagonal_tag
         )
         assert lx.is_diagonal(diagonal) is True
+
+
+class TestConservativePatterns:
+    """A tag pattern has to contain each entry of the Jacobian.
+
+    An entry outside the pattern is lost, and an entry in the pattern that is zero in the
+    Jacobian does no harm.
+    """
+
+    def test_entry_outside_the_pattern_gives_an_incorrect_matrix(self) -> None:
+        """A Jacobian entry outside the pattern changes another entry.
+
+        The tag has a diagonal pattern, so one color contains all columns. The Jacobian
+        also has a shifted entry in each row, and `materialise_as_bcoo` adds it to the
+        diagonal entry of the row. The result is five times the identity matrix.
+        """
+        point = jnp.ones(5)
+        tag = create_sparsity_pattern_tag(BCOO.fromdense(jnp.eye(5)))
+        operator = lx.JacobianLinearOperator(shifted_function, point, tags=tag)
+        matrix = materialise_as_bcoo(operator).matrix.todense()
+        np.testing.assert_allclose(matrix, 5.0 * np.eye(5))
+
+    def test_pattern_with_extra_entries_gives_the_correct_matrix(self) -> None:
+        """A pattern with extra entries gives the Jacobian.
+
+        The tag has all 25 entries of a 5 by 5 matrix. The extra entries of the result
+        are zeros, and the dense matrix equals the Jacobian from `jax.jacfwd`.
+        """
+        point = jnp.ones(5)
+        tag = create_sparsity_pattern_tag(BCOO.fromdense(jnp.ones((5, 5))))
+        operator = lx.JacobianLinearOperator(shifted_function, point, tags=tag)
+        matrix = materialise_as_bcoo(operator).matrix
+        assert matrix.nse == 25
+        expected = jax.jacfwd(shifted_function)(point, None)
+        np.testing.assert_allclose(matrix.todense(), expected)
 
 
 class TestRejectedInputs:

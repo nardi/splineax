@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 from contextlib import contextmanager
 from typing import Generator
 
@@ -215,6 +216,23 @@ class TestStateLifecycle:
             state.release()
         assert len(symbolic_frees) == 1
         assert len(numeric_frees) == 1
+
+    @pytest.mark.usefixtures("enable_x64")
+    @pytest.mark.cpu_only
+    def test_track_keeps_every_field(self) -> None:
+        """`track` keeps the fields of the state.
+
+        `track` changes only the tokens. The diagnostics and the COO arrays of the
+        numeric factorization are the same objects after the call.
+        """
+        operator = BCOOLinearOperator(BCOO.fromdense(SQUARE_MATRIX))
+        state = KLU().init(operator, {})
+        diagnostics = splx.SolverDiagnostics(positive_definite=jnp.array(True))
+        state = dataclasses.replace(state, diagnostics=diagnostics)
+        tracked = state.track(RIGHT_HAND_SIDE)
+        assert tracked.diagnostics is diagnostics
+        assert _numeric_factorization(tracked).coo is _numeric_factorization(state).coo
+        state.release()
 
 
 class TestReuseOnUpdate:
