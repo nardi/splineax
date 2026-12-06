@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 from contextlib import contextmanager
 from typing import Generator
 
@@ -18,6 +19,7 @@ from splineax import (
     BCOOLinearOperator,
     create_sparsity_coloring_tag,
 )
+from splineax.solvers._diagnostics import SolverDiagnostics
 from splineax.solvers.direct._klu import KLUNumericFactorization, KLUState
 from splineax.solvers.direct._symbolic_analysis import SymbolicAnalysisOnly
 
@@ -254,6 +256,20 @@ def test_release_frees_both_handles() -> None:
         state.release()
     assert len(symbolic_frees) == 1
     assert len(numeric_frees) == 1
+
+
+@pytest.mark.usefixtures("enable_x64")
+@pytest.mark.cpu_only
+def test_track_keeps_every_field() -> None:
+    """`track` changes only the tokens and keeps the other fields of the state."""
+    operator = BCOOLinearOperator(BCOO.fromdense(SQUARE_MATRIX))
+    state = KLU().init(operator, {})
+    diagnostics = SolverDiagnostics(positive_definite=jnp.array(True))
+    state = dataclasses.replace(state, diagnostics=diagnostics)
+    tracked = state.track(RIGHT_HAND_SIDE)
+    assert tracked.diagnostics is diagnostics
+    assert _numeric_factorization(tracked).coo is _numeric_factorization(state).coo
+    state.release()
 
 
 @pytest.mark.usefixtures("enable_x64")

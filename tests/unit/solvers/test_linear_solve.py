@@ -75,6 +75,26 @@ def test_solve_matches_numpy(
     assert jnp.allclose(solution, expected, atol=1e-5)
 
 
+def test_explicit_zeros_in_the_pattern_solve_correctly(
+    solver: lx.AbstractLinearSolver,
+) -> None:
+    """A pattern entry with the value zero gives the same solution as no entry."""
+    size = 5
+    dense = 4.0 * np.eye(size) + np.eye(size, k=1)
+    # The subdiagonal is in the pattern, with explicit zero values.
+    rows = np.concatenate([np.arange(size), np.arange(size - 1), np.arange(1, size)])
+    columns = np.concatenate([np.arange(size), np.arange(1, size), np.arange(size - 1)])
+    values = np.concatenate([np.full(size, 4.0), np.ones(size - 1), np.zeros(size - 1)])
+    matrix = BCOO(
+        (jnp.asarray(values), jnp.stack([rows, columns], axis=1)), shape=(size, size)
+    )
+    vector = jnp.arange(1.0, size + 1.0)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", PerformanceWarning)
+        solution = lx.linear_solve(BCOOLinearOperator(matrix), vector, solver)
+    np.testing.assert_allclose(solution.value, np.linalg.solve(dense, vector))
+
+
 def test_solve_matches_dense_lu(
     make_operator: OperatorFactory, solver: lx.AbstractLinearSolver
 ) -> None:
