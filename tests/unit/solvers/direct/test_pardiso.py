@@ -105,7 +105,7 @@ def test_update_same_pattern_reuses_analysis() -> None:
     """`update` on an operator sharing the sparsity tag refactors while reusing the
     analysis, so `analyze` runs once, `factor` runs per matrix, and the native
     analysis count stays at one."""
-    tag = splx.sparsity_pattern_tag(BCOO.fromdense(SQUARE_MATRIX))
+    tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(SQUARE_MATRIX))
     first = BCOOLinearOperator(BCOO.fromdense(SQUARE_MATRIX), tags=tag)
     second_matrix = 2.0 * SQUARE_MATRIX
     second = BCOOLinearOperator(BCOO.fromdense(second_matrix), tags=tag)
@@ -163,7 +163,7 @@ def test_transpose_reuses_factorization() -> None:
 def test_update_with_the_transposed_operator_needs_no_factorization() -> None:
     """An operator built on the state's own values, such as its transpose, is solved
     through the factorization the state holds, with no analyze or factor."""
-    tag = splx.sparsity_pattern_tag(BCOO.fromdense(SQUARE_MATRIX))
+    tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(SQUARE_MATRIX))
     operator = BCOOLinearOperator(BCOO.fromdense(SQUARE_MATRIX), tags=tag)
     solver = Pardiso()
     state = solver.init(operator, {})
@@ -184,7 +184,7 @@ def test_update_with_the_transposed_operator_needs_no_factorization() -> None:
 def test_update_with_a_transposed_pattern_refactors_the_analysis() -> None:
     """New values on the transposed pattern are factorized against the analysis the state
     holds, so the native analysis count stays at one."""
-    tag = splx.sparsity_pattern_tag(BCOO.fromdense(SQUARE_MATRIX))
+    tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(SQUARE_MATRIX))
     first = BCOOLinearOperator(BCOO.fromdense(SQUARE_MATRIX), tags=tag)
     other_matrix = 1.5 * SQUARE_MATRIX
     second = BCOOLinearOperator(BCOO.fromdense(other_matrix), tags=tag)
@@ -205,11 +205,13 @@ def test_update_with_a_transposed_pattern_refactors_the_analysis() -> None:
 def test_update_with_a_transpose_in_its_own_entry_order() -> None:
     """A transpose stored as a `BCSR` holds the state's entries in another order. The values
     are gathered into the state's order, and the analysis is reused."""
-    tag = splx.sparsity_pattern_tag(BCOO.fromdense(SQUARE_MATRIX))
+    tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(SQUARE_MATRIX))
     first = BCOOLinearOperator(BCOO.fromdense(SQUARE_MATRIX), tags=tag)
     other_matrix = 1.5 * SQUARE_MATRIX
     stored = BCSR.fromdense(other_matrix.T)
-    operator = splx.BCSRLinearOperator(stored, tags=splx.sparsity_pattern_tag(stored))
+    operator = splx.BCSRLinearOperator(
+        stored, tags=splx.create_sparsity_pattern_tag(stored)
+    )
     solver = Pardiso()
     with _spy("analyze") as analyze_calls:
         state = solver.init(first, {})
@@ -229,7 +231,9 @@ def test_symbolic_state_updates_with_a_transposed_operator() -> None:
     solver = Pardiso()
     state = solver.init_symbolic(BCOO.fromdense(SQUARE_MATRIX))
     pattern = BCOO.fromdense(SQUARE_MATRIX)
-    operator = BCOOLinearOperator(pattern, tags=splx.sparsity_pattern_tag(pattern))
+    operator = BCOOLinearOperator(
+        pattern, tags=splx.create_sparsity_pattern_tag(pattern)
+    )
     with _spy("analyze") as analyze_calls:
         updated = solver.update(state, operator.transpose())
     solution = solver.compute(updated, RIGHT_HAND_SIDE, {})[0]
@@ -310,7 +314,7 @@ def test_update_reuse_stays_accurate_on_matching_sensitive_values() -> None:
     scrambled = data * jnp.asarray(
         np.random.default_rng(2).uniform(-3.0, 3.0, size=data.shape)
     )
-    tag = splx.sparsity_pattern_tag(BCOO((data, indices), shape=matrix.shape))
+    tag = splx.create_sparsity_pattern_tag(BCOO((data, indices), shape=matrix.shape))
     first = BCOOLinearOperator(
         BCOO((data, indices), shape=matrix.shape, indices_sorted=True), tags=tag
     )

@@ -22,15 +22,15 @@ from splineax._devices import ensure_device_platform
 from splineax._dtypes import is_complex_dtype
 from splineax.operators._coercion import convert_to_sparse_operator
 from splineax.operators._sparse_formats import extract_coo_arrays
-from splineax.operators._sparsity_pattern_tags import operator_pattern_tag
+from splineax.operators._sparsity_pattern_tags import find_sparsity_pattern_tag
 from splineax.operators._sparsity_patterns import (
     AlignedTranspose,
     NotTransposed,
     ReorderedTranspose,
     SparsityPatternLike,
     compare_transposed_patterns,
+    create_sparsity_pattern_tag,
     read_sparsity_pattern,
-    sparsity_pattern_tag,
 )
 from splineax.profiling._recording import compute_scope, record_operation
 from splineax.solvers._diagnostics import SolverDiagnostics
@@ -285,7 +285,7 @@ class KLU(AbstractLinearSolver[KLUState]):
             symbol,
             shape,
             False,
-            operator_pattern_tag(operator),
+            find_sparsity_pattern_tag(operator),
         )
 
     def init_symbolic(
@@ -307,7 +307,7 @@ class KLU(AbstractLinearSolver[KLUState]):
             (row, col),
             "init_symbolic",
             inputs=lambda: collect_profile_inputs(
-                sparsity, sparsity_pattern_tag(sparsity), shape
+                sparsity, create_sparsity_pattern_tag(sparsity), shape
             ),
         )
         row, col = record_operation((row, col), "analyze", "KLU")
@@ -317,7 +317,7 @@ class KLU(AbstractLinearSolver[KLUState]):
             symbol,
             shape,
             False,
-            sparsity_pattern_tag(sparsity),
+            create_sparsity_pattern_tag(sparsity),
         )
 
     def update_and_compute(
@@ -345,7 +345,7 @@ class KLU(AbstractLinearSolver[KLUState]):
         if is_factorized_operator(state.factorization, operator):
             # Nothing changed, so this is a no-op.
             return record_unchanged_update(state, operator, state.shape)
-        tag = operator_pattern_tag(operator)
+        tag = find_sparsity_pattern_tag(operator)
         match check_symbolic_analysis_reuse(state.sparsity_tag, tag):
             case SymbolicAnalysisReusable():
                 # Same pattern, new values. Reuse the symbolic analysis.

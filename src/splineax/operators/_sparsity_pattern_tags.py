@@ -227,7 +227,7 @@ def create_tag_from_coloring(coloring: ColoredPattern) -> ContentSparsityPattern
     return ContentSparsityPatternTag(indices, shape, coloring)
 
 
-def operator_pattern_tag(
+def find_sparsity_pattern_tag(
     operator: lx.AbstractLinearOperator,
 ) -> SparsityPatternTag | None:
     """Return the operator's sparsity-pattern tag, or None if it carries none.

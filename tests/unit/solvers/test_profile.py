@@ -180,10 +180,10 @@ def test_klu_nests_native_operations_in_order(
 
 @pytest.mark.cpu_only
 def test_update_reuses_analysis_on_shared_pattern(enable_x64: None) -> None:
-    """`update` on a shared `sparsity_pattern_tag` records a `reused` outcome and a
+    """`update` on a shared tag from `create_sparsity_pattern_tag` records a `reused` outcome and a
     `KLU.refactor` carrying a finite `rcond`, rather than a fresh analyze."""
     sparsity = BCOO.fromdense(SQUARE_MATRIX)
-    tag = splx.sparsity_pattern_tag(sparsity)
+    tag = splx.create_sparsity_pattern_tag(sparsity)
     first = splx.BCOOLinearOperator(sparsity, tags=tag)
     second = splx.BCOOLinearOperator(BCOO.fromdense(2.0 * SQUARE_MATRIX), tags=tag)
     profile = splx.create_solve_profile()
@@ -230,7 +230,7 @@ def test_symbolic_state_records_factor_reason(enable_x64: None) -> None:
     """A first `update` on a symbolic-only state factors (there is no numeric to refactor),
     and the profile says so."""
     sparsity = BCOO.fromdense(SQUARE_MATRIX)
-    tag = splx.sparsity_pattern_tag(sparsity)
+    tag = splx.create_sparsity_pattern_tag(sparsity)
     operator = splx.BCOOLinearOperator(sparsity, tags=tag)
     solver = splx.KLU()
     profile = splx.create_solve_profile()
@@ -287,13 +287,13 @@ def test_cudss_update_reuses_or_rebuilds_the_analysis() -> None:
     """`update` on a shared sparsity tag keeps the analysis and only factorizes again,
     while `update` with a different pattern records a rebuild and analyzes again."""
     sparsity = BCOO.fromdense(SQUARE_MATRIX)
-    tag = splx.sparsity_pattern_tag(sparsity)
+    tag = splx.create_sparsity_pattern_tag(sparsity)
     first = splx.BCOOLinearOperator(sparsity, tags=tag)
     second = splx.BCOOLinearOperator(BCOO.fromdense(2.0 * SQUARE_MATRIX), tags=tag)
     # A different sparsity pattern (reversed rows), so the tags cannot match.
     reversed_rows = BCOO.fromdense(SQUARE_MATRIX[::-1])
     third = splx.BCOOLinearOperator(
-        reversed_rows, tags=splx.sparsity_pattern_tag(reversed_rows)
+        reversed_rows, tags=splx.create_sparsity_pattern_tag(reversed_rows)
     )
     solver = splx.CuDSS()
     profile = splx.create_solve_profile()
@@ -647,7 +647,7 @@ def _make_chained_solves(sparsity: BCOO) -> Callable[[Array, Array], Array]:
     Both operators carry `sparsity`'s indices and one shared tag, so the second solve runs
     an `update` against the state the first solve returned.
     """
-    tag = splx.sparsity_pattern_tag(sparsity)
+    tag = splx.create_sparsity_pattern_tag(sparsity)
 
     def operator_of(values: Array) -> splx.BCOOLinearOperator:
         return splx.BCOOLinearOperator(
@@ -759,17 +759,17 @@ def test_generic_operations_in_program_order_under_transforms(
 def test_stateful_transform_profiles_one_sequence_in_program_order(
     enable_x64: None,
 ) -> None:
-    """A jitted `stateful_solve_transform` of two naive `lineax.linear_solve` calls records
+    """A jitted `thread_solver_state` of two naive `lineax.linear_solve` calls records
     one sequence in program order. The `init` that `lineax` runs itself has no record.
     The transform uses the threaded state instead of the state of this `init`, so the
     `init` is removed."""
     sparsity = BCOO.fromdense(SQUARE_MATRIX)
-    tag = splx.sparsity_pattern_tag(sparsity)
+    tag = splx.create_sparsity_pattern_tag(sparsity)
     first = splx.BCOOLinearOperator(sparsity, tags=tag)
     second = splx.BCOOLinearOperator(BCOO.fromdense(2.0 * SQUARE_MATRIX), tags=tag)
 
     @eqx.filter_jit
-    @splx.stateful_solve_transform
+    @splx.thread_solver_state
     def solve_two(
         first: splx.BCOOLinearOperator, second: splx.BCOOLinearOperator
     ) -> tuple[lx.Solution, lx.Solution]:
@@ -808,7 +808,7 @@ def _loop_of_solves(
     Each solve in the loop has new matrix values, so each iteration refactors.
     """
     sparsity = BCOO.fromdense(SQUARE_MATRIX)
-    tag = splx.sparsity_pattern_tag(sparsity)
+    tag = splx.create_sparsity_pattern_tag(sparsity)
     values = jnp.asarray(sparsity.data, dtype=jnp.float64)
 
     def solve(scale: Array, vector: Array) -> Array:
@@ -898,7 +898,7 @@ def test_stateful_transform_sorts_loop_records_by_iteration(
         pytest.skip("The `factor` call of `pardiso_mkl_jax` has no batching rule.")
     vector = jnp.asarray(RIGHT_HAND_SIDE, dtype=jnp.float64)
     runs = {
-        name: splx.stateful_solve_transform(
+        name: splx.thread_solver_state(
             _loop_of_solves(name, sparse_solver.make_solver())
         )
         for name in (loop, "unrolled")
@@ -923,12 +923,12 @@ def test_stateful_transform_sorts_an_unrolled_iteration_first(
     """A loop without a prior state has its first iteration unrolled, and the records of
     that iteration come before the records of the other iterations."""
     sparsity = BCOO.fromdense(SQUARE_MATRIX)
-    tag = splx.sparsity_pattern_tag(sparsity)
+    tag = splx.create_sparsity_pattern_tag(sparsity)
     values = jnp.asarray(sparsity.data, dtype=jnp.float64)
     vector = jnp.asarray(RIGHT_HAND_SIDE, dtype=jnp.float64)
     solver = sparse_solver.make_solver()
 
-    @splx.stateful_solve_transform
+    @splx.thread_solver_state
     def scan_of_solves(scale: Array) -> Array:
         def step(carry: Array, step_scale: Array) -> tuple[Array, None]:
             operator = splx.BCOOLinearOperator(
@@ -978,11 +978,11 @@ def test_stateful_transform_profile_matches_hand_written_solves(
     transform: Callable[[Callable[[Array, Array], Array]], Callable[..., Any]],
     batch_rhs: bool,
 ) -> None:
-    """A `stateful_solve_transform` of naive `lineax.linear_solve` calls records the same
+    """A `thread_solver_state` of naive `lineax.linear_solve` calls records the same
     operations, in the same order, as the same solves written by hand with
     `splineax.linear_solve`, under `jit`, `vmap`, `jacfwd`, and `grad`."""
     sparsity = BCOO.fromdense(SQUARE_MATRIX)
-    tag = splx.sparsity_pattern_tag(sparsity)
+    tag = splx.create_sparsity_pattern_tag(sparsity)
 
     def operator_of(values: Array) -> splx.BCOOLinearOperator:
         return splx.BCOOLinearOperator(
@@ -1007,7 +1007,7 @@ def test_stateful_transform_profile_matches_hand_written_solves(
     profiles = []
     for fn in (
         _make_chained_solves(sparsity),
-        splx.stateful_solve_transform(naive_solves),
+        splx.thread_solver_state(naive_solves),
     ):
         profile = splx.create_solve_profile()
         with profile:

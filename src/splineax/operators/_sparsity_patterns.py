@@ -29,7 +29,7 @@ from ._sparsity_pattern_tags import (
     IdentitySparsityPatternTag,
     SparsityPatternTag,
     create_tag_from_coloring,
-    operator_pattern_tag,
+    find_sparsity_pattern_tag,
     select_sparsity_pattern_tag,
 )
 
@@ -156,7 +156,7 @@ def read_concrete_sparsity_pattern(
             | lx.FunctionLinearOperator()
             | lx.TaggedLinearOperator()
         ):
-            tag = operator_pattern_tag(pattern)
+            tag = find_sparsity_pattern_tag(pattern)
             if isinstance(tag, ContentSparsityPatternTag):
                 return tag.indices, tuple(tag.shape)
             return None, None
@@ -181,7 +181,7 @@ def read_concrete_sparsity_pattern(
     return np.asarray(indices), tuple(shape)
 
 
-def sparsity_pattern_tag(
+def create_sparsity_pattern_tag(
     pattern: PatternSource | ContentSparsityPatternTag | TaggedOperator | None = None,
 ) -> SparsityPatternTag:
     """Create a tag marking an operator's structural sparsity pattern.
@@ -198,7 +198,7 @@ def sparsity_pattern_tag(
     A content-hashed tag also lets a solver turn a tagged `lineax.JacobianLinearOperator`
     or `lineax.FunctionLinearOperator` into a `BCOO`. The Jacobian coloring this needs is
     computed on first use and cached on the tag. A pattern that already holds a coloring
-    (an `asdex.ColoredPattern`) keeps it. Use [`splineax.sparsity_coloring_tag`][] to
+    (an `asdex.ColoredPattern`) keeps it. Use [`splineax.create_sparsity_coloring_tag`][] to
     compute the coloring up front.
 
     Given a tag, or a lineax operator that carries one, that tag is returned.
@@ -215,7 +215,7 @@ def sparsity_pattern_tag(
             | lx.FunctionLinearOperator()
             | lx.TaggedLinearOperator()
         ):
-            operator_tag = operator_pattern_tag(pattern)
+            operator_tag = find_sparsity_pattern_tag(pattern)
             if operator_tag is not None:
                 return operator_tag
     indices, shape = read_concrete_sparsity_pattern(pattern)
