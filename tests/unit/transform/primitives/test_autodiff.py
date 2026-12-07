@@ -11,7 +11,8 @@ from jax import make_jaxpr
 from jax.experimental.sparse import BCOO
 
 import splineax as splx
-from tests.unit.transform.conftest import (
+
+from ..conftest import (
     count_primitive,
     create_custom_jvp_solve,
     create_first_right_hand_side,

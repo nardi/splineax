@@ -15,14 +15,15 @@ from jax.experimental.sparse import BCOO
 from jaxtyping import Array
 
 import splineax as splx
-from tests.conftest import SparseSolverCase
-from tests.unit.conftest import (
+
+from ...conftest import SparseSolverCase
+from ..conftest import (
     RIGHT_HAND_SIDE,
     SQUARE_MATRIX,
     create_chained_solves,
     list_operations,
 )
-from tests.unit.transform.conftest import (
+from .conftest import (
     CUDSS_ANALYZE_TARGET,
     count_primitive,
     create_custom_jvp_solve,

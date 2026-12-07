@@ -8,8 +8,9 @@ import lineax as lx
 
 import splineax as splx
 from splineax.solvers._control_flow import conditional_update
-from tests.unit.conftest import RIGHT_HAND_SIDE, SQUARE_MATRIX
-from tests.unit.solvers.conftest import (
+
+from ..conftest import RIGHT_HAND_SIDE, SQUARE_MATRIX
+from .conftest import (
     EXPECTED_SOLUTION,
     create_shared_pattern_operators,
 )

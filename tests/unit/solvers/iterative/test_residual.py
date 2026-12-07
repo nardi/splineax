@@ -9,7 +9,8 @@ import splineax as splx
 from splineax import (
     HybridDirectIterative,
 )
-from tests.unit.solvers.conftest import (
+
+from ..conftest import (
     create_perturbed_operators,
 )
 

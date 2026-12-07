@@ -11,8 +11,9 @@ from jax import make_jaxpr
 from jax.experimental.sparse import BCOO
 
 import splineax as splx
-from tests.conftest import SparseSolverCase
-from tests.unit.transform.conftest import (
+
+from ....conftest import SparseSolverCase
+from ..conftest import (
     DENSE_MATRIX,
     count_primitive,
     create_first_right_hand_side,

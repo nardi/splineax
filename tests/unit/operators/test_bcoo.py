@@ -9,7 +9,8 @@ from splineax import (
     sparse_indices_sorted,
 )
 from splineax.operators._sparsity_pattern_tags import select_sparsity_pattern_tag
-from tests.unit.operators.conftest import SQUARE_MATRIX, WIDE_MATRIX
+
+from .conftest import SQUARE_MATRIX, WIDE_MATRIX
 
 
 def test_bcoo_transpose_carries_the_transposed_tag() -> None:

@@ -20,7 +20,8 @@ from splineax import (
 )
 from splineax.solvers.direct._klu import KLUNumericFactorization, KLUState
 from splineax.solvers.direct._symbolic_analysis import SymbolicAnalysisOnly
-from tests.unit.conftest import (
+
+from ...conftest import (
     COMPLEX_MATRIX,
     JACOBIAN_RIGHT_HAND_SIDE,
     RIGHT_HAND_SIDE,

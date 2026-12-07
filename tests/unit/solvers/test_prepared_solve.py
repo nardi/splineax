@@ -6,8 +6,9 @@ import jax.numpy as jnp
 import lineax as lx
 
 import splineax as splx
-from tests.unit.conftest import RIGHT_HAND_SIDE, SQUARE_MATRIX
-from tests.unit.solvers.conftest import create_shared_pattern_operators
+
+from ..conftest import RIGHT_HAND_SIDE, SQUARE_MATRIX
+from .conftest import create_shared_pattern_operators
 
 
 def test_update_and_compute_matches_update_then_solve(

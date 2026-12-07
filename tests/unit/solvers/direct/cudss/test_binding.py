@@ -8,8 +8,9 @@ import pytest
 import splineax.solvers.direct.cudss._binding as _binding_module
 from splineax import CuDSS
 from splineax.solvers.direct.cudss._binding import is_cudss_available
-from tests.fake_cudss import FakeCuDSS
-from tests.unit.conftest import SQUARE_MATRIX, OperatorFactory
+
+from .....fake_cudss import FakeCuDSS
+from ....conftest import SQUARE_MATRIX, OperatorFactory
 
 
 def test_cudss_available_survives_missing_parent_package(

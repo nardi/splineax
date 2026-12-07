@@ -7,7 +7,8 @@ import pytest
 from jax.experimental.sparse import BCOO
 
 from splineax import create_sparsity_coloring_tag, create_sparsity_pattern_tag
-from tests.unit.operators.conftest import banded_function, create_banded_pattern
+
+from .conftest import banded_function, create_banded_pattern
 
 
 def test_detected_tag_matches_the_known_pattern() -> None:

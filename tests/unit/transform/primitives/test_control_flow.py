@@ -20,14 +20,15 @@ from splineax import (
     KLU,
     create_sparsity_coloring_tag,
 )
-from tests.conftest import SparseSolverCase
-from tests.unit.conftest import (
+
+from ....conftest import SparseSolverCase
+from ...conftest import (
     RIGHT_HAND_SIDE,
     SQUARE_MATRIX,
     SQUARE_POINT,
     square_function,
 )
-from tests.unit.transform.conftest import (
+from ..conftest import (
     CUDSS_ANALYZE_TARGET,
     count_primitive,
     create_first_right_hand_side,

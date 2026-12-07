@@ -15,7 +15,8 @@ from jax.experimental.sparse import BCOO
 from jaxtyping import Array
 
 import splineax as splx
-from tests.unit.conftest import (
+
+from ..conftest import (
     RIGHT_HAND_SIDE,
     SQUARE_MATRIX,
     OperatorFactory,

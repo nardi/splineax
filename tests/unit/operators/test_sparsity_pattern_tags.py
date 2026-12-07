@@ -19,7 +19,8 @@ from splineax.operators._sparsity_pattern_tags import (
     ContentSparsityPatternTag,
     select_sparsity_pattern_tag,
 )
-from tests.unit.operators.conftest import (
+
+from .conftest import (
     SQUARE_MATRIX,
     WIDE_MATRIX,
     banded_function,

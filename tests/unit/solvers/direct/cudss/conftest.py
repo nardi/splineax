@@ -6,7 +6,8 @@ import lineax as lx
 import numpy as np
 
 from splineax import CuDSS
-from tests.unit.conftest import create_symmetric_operator
+
+from ....conftest import create_symmetric_operator
 
 
 def create_cudss_state(

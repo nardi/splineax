@@ -6,9 +6,10 @@ import jax
 import jax.numpy as jnp
 
 from splineax import CuDSS
-from tests.fake_cudss import FakeCuDSS
-from tests.unit.conftest import RIGHT_HAND_SIDE
-from tests.unit.solvers.conftest import create_shared_pattern_operators
+
+from .....fake_cudss import FakeCuDSS
+from ....conftest import RIGHT_HAND_SIDE
+from ...conftest import create_shared_pattern_operators
 
 
 def test_track_keeps_an_unbatched_state_unbatched_under_vmap(

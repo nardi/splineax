@@ -9,8 +9,9 @@ import pytest
 from jax.experimental.sparse import BCOO
 
 import splineax as splx
-from tests.conftest import SparseSolverCase
-from tests.unit.transform.conftest import (
+
+from ...conftest import SparseSolverCase
+from .conftest import (
     create_first_right_hand_side,
     create_fresh_system,
     create_loop_only_while_function,

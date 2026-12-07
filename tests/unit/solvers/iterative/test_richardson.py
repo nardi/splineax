@@ -13,14 +13,15 @@ import splineax as splx
 from splineax import (
     IterativeRefinement,
 )
-from tests.unit.conftest import (
+
+from ...conftest import (
     RIGHT_HAND_SIDE,
     SQUARE_MATRIX,
     list_operations,
     select_records,
 )
-from tests.unit.solvers.conftest import create_float64_right_hand_side
-from tests.unit.solvers.jacobi_solver import create_jacobi_refinement
+from ..conftest import create_float64_right_hand_side
+from ..jacobi_solver import create_jacobi_refinement
 
 
 def test_iterative_refinement_records_steps(enable_x64: None) -> None:

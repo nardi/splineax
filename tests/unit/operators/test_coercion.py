@@ -8,7 +8,8 @@ import lineax as lx
 import pytest
 
 from splineax import create_sparsity_coloring_tag
-from tests.unit.conftest import SQUARE_POINT, square_function
+
+from ..conftest import SQUARE_POINT, square_function
 
 
 def test_untagged_lineax_operator_is_rejected(solver) -> None:

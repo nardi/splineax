@@ -19,7 +19,8 @@ from splineax import (
     SolverDiagnostics,
 )
 from splineax.solvers.direct._pardiso import is_pardiso_available
-from tests.unit.conftest import (
+
+from ..conftest import (
     RIGHT_HAND_SIDE,
     SQUARE_MATRIX,
 )

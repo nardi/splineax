@@ -42,14 +42,15 @@ from splineax.solvers.direct._klu import KLUState
 from splineax.solvers.direct._pardiso import is_pardiso_available
 from splineax.solvers.direct.cudss._binding import is_cudss_available
 from splineax.solvers.hybrid._state import HybridState
-from tests.unit.conftest import (
+
+from ..conftest import (
     INDEFINITE_MATRIX,
     RIGHT_HAND_SIDE,
     SQUARE_MATRIX,
     OperatorFactory,
     create_symmetric_operator,
 )
-from tests.unit.solvers.conftest import (
+from .conftest import (
     compute_inertia,
     create_diagnostics_right_hand_side,
     read_count,

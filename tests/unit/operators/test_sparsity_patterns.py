@@ -18,7 +18,8 @@ from splineax.operators._sparsity_patterns import (
     compare_transposed_patterns,
     select_upper_triangle,
 )
-from tests.unit.conftest import (
+
+from ..conftest import (
     DEFINITE_MATRIX,
     INDEFINITE_MATRIX,
     NONSYMMETRIC_MATRIX,

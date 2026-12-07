@@ -20,13 +20,14 @@ from splineax import (
     Pardiso,
     RichardsonOptions,
 )
-from tests.unit.conftest import (
+
+from ...conftest import (
     DEFINITE_MATRIX,
     SQUARE_MATRIX,
     create_symmetric_operator,
     create_tridiagonal_matrix,
 )
-from tests.unit.solvers.conftest import (
+from ..conftest import (
     REFINEMENT_TOLERANCE,
     compute_dense_relative_residual,
     compute_inertia,

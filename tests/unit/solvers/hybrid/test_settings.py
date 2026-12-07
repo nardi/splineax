@@ -24,19 +24,20 @@ from splineax import (
     Spsolve,
 )
 from splineax.solvers.hybrid._state import HybridState
-from tests.unit.conftest import (
+
+from ...conftest import (
     INDEFINITE_MATRIX,
     RIGHT_HAND_SIDE,
     SQUARE_MATRIX,
     OperatorFactory,
     create_symmetric_operator,
 )
-from tests.unit.solvers.conftest import (
+from ..conftest import (
     compute_inertia,
     create_diagnostics_right_hand_side,
     read_count,
 )
-from tests.unit.solvers.jacobi_solver import create_jacobi_refinement
+from ..jacobi_solver import create_jacobi_refinement
 
 _EXPECTED = jnp.linalg.solve(np.asarray(SQUARE_MATRIX), np.asarray(RIGHT_HAND_SIDE))
 

@@ -24,7 +24,8 @@ from splineax.solvers.direct._pardiso import (
     PardisoState,
 )
 from splineax.solvers.direct._symbolic_analysis import SymbolicAnalysisOnly
-from tests.unit.conftest import (
+
+from ...conftest import (
     DEFINITE_MATRIX,
     INDEFINITE_MATRIX,
     RIGHT_HAND_SIDE,
@@ -36,7 +37,7 @@ from tests.unit.conftest import (
     create_bcsr_operator,
     create_symmetric_operator,
 )
-from tests.unit.solvers.conftest import (
+from ..conftest import (
     SINGULAR_MATRIX,
     create_diagnostics_right_hand_side,
     has_no_diagnostics,

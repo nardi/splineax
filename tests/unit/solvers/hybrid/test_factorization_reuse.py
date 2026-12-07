@@ -16,8 +16,9 @@ from splineax import (
     HybridDirectIterative,
     RichardsonOptions,
 )
-from tests.unit.conftest import SQUARE_MATRIX
-from tests.unit.solvers.conftest import (
+
+from ...conftest import SQUARE_MATRIX
+from ..conftest import (
     REFINEMENT_TOLERANCE,
     compute_dense_relative_residual,
     create_perturbed_operators,

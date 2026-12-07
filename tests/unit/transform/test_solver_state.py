@@ -11,7 +11,8 @@ import pytest
 from jax.experimental.sparse import BCOO
 
 import splineax as splx
-from tests.unit.transform.conftest import (
+
+from .conftest import (
     DENSE_MATRIX,
     create_first_right_hand_side,
     create_matrix,

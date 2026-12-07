@@ -24,7 +24,8 @@ from splineax.solvers.direct._symbolic_analysis import (
     SymbolicAnalysisOnly,
     update_state_for_transposed_operator,
 )
-from tests.unit.conftest import (
+
+from ...conftest import (
     NONSYMMETRIC_MATRIX,
     create_tagged_operator,
     select_content_tag,

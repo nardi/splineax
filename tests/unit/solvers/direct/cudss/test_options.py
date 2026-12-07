@@ -14,16 +14,17 @@ from splineax import (
 )
 from splineax.solvers import CuDSSMatrixType
 from splineax.solvers.direct.cudss._options import select_matrix_type_id
-from tests.fake_cudss import FakeCuDSS
-from tests.unit.conftest import (
+
+from .....fake_cudss import FakeCuDSS
+from ....conftest import (
     DEFINITE_MATRIX,
     INDEFINITE_MATRIX,
     SQUARE_MATRIX,
     create_bcoo_operator,
     create_symmetric_operator,
 )
-from tests.unit.solvers.conftest import SINGULAR_MATRIX, has_no_diagnostics, read_count
-from tests.unit.solvers.direct.cudss.conftest import create_cudss_state
+from ...conftest import SINGULAR_MATRIX, has_no_diagnostics, read_count
+from .conftest import create_cudss_state
 
 
 @pytest.mark.parametrize(

@@ -26,8 +26,9 @@ from splineax import (
 )
 from splineax.solvers import CuDSSReordering
 from splineax.solvers.direct.cudss._state import CuDSSState
-from tests.fake_cudss import FakeCuDSS
-from tests.unit.conftest import (
+
+from .....fake_cudss import FakeCuDSS
+from ....conftest import (
     COMPLEX_MATRIX,
     RIGHT_HAND_SIDE,
     SQUARE_MATRIX,
@@ -35,7 +36,7 @@ from tests.unit.conftest import (
     list_operations,
     select_records,
 )
-from tests.unit.solvers.conftest import create_shared_pattern_operators
+from ...conftest import create_shared_pattern_operators
 
 
 def _dense_from_token(state: CuDSSState) -> jax.Array:

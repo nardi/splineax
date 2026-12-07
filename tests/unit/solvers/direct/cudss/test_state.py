@@ -15,8 +15,9 @@ from splineax import (
     SolverDiagnostics,
 )
 from splineax.solvers import CuDSSMatrixType
-from tests.fake_cudss import FakeCuDSS
-from tests.unit.conftest import (
+
+from .....fake_cudss import FakeCuDSS
+from ....conftest import (
     DEFINITE_MATRIX,
     INDEFINITE_MATRIX,
     RIGHT_HAND_SIDE,
@@ -24,7 +25,7 @@ from tests.unit.conftest import (
     create_symmetric_operator,
     create_tridiagonal_matrix,
 )
-from tests.unit.solvers.conftest import (
+from ...conftest import (
     SINGULAR_MATRIX,
     compute_inertia,
     create_diagnostics_right_hand_side,
@@ -32,7 +33,7 @@ from tests.unit.solvers.conftest import (
     has_no_diagnostics,
     read_count,
 )
-from tests.unit.solvers.direct.cudss.conftest import create_cudss_state
+from .conftest import create_cudss_state
 
 
 @pytest.mark.parametrize(

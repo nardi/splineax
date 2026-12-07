@@ -23,7 +23,8 @@ from splineax import (
     PerformanceWarning,
     create_sparsity_coloring_tag,
 )
-from tests.unit.conftest import (
+
+from ..conftest import (
     COMPLEX_MATRIX,
     COMPLEX_RIGHT_HAND_SIDE,
     JACOBIAN_RIGHT_HAND_SIDE,
@@ -35,7 +36,7 @@ from tests.unit.conftest import (
     solve_jacobian_densely,
     square_function,
 )
-from tests.unit.solvers.conftest import EXPECTED_SOLUTION
+from .conftest import EXPECTED_SOLUTION
 
 
 def _unsorted_bcoo(dense_matrix: jax.Array) -> BCOO:

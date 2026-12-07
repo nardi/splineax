@@ -15,7 +15,8 @@ from jaxtyping import Array
 import splineax as splx
 from splineax.profiling._context import find_active_profile
 from splineax.profiling._recording import record_operation
-from tests.unit.conftest import RIGHT_HAND_SIDE, SQUARE_MATRIX
+
+from ..conftest import RIGHT_HAND_SIDE, SQUARE_MATRIX
 
 
 def _compile_probe_under(profile: splx.SolveProfile) -> Callable[[Array], Array]:

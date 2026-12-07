@@ -10,7 +10,8 @@ import pytest
 from jax.experimental.sparse import BCOO, BCSR
 
 from splineax import BCOOLinearOperator, BCSRLinearOperator
-from tests.unit.operators.conftest import SQUARE_MATRIX
+
+from .conftest import SQUARE_MATRIX
 
 
 class OperatorFactory(Protocol):

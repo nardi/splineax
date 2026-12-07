@@ -15,7 +15,8 @@ from splineax.operators._sparsity_pattern_tags import (
     ContentSparsityPatternTag,
     select_sparsity_pattern_tag,
 )
-from tests.unit.operators.conftest import SQUARE_MATRIX
+
+from .conftest import SQUARE_MATRIX
 
 
 def test_bcsr_transpose_carries_a_row_major_tag() -> None:
