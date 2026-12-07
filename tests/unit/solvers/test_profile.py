@@ -36,7 +36,7 @@ from splineax.profiling._recording import (
     _active,
     record_operation,
 )
-from splineax.solvers._linear_solve import SparseLinearSolver
+from splineax.solvers._protocols import SparseLinearSolver
 
 from ...conftest import SparseSolverCase
 from .conftest import RIGHT_HAND_SIDE, SQUARE_MATRIX, OperatorFactory

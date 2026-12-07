@@ -1,4 +1,4 @@
-from functools import cached_property, lru_cache
+from functools import cached_property
 from typing import Any
 
 import jax
@@ -7,38 +7,23 @@ from lineax import AbstractLinearOperator
 from lineax._solution import RESULTS
 from lineax._solve import AbstractLinearSolver
 
+from splineax import _devices
 from splineax.operators._sparsity_patterns import SparsityPatternLike
+from splineax.solvers._protocols import SparseLinearSolver, TrackingSolverState
 
-from ._control_flow import TrackingSolverState
-from ._linear_solve import SparseLinearSolver
-from .direct._klu import KLU, _KLUState
-from .direct._pardiso import Pardiso, _pardiso_available, _PardisoState
-from .direct._spsolve import Spsolve, _SpsolveState
-from .direct.cudss._solver import CuDSS, _cudss_available, _CuDSSState
-from .hybrid._solver import (
+from .direct._klu import KLU, KLUState
+from .direct._pardiso import Pardiso, PardisoState, is_pardiso_available
+from .direct._spsolve import Spsolve, SpsolveState
+from .direct.cudss._binding import is_cudss_available
+from .direct.cudss._solver import CuDSS
+from .direct.cudss._state import CuDSSState
+from .hybrid._settings import (
     HybridSettings,
     IterativeRefinementSettings,
-    _hybrid_from_settings,
+    create_hybrid_from_settings,
 )
 
-_State = _KLUState | _PardisoState | _SpsolveState | _CuDSSState
-
-
-@lru_cache(maxsize=1)
-def _cuda_backend_available() -> bool:
-    """Whether a CUDA (not ROCm, not CPU) device is visible to JAX.
-
-    `jax.default_backend()`/`platform == "gpu"` cannot tell CUDA and ROCm apart: both
-    report as `"gpu"`. `spineax` registers its FFI targets on the CUDA platform only, so
-    `CuDSS` needs this more specific check to avoid claiming a ROCm GPU it cannot actually
-    run on. `jax.devices("cuda")` raises `RuntimeError` when no CUDA backend is registered
-    at all (e.g. on CPU-only or ROCm builds), which is the "not available" case here.
-    Cached because the set of backends JAX was built with cannot change within a process.
-    """
-    try:
-        return bool(jax.devices("cuda"))
-    except RuntimeError:
-        return False
+_State = KLUState | PardisoState | SpsolveState | CuDSSState
 
 
 class _AutoDispatch(AbstractLinearSolver[_State]):
@@ -60,11 +45,15 @@ class _AutoDispatch(AbstractLinearSolver[_State]):
         # on CPU with x64 enabled. Pardiso is preferred when its optional dependency is
         # installed. KLU (a hard dependency) is always available as a fallback.
         if platform == "cpu" and x64_enabled:
-            return Pardiso() if _pardiso_available() else KLU()
+            return Pardiso() if is_pardiso_available() else KLU()
         # CuDSS has no x64 gate: it supports f32 and f64 (and complex) directly.
-        # `_cuda_backend_available` is the extra check `platform == "gpu"` cannot make on
+        # `is_cuda_backend_available` is the extra check `platform == "gpu"` cannot make on
         # its own, since that string covers ROCm too, which CuDSS cannot run on.
-        if platform == "gpu" and _cudss_available() and _cuda_backend_available():
+        if (
+            platform == "gpu"
+            and is_cudss_available()
+            and _devices.is_cuda_backend_available()
+        ):
             return CuDSS()
         # Everything else (TPU, ROCm, GPU without CuDSS installed, CPU without x64) falls
         # back to Spsolve, which works in single or double precision and on any backend.
@@ -85,7 +74,7 @@ class _AutoDispatch(AbstractLinearSolver[_State]):
         `KLU`.
         """
         chosen = self._chosen_solver
-        if isinstance(chosen, Pardiso) and not isinstance(state, _PardisoState):
+        if isinstance(chosen, Pardiso) and not isinstance(state, PardisoState):
             return KLU()
         return chosen
 
@@ -204,7 +193,7 @@ class AutoSparseLinearSolver(AbstractLinearSolver[TrackingSolverState]):
             return dispatch
         if settings is True:
             settings = IterativeRefinementSettings()
-        return _hybrid_from_settings(dispatch, settings)
+        return create_hybrid_from_settings(dispatch, settings)
 
     def select_solver(
         self, operator: AbstractLinearOperator

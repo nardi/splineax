@@ -20,6 +20,7 @@ from lineax._solver.misc import (
 
 from splineax.operators._coercion import convert_to_sparse_operator
 from splineax.operators._sparse_formats import sort_to_bcsr, transpose_bcsr
+from splineax.operators._sparsity_pattern_tags import operator_pattern_tag
 from splineax.operators._sparsity_patterns import SparsityPatternLike
 from splineax.profiling._recording import (
     EventRecord,
@@ -28,14 +29,11 @@ from splineax.profiling._recording import (
     record_operation,
 )
 from splineax.solvers._diagnostics import SolverDiagnostics
-from splineax.solvers._linear_solve import (
-    operator_pattern_tag,
-    profile_inputs,
-    update_then_compute,
-)
+from splineax.solvers._prepared_solve import update_then_compute
+from splineax.solvers.direct._operation_records import collect_profile_inputs
 
 
-class _SpsolveState(eqx.Module):
+class SpsolveState(eqx.Module):
     """A Spsolve state.
 
     `spsolve` has no separate factorization phase, so the stateful API is a set of
@@ -54,7 +52,7 @@ class _SpsolveState(eqx.Module):
     diagnostics: SolverDiagnostics = eqx.field(default_factory=SolverDiagnostics)
     """Always empty, since `spsolve` reports nothing about its factorization."""
 
-    def track(self, solution: Any) -> "_SpsolveState":
+    def track(self, solution: Any) -> "SpsolveState":
         """No-op, since a Spsolve state owns no memory to order a release after."""
         del solution
         return self
@@ -99,7 +97,7 @@ def _spsolve(
     return spsolve_with_sequential_vmap(data, indices, indptr, b)
 
 
-class Spsolve(AbstractLinearSolver[_SpsolveState]):
+class Spsolve(AbstractLinearSolver[SpsolveState]):
     """Sparse direct solver wrapping `jax.experimental.sparse.linalg.spsolve`.
 
     This solver keeps the operator in its native sparse (CSR) storage rather than
@@ -120,14 +118,14 @@ class Spsolve(AbstractLinearSolver[_SpsolveState]):
 
     def init(
         self, operator: AbstractLinearOperator, options: dict[str, Any] = {}
-    ) -> _SpsolveState:
+    ) -> SpsolveState:
         return self._build(
             operator,
             options,
             lambda matrix: record_operation(
                 matrix,
                 "init",
-                inputs=lambda: profile_inputs(
+                inputs=lambda: collect_profile_inputs(
                     operator,
                     operator_pattern_tag(operator),
                     (operator.out_size(), operator.in_size()),
@@ -140,7 +138,7 @@ class Spsolve(AbstractLinearSolver[_SpsolveState]):
         operator: AbstractLinearOperator,
         options: dict[str, Any],
         record_boundary: Callable[[BCSR], BCSR],
-    ) -> _SpsolveState:
+    ) -> SpsolveState:
         """Sort `operator` into a solvable CSR state, no factorization.
 
         Shared by `init` and `update`'s rebuild path. Each of them passes the function that
@@ -160,13 +158,13 @@ class Spsolve(AbstractLinearSolver[_SpsolveState]):
         sparse = convert_to_sparse_operator(operator, "Spsolve")
         matrix_bcsr = sort_to_bcsr(sparse, "Spsolve")
 
-        return _SpsolveState(
+        return SpsolveState(
             sparse, record_boundary(matrix_bcsr), pack_structures(operator)
         )
 
     def init_symbolic(
         self, sparsity: SparsityPatternLike, options: dict[str, Any] = {}
-    ) -> _SpsolveState:
+    ) -> SpsolveState:
         """No-op symbolic init, for parity with `KLU`.
 
         `Spsolve` cannot pre-analyze a sparsity pattern, so this returns an empty state
@@ -174,14 +172,14 @@ class Spsolve(AbstractLinearSolver[_SpsolveState]):
         """
         del sparsity, options
         record_event(EventRecord("init_symbolic", outputs={"note": "no-op"}))
-        return _SpsolveState(None, None, None)
+        return SpsolveState(None, None, None)
 
     def update(
         self,
-        state: _SpsolveState,
+        state: SpsolveState,
         operator: AbstractLinearOperator,
         options: dict[str, Any] = {},
-    ) -> _SpsolveState:
+    ) -> SpsolveState:
         """Rebuild the state from `operator`, since `Spsolve` reuses no factorization.
 
         Repeated calls with the same operator object are a no-op.
@@ -191,7 +189,7 @@ class Spsolve(AbstractLinearSolver[_SpsolveState]):
             return record_operation(
                 state,
                 "update",
-                inputs=lambda: profile_inputs(
+                inputs=lambda: collect_profile_inputs(
                     operator, operator_pattern_tag(operator), shape
                 ),
                 outputs={"outcome": "noop", "reason": "Same operator"},
@@ -203,7 +201,7 @@ class Spsolve(AbstractLinearSolver[_SpsolveState]):
             lambda matrix: record_operation(
                 matrix,
                 "update",
-                inputs=lambda: profile_inputs(
+                inputs=lambda: collect_profile_inputs(
                     operator, operator_pattern_tag(operator), shape
                 ),
                 outputs={"outcome": "rebuilt", "reason": "No factorization to reuse"},
@@ -212,16 +210,16 @@ class Spsolve(AbstractLinearSolver[_SpsolveState]):
 
     def update_and_compute(
         self,
-        state: _SpsolveState,
+        state: SpsolveState,
         operator: AbstractLinearOperator,
         vector: PyTree[Array],
         options: dict[str, Any],
-    ) -> tuple[PyTree[Array], RESULTS, dict[str, Any], _SpsolveState]:
+    ) -> tuple[PyTree[Array], RESULTS, dict[str, Any], SpsolveState]:
         """Update `state` for `operator`, then solve. See `update_then_compute`."""
         return update_then_compute(self, state, operator, vector, options)
 
     def compute(
-        self, state: _SpsolveState, vector: PyTree[Array], options: dict[str, Any]
+        self, state: SpsolveState, vector: PyTree[Array], options: dict[str, Any]
     ) -> tuple[PyTree[Array], RESULTS, dict[str, Any]]:
         del options
         if state.matrix is None or state.packed_structures is None:
@@ -254,13 +252,13 @@ class Spsolve(AbstractLinearSolver[_SpsolveState]):
             return solution, RESULTS.successful, {"diagnostics": state.diagnostics}
 
     def transpose(
-        self, state: _SpsolveState, options: dict[str, Any]
-    ) -> tuple[_SpsolveState, dict[str, Any]]:
+        self, state: SpsolveState, options: dict[str, Any]
+    ) -> tuple[SpsolveState, dict[str, Any]]:
         del options
         matrix = state.matrix
         assert matrix is not None and state.packed_structures is not None
         matrix_T = transpose_bcsr(matrix)
-        transpose_state = _SpsolveState(
+        transpose_state = SpsolveState(
             state.operator,
             matrix_T,
             transpose_packed_structures(state.packed_structures),
@@ -268,15 +266,15 @@ class Spsolve(AbstractLinearSolver[_SpsolveState]):
         return transpose_state, {}
 
     def conj(
-        self, state: _SpsolveState, options: dict[str, Any]
-    ) -> tuple[_SpsolveState, dict[str, Any]]:
+        self, state: SpsolveState, options: dict[str, Any]
+    ) -> tuple[SpsolveState, dict[str, Any]]:
         del options
         matrix = state.matrix
         assert matrix is not None
         matrix_conj = BCSR(
             (matrix.data.conj(), matrix.indices, matrix.indptr), shape=matrix.shape
         )
-        return _SpsolveState(state.operator, matrix_conj, state.packed_structures), {}
+        return SpsolveState(state.operator, matrix_conj, state.packed_structures), {}
 
     def assume_full_rank(self) -> bool:
         return True

@@ -1,267 +1,33 @@
-from typing import (
-    Any,
-    Protocol,
-    TypeVar,
-    overload,
-    runtime_checkable,
-)
+"""The `linear_solve` function, which solves with a solver state and returns it.
+
+`linear_solve` wraps `lineax.linear_solve`. It threads a solver state through the solve,
+and its custom JVP rule reuses the factorization of the primal solve for the tangent
+solve.
+"""
+
+from typing import Any, TypeVar, overload
 
 import equinox as eqx
 import jax
-import jax.core
-import jax.numpy as jnp
 import jax.tree_util as jtu
 from equinox.internal import ω
-from jax._src.ad_util import SymbolicZero  # noqa: PLC2701
 from jaxtyping import PyTree
-from lineax import (
-    AbstractLinearOperator,
-    AbstractLinearSolver,
-    TangentLinearOperator,
-    linearise,
-)
+from lineax import AbstractLinearOperator, TangentLinearOperator, linearise
 from lineax import linear_solve as _lx_linear_solve
 from lineax._solution import RESULTS, Solution
 
-from splineax.operators._coercion import (
-    convert_to_sparse_operator,
-    create_operator_from_sparsity_pattern,
-    shares_values,
+from splineax.solvers._auto import AutoSparseLinearSolver
+from splineax.solvers._prepared_solve import solve_factorization
+from splineax.solvers._protocols import StatefulSolver, TrackableState
+from splineax.solvers._tangents import (
+    check_zero_tangent,
+    create_symbolic_zero_tangents,
+    has_tangent,
+    instantiate_tangent,
+    replace_symbolic_zeros_with_none,
 )
-from splineax.operators._sparse_formats import (
-    PerformanceWarning as PerformanceWarning,
-)
-from splineax.operators._sparsity_pattern_tags import (
-    ContentSparsityPatternTag,
-)
-from splineax.operators._sparsity_pattern_tags import (
-    operator_pattern_tag as operator_pattern_tag,
-)
-from splineax.operators._sparsity_pattern_tags import (
-    sparse_indices_sorted as sparse_indices_sorted,
-)
-from splineax.operators._sparsity_patterns import (
-    SparsityPatternLike,
-    compare_transposed_patterns,
-    read_concrete_sparsity_pattern,
-)
-from splineax.operators._sparsity_patterns import (
-    sparsity_pattern_tag as sparsity_pattern_tag,
-)
-from splineax.profiling._recording import (
-    profiling_active,
-    record_operation,
-    sparsity_hash,
-)
-from splineax.solvers._control_flow import StatefulSolver
-
-
-def profile_inputs(
-    pattern: Any,
-    tag: object | None,
-    shape: tuple[int, ...] | None = None,
-) -> dict[str, Any]:
-    """Build the `shape`/`nse`/`sparsity_hash` inputs a solve profile records for an operation.
-
-    Reads the pattern's concrete indices (None under `jit`) for `nse`, and hashes `tag` for
-    `sparsity_hash`. Meant to be called lazily (only when a profile is active), since reading
-    the index array is not free.
-    """
-    indices, index_shape = read_concrete_sparsity_pattern(pattern)
-    nse = None if indices is None else int(indices.shape[0])
-    return {
-        "shape": shape if shape is not None else index_shape,
-        "nse": nse,
-        "sparsity_hash": sparsity_hash(tag),
-    }
-
-
-def sparsity_reuse_block(
-    state_tag: object | None, operator_tag: object | None
-) -> str | None:
-    """Why a state's analysis cannot be reused for an operator, or None if it can.
-
-    `update` reuses a symbolic analysis only when both the state and the new operator carry
-    the same sparsity-pattern tag. This returns a short reason a solve profile can record when
-    that fails, so a rebuilt-from-scratch analysis is motivated rather than mysterious.
-    """
-    if state_tag is None:
-        return "State has no sparsity tag"
-    if operator_tag is None:
-        return "Operator has no sparsity tag"
-    if state_tag != operator_tag:
-        return "Different sparsity tag"
-    return None
-
-
-@runtime_checkable
-class TrackableState(Protocol):
-    """A solver state that can order later operations after a solution."""
-
-    def track(self, solution: Any) -> Any: ...
-
-
-class TransposableState(Protocol):
-    """The fields of a solver state that an update with a transposed operator reads."""
-
-    @property
-    def operator(self) -> AbstractLinearOperator | None: ...
-
-    @property
-    def transposed(self) -> bool: ...
-
-    @property
-    def sparsity_tag(self) -> object | None: ...
-
-    @property
-    def shape(self) -> tuple[int, ...]: ...
-
-
-_TransposableStateT = TypeVar("_TransposableStateT", bound=TransposableState)
-
-
-class TransposingSolver(Protocol[_TransposableStateT]):
-    """A solver whose `transpose` can reuse the factorization of a state.
-
-    `options` is the solver options dictionary of lineax, whose values depend on the solver.
-    """
-
-    def transposes_cheaply(self, state: _TransposableStateT) -> bool:
-        """Whether `transpose` reuses the factorization and does not factorize again."""
-        ...
-
-    def transpose(
-        self, state: _TransposableStateT, options: dict[str, Any]
-    ) -> tuple[_TransposableStateT, dict[str, Any]]: ...
-
-    def update(
-        self,
-        state: _TransposableStateT,
-        operator: AbstractLinearOperator,
-        options: dict[str, Any],
-    ) -> _TransposableStateT: ...
-
-
-def update_for_transposed_pattern(
-    solver: TransposingSolver[_TransposableStateT],
-    state: _TransposableStateT,
-    operator: AbstractLinearOperator,
-    tag: object | None,
-    options: dict[str, Any],
-    solver_name: str,
-) -> _TransposableStateT | None:
-    """Fold in an operator whose pattern is the transpose of the state's analysis.
-
-    Returns the updated state, or None when this does not apply and the caller should go on
-    with its usual `update`. It applies when the solver reports `transposes_cheaply(state)`
-    and the operator's tag is the transpose of the state's tag.
-
-    The transposed operator is the matrix the state analyzed, so the state is folded with
-    it through the solver's own `update` and then transposed. That reuses the analysis
-    and the pivot order. An operator built on the state's own values, such as the transpose
-    of the operator the state was built on, needs no update at all.
-    """
-    is_transpose, entry_order = compare_transposed_patterns(state.sparsity_tag, tag)
-    if not is_transpose or not solver.transposes_cheaply(state):
-        return None
-    operator_matrix = convert_to_sparse_operator(operator, solver_name)
-    if (
-        entry_order is None
-        and state.operator is not None
-        and shares_values(operator_matrix, state.operator)
-    ):
-        state = record_operation(
-            state,
-            "update",
-            inputs=lambda: profile_inputs(operator, tag, state.shape),
-            outputs={
-                "outcome": "transposed",
-                "reason": "Transpose of the state's operator",
-            },
-        )
-        return state if state.transposed else solver.transpose(state, {})[0]
-    state_tag = state.sparsity_tag
-    if isinstance(state_tag, ContentSparsityPatternTag):
-        # Build the state's matrix from the operator's values, in the state's entry order
-        # and with the state's own tag. The tag knows whether its entries are sorted, which
-        # a double transpose of a `BCOO` would forget.
-        matrix_values = operator_matrix.matrix.data
-        if entry_order is not None:
-            matrix_values = matrix_values[jnp.asarray(entry_order)]
-        analyzed_operator = create_operator_from_sparsity_pattern(
-            state_tag, matrix_values
-        )
-    else:
-        # A tag without indices only supports entries that are already aligned.
-        analyzed_operator = operator_matrix.transpose()
-    # A transposed state solves the transposed orientation of the matrix it factorized,
-    # and the operator to fold in is that matrix.
-    untransposed_state = solver.transpose(state, {})[0] if state.transposed else state
-    updated_state = solver.update(untransposed_state, analyzed_operator, options)
-    updated_state = record_operation(
-        updated_state, "transpose", outputs={"reason": "Transposed sparsity tag"}
-    )
-    return solver.transpose(updated_state, {})[0]
-
 
 _StateT = TypeVar("_StateT")
-
-
-def _tangent_zeros(primal: Any) -> Any:
-    """The all-zero tangent pytree matching `primal`, one `SymbolicZero` per leaf.
-
-    A custom JVP rule must return tangent outputs with the same container structure as
-    the primal outputs, and a solve returns a rich pytree: the solution value, the
-    RESULTS code, the stats, and the solver state. `SymbolicZero` leaves keep both
-    structures equal (unlike `Zero`, which is itself a pytree node and would change the
-    structure) while telling JAX no tangent flows there. Only the solution value carries
-    a real tangent.
-
-    A leaf that is not an array, such as the function inside a stored
-    `lineax.JacobianLinearOperator`, gets `None`. `_StaticOutputs` drops those leaves
-    from the primal outputs too, so both structures still match.
-    """
-    return jtu.tree_map(
-        lambda x: (
-            SymbolicZero(jax.typeof(x).to_tangent_aval()) if eqx.is_array(x) else None
-        ),
-        primal,
-    )
-
-
-def _has_tangent(tangent: Any) -> bool:
-    """Whether a tangent pytree holds any leaf that is not a symbolic zero."""
-    return any(type(t) is not SymbolicZero for t in jtu.tree_leaves(tangent))
-
-
-def _assert_zero_tangent(tangent: Any, name: str) -> None:
-    """Raise if a tangent pytree holds any leaf that is not a symbolic zero.
-
-    The solver, the options, and the state are constants of the differentiation: the
-    factorization does not depend differentiably on anything, so a tangent on them
-    means the caller differentiated something the solve cannot thread through.
-    """
-    if _has_tangent(tangent):
-        raise ValueError(
-            f"`splineax.linear_solve` received a tangent for `{name}`, which is a "
-            "constant of the solve and cannot be differentiated."
-        )
-
-
-def _instantiate_tangent(primal: Any, tangent: Any) -> Any:
-    """Replace symbolic-zero leaves with concrete zero arrays, keeping real tangents."""
-    return jtu.tree_map(
-        lambda _, t: (
-            jnp.zeros(t.aval.shape, t.aval.dtype) if type(t) is SymbolicZero else t
-        ),
-        primal,
-        tangent,
-    )
-
-
-def _zero_leaves_as_none(tangent: Any) -> Any:
-    """Replace symbolic-zero leaves with `None`, as equinox's filter JVP expects."""
-    return jtu.tree_map(lambda t: None if type(t) is SymbolicZero else t, tangent)
 
 
 def _prepare_state(
@@ -274,105 +40,6 @@ def _prepare_state(
     if state is None:
         return solver.init(operator, opts)
     return solver.update(state, operator, opts)
-
-
-class _ProfiledSolver(AbstractLinearSolver):
-    """A solver that calls the methods of another solver and has a type of its own.
-
-    `lineax.linear_solve` caches the trace of a solve for each solver type and shape. A
-    trace that `lineax` made while no profile was active has no record callbacks. The type
-    of this wrapper gives the solves of a profile cache entries of their own.
-    """
-
-    solver: AbstractLinearSolver
-    """The solver that does the work."""
-
-    def init(self, operator: AbstractLinearOperator, options: dict[str, Any]) -> Any:
-        """Call `init` of the wrapped solver."""
-        return self.solver.init(operator, options)
-
-    def compute(
-        self, state: Any, vector: PyTree[Any], options: dict[str, Any]
-    ) -> tuple[PyTree[Any], RESULTS, dict[str, Any]]:
-        """Call `compute` of the wrapped solver."""
-        return self.solver.compute(state, vector, options)
-
-    def transpose(
-        self, state: Any, options: dict[str, Any]
-    ) -> tuple[Any, dict[str, Any]]:
-        """Call `transpose` of the wrapped solver."""
-        return self.solver.transpose(state, options)
-
-    def conj(self, state: Any, options: dict[str, Any]) -> tuple[Any, dict[str, Any]]:
-        """Call `conj` of the wrapped solver."""
-        return self.solver.conj(state, options)
-
-    def assume_full_rank(self) -> bool:
-        """Call `assume_full_rank` of the wrapped solver."""
-        return self.solver.assume_full_rank()
-
-
-def solve_factorization(
-    operator: AbstractLinearOperator,
-    vector: PyTree[Any],
-    solver: Any,
-    options: dict[str, Any],
-    state: Any,
-    throw: bool,
-) -> Solution:
-    """Solve against a prepared `state`, without tracking the solution onto it.
-
-    `linear_solve` and its JVP rule share this body. The rule passes the same operator
-    object it used for the primal solve, so `update` is an identity no-op and the tangent
-    solve reuses the primal's factorization.
-
-    The `solver` and the `state` have the types of one solver, which this function does not
-    name. While a profile is active, the solver is wrapped in `_ProfiledSolver`.
-    """
-    if profiling_active():
-        solver = _ProfiledSolver(solver)
-    return _lx_linear_solve(
-        operator, vector, solver, options=options, state=state, throw=throw
-    )
-
-
-def solve_prepared_tangent(
-    operator: AbstractLinearOperator,
-    vector: PyTree[Any],
-    solver: Any,
-    options: dict[str, Any],
-    state: Any,
-) -> Solution:
-    """Solve for a tangent vector against the factorization in `state`.
-
-    The solve is linear in `vector`, so it calls `lineax.linear_solve` without the
-    `custom_jvp` of `linear_solve`. The returned `Solution` has the state after `update`
-    and before any `track`. The solve has no error check, because the primal solve that it
-    follows has been checked already.
-    """
-    updated_state = solver.update(state, operator, options)
-    return solve_factorization(
-        operator, vector, solver, options, updated_state, throw=False
-    )
-
-
-def update_then_compute(
-    solver: Any,
-    state: Any,
-    operator: AbstractLinearOperator,
-    vector: PyTree[Any],
-    options: dict[str, Any],
-) -> tuple[PyTree[Any], RESULTS, dict[str, Any], Any]:
-    """Update `state` for `operator`, then solve through `lineax.linear_solve`.
-
-    This is the `update_and_compute` of a solver that has nothing to decide after the
-    solve. It never raises on a failed result. The caller checks the result code.
-    """
-    updated_state = solver.update(state, operator, options)
-    solution = solve_factorization(
-        operator, vector, solver, options, updated_state, throw=False
-    )
-    return solution.value, solution.result, solution.stats, updated_state
 
 
 def _stateful_solve_impl(
@@ -448,7 +115,7 @@ def _stateful_solve_jvp(
     """
     operator, vector, state = primals
     t_operator, t_vector, t_state = tangents
-    _assert_zero_tangent(t_state, "state")
+    check_zero_tangent(t_state, "state")
     if not solver.assume_full_rank():
         raise NotImplementedError(
             "`splineax.linear_solve` cannot differentiate a solve whose solver does "
@@ -461,23 +128,25 @@ def _stateful_solve_jvp(
     # Build the tangent right-hand side `b' - A'x`. With no tangent on the vector or
     # the operator, the tangent solve is skipped entirely: the tangent outputs are
     # symbolic zeros, so nothing is staged beyond the primal.
-    has_vector_tangent = _has_tangent(t_vector)
-    has_operator_tangent = _has_tangent(t_operator)
+    has_vector_tangent = has_tangent(t_vector)
+    has_operator_tangent = has_tangent(t_operator)
     if not (has_vector_tangent or has_operator_tangent):
         out_state = prepared
         if isinstance(out_state, TrackableState):
             out_state = out_state.track(solution)
         return (solution, out_state), (
-            _tangent_zeros(solution),
-            _tangent_zeros(out_state),
+            create_symbolic_zero_tangents(solution),
+            create_symbolic_zero_tangents(out_state),
         )
 
     vecs = []
     if has_vector_tangent:
-        vecs.append(_instantiate_tangent(vector, t_vector))
+        vecs.append(instantiate_tangent(vector, t_vector))
     if has_operator_tangent:
         t_operator_op = linearise(
-            TangentLinearOperator(operator, _zero_leaves_as_none(t_operator))
+            TangentLinearOperator(
+                operator, replace_symbolic_zeros_with_none(t_operator)
+            )
         )
         # The `-A'x` term, conjugated the way lineax's own JVP does.
         vecs.append((-(t_operator_op.mv(solution.value) ** ω)).ω)
@@ -504,11 +173,14 @@ def _stateful_solve_jvp(
     # with the primal's structure.
     tangent_solution = Solution(
         value=t_solution.value,
-        result=_tangent_zeros(solution.result),
-        stats=_tangent_zeros(solution.stats),
-        state=_tangent_zeros(solution.state),
+        result=create_symbolic_zero_tangents(solution.result),
+        stats=create_symbolic_zero_tangents(solution.stats),
+        state=create_symbolic_zero_tangents(solution.state),
     )
-    return (solution, out_state), (tangent_solution, _tangent_zeros(out_state))
+    return (solution, out_state), (
+        tangent_solution,
+        create_symbolic_zero_tangents(out_state),
+    )
 
 
 class _StaticOutputs:
@@ -570,23 +242,6 @@ _stateful_solve = eqx.filter_custom_jvp(_array_outputs_impl)
 _stateful_solve.def_jvp(_array_outputs_jvp)
 
 
-@runtime_checkable
-class SparseLinearSolver(StatefulSolver[_StateT], Protocol[_StateT]):
-    """Structural type for the sparse stateful solvers in this package.
-
-    Extends the solver-agnostic `StatefulSolver` (init, update, compute, transpose, conj,
-    assume_full_rank) with `init_symbolic`, which analyzes a known
-    sparsity pattern into a reusable state before any values are available. `KLU`,
-    `Pardiso`, `Spsolve`, and `AutoSparseLinearSolver` all satisfy it structurally.
-    """
-
-    def init_symbolic(
-        self, sparsity: SparsityPatternLike, options: dict[str, Any] = {}
-    ) -> _StateT:
-        """Analyze a sparsity pattern into a state, reused by a later `update`."""
-        ...
-
-
 @overload
 def linear_solve(
     operator: AbstractLinearOperator,
@@ -641,9 +296,6 @@ def linear_solve(
     unchanged alongside the solution so the `(solution, state)` return shape stays stable.
     """
     if solver is None:
-        # Imported here to avoid a cycle: `_auto` imports this module.
-        from splineax.solvers._auto import AutoSparseLinearSolver
-
         solver = AutoSparseLinearSolver()
     opts = {} if options is None else options
     if not isinstance(solver, StatefulSolver):

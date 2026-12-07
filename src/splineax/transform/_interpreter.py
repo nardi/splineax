@@ -33,15 +33,9 @@ from lineax._solution import RESULTS
 from lineax._solve import linear_solve_p
 
 from splineax.profiling._recording import profiling_active
-from splineax.solvers._control_flow import StatefulSolver
-from splineax.solvers._linear_solve import (
-    TrackableState,
-    solve_factorization,
-    solve_prepared_tangent,
-)
-from splineax.solvers._linear_solve import (
-    linear_solve as splineax_linear_solve,
-)
+from splineax.solvers._linear_solve import linear_solve as splineax_linear_solve
+from splineax.solvers._prepared_solve import solve_factorization, solve_prepared_tangent
+from splineax.solvers._protocols import StatefulSolver, TrackableState
 
 _OutputT = TypeVar("_OutputT")
 """The return type of the wrapped function."""

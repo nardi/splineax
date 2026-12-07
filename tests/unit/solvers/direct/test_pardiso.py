@@ -40,10 +40,10 @@ pytestmark = pytest.mark.usefixtures("enable_x64")
 def test_pardiso_unavailable_raises(monkeypatch: pytest.MonkeyPatch) -> None:
     """`Pardiso()` raises `ImportError` when `pardiso_mkl_jax` is not installed.
 
-    Monkeypatches `_pardiso_available`, so this runs regardless of whether the real
+    Monkeypatches `is_pardiso_available`, so this runs regardless of whether the real
     (optional) dependency is installed here.
     """
-    monkeypatch.setattr(_pardiso_module, "_pardiso_available", lambda: False)
+    monkeypatch.setattr(_pardiso_module, "is_pardiso_available", lambda: False)
     with pytest.raises(ImportError, match="pardiso-mkl-jax"):
         Pardiso()
 

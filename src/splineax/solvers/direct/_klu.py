@@ -1,5 +1,5 @@
 from collections.abc import Callable
-from typing import Any, TypeVar
+from typing import Any
 
 import equinox as eqx
 import equinox.internal as eqxi
@@ -20,21 +20,22 @@ from lineax._solver.misc import (
     unravel_solution,
 )
 
+from splineax._devices import ensure_device_platform
 from splineax.operators._coercion import convert_to_sparse_operator
 from splineax.operators._sparse_formats import extract_coo_arrays
+from splineax.operators._sparsity_pattern_tags import operator_pattern_tag
 from splineax.operators._sparsity_patterns import (
     SparsityPatternLike,
     read_sparsity_pattern,
+    sparsity_pattern_tag,
 )
 from splineax.profiling._recording import compute_scope, record_operation
 from splineax.solvers._diagnostics import SolverDiagnostics
-from splineax.solvers._linear_solve import (
-    operator_pattern_tag,
-    profile_inputs,
-    sparsity_pattern_tag,
-    sparsity_reuse_block,
-    update_for_transposed_pattern,
-    update_then_compute,
+from splineax.solvers._prepared_solve import update_then_compute
+from splineax.solvers.direct._operation_records import collect_profile_inputs
+from splineax.solvers.direct._symbolic_analysis import (
+    check_symbolic_analysis_reuse,
+    update_state_for_transposed_operator,
 )
 
 # `Ai` (row indices), `Aj` (column indices), `Ax` (values): the matrix in COO form.
@@ -48,7 +49,7 @@ COMPLEX_DTYPES = (
 )
 
 
-def _klujax():
+def import_klujax():
     # Lazy import: deferred until a KLU solve actually runs, so importing splineax never
     # pays for loading klujax's compiled extension unless the solver is used.
     import klujax
@@ -77,7 +78,7 @@ def _extract_coo(
     return rows, columns, _upcast(values), shape
 
 
-class _KLUState(eqx.Module):
+class KLUState(eqx.Module):
     """A KLU solver state, carrying its factorization tokens.
 
     The state has three shapes. Straight from `init_symbolic` it holds only the symbolic
@@ -103,7 +104,7 @@ class _KLUState(eqx.Module):
     diagnostics: SolverDiagnostics = eqx.field(default_factory=SolverDiagnostics)
     """Always empty, since KLU reports nothing about its factorization."""
 
-    def track(self, solution: Any) -> "_KLUState":
+    def track(self, solution: Any) -> "KLUState":
         """Return a copy of the state dependent on `solution`.
 
         Accepts the lineax `Solution` or a bare value pytree. The state becomes dependent
@@ -127,7 +128,7 @@ class _KLUState(eqx.Module):
                 lambda token: token.n_dependent_solutions, self.numeric, counted
             )
             numeric = entangle(numeric, witness)
-        return _KLUState(
+        return KLUState(
             self.operator,
             self.coo,
             symbol,
@@ -140,34 +141,13 @@ class _KLUState(eqx.Module):
 
     def release(self) -> None:
         """Free the cache slots this state owns, ordered after any tracked solves."""
-        klujax = _klujax()
+        klujax = import_klujax()
         numeric, symbol = record_operation((self.numeric, self.symbol), "release")
         if numeric is not None:
             numeric, symbol = record_operation((numeric, symbol), "free_numeric", "KLU")
             klujax.free_numeric(numeric)
         symbol = record_operation(symbol, "free_symbolic", "KLU")
         klujax.free_symbolic(symbol)
-
-
-T = TypeVar("T")
-
-
-def _ensure_cpu(args: T) -> T:
-    """Return `args` unchanged, raising if the current platform is not CPU.
-
-    Uses `jax.lax.platform_dependent` to produce a traced boolean and `equinox.error_if`
-    to raise.
-    """
-    on_cpu = jax.lax.platform_dependent(
-        args,
-        default=lambda _: jnp.bool_(False),
-        cpu=lambda _: jnp.bool_(True),
-    )
-    return eqx.error_if(
-        args,
-        ~on_cpu,
-        "`KLU` can only solve on CPU; klujax wraps the CPU-only SuiteSparse KLU library.",
-    )
 
 
 _REFACTOR_RCOND_FLOOR = 1e-8
@@ -257,7 +237,7 @@ def _reuse_or_refresh_numeric(
     )
 
 
-class KLU(AbstractLinearSolver[_KLUState]):
+class KLU(AbstractLinearSolver[KLUState]):
     """Sparse direct solver wrapping the `klujax` (SuiteSparse KLU) library.
 
     This solver keeps the operator in its native sparse (COO) storage rather than
@@ -274,14 +254,14 @@ class KLU(AbstractLinearSolver[_KLUState]):
 
     def init(
         self, operator: AbstractLinearOperator, options: dict[str, Any] = {}
-    ) -> _KLUState:
+    ) -> KLUState:
         return self._analyze_and_factor(
             operator,
             options,
             lambda coordinates: record_operation(
                 coordinates,
                 "init",
-                inputs=lambda: profile_inputs(
+                inputs=lambda: collect_profile_inputs(
                     operator,
                     operator_pattern_tag(operator),
                     (operator.out_size(), operator.in_size()),
@@ -294,7 +274,7 @@ class KLU(AbstractLinearSolver[_KLUState]):
         operator: AbstractLinearOperator,
         options: dict[str, Any],
         record_boundary: Callable[[_COO], _COO],
-    ) -> _KLUState:
+    ) -> KLUState:
         """Analyze and factor `operator` into a ready-to-solve state.
 
         Shared by `init` and by `update`'s rebuild path. Each of them passes the function
@@ -309,7 +289,7 @@ class KLU(AbstractLinearSolver[_KLUState]):
         sparse = convert_to_sparse_operator(operator, "KLU")
         row, col, values, shape = _extract_coo(sparse)
         row, col, values = record_boundary((row, col, values))
-        klujax = _klujax()
+        klujax = import_klujax()
         # This analyzes and factorizes right away, so the state is ready to solve and
         # reusable across right-hand sides. `factor` needs the real `SymbolToken`, which
         # `analyze` returns and the state then carries.
@@ -319,7 +299,7 @@ class KLU(AbstractLinearSolver[_KLUState]):
             (row, col, values, symbol), "factor", "KLU"
         )
         numeric = klujax.factor(row, col, values, symbol)
-        return _KLUState(
+        return KLUState(
             sparse,
             (row, col, values),
             symbol,
@@ -332,7 +312,7 @@ class KLU(AbstractLinearSolver[_KLUState]):
 
     def init_symbolic(
         self, sparsity: SparsityPatternLike, options: dict[str, Any] = {}
-    ) -> _KLUState:
+    ) -> KLUState:
         """Analyze a sparsity pattern into a symbolic-only state, no values yet.
 
         Accepts a `BCOO`, `BCSR`, `BCOOLinearOperator`, `BCSRLinearOperator`, a
@@ -351,13 +331,13 @@ class KLU(AbstractLinearSolver[_KLUState]):
         row, col = record_operation(
             (row, col),
             "init_symbolic",
-            inputs=lambda: profile_inputs(
+            inputs=lambda: collect_profile_inputs(
                 sparsity, sparsity_pattern_tag(sparsity), shape
             ),
         )
         row, col = record_operation((row, col), "analyze", "KLU")
-        symbol = _klujax().analyze(row, col, shape[1])
-        return _KLUState(
+        symbol = import_klujax().analyze(row, col, shape[1])
+        return KLUState(
             None,
             None,
             symbol,
@@ -370,20 +350,20 @@ class KLU(AbstractLinearSolver[_KLUState]):
 
     def update_and_compute(
         self,
-        state: _KLUState,
+        state: KLUState,
         operator: AbstractLinearOperator,
         vector: PyTree[Array],
         options: dict[str, Any],
-    ) -> tuple[PyTree[Array], RESULTS, dict[str, Any], _KLUState]:
+    ) -> tuple[PyTree[Array], RESULTS, dict[str, Any], KLUState]:
         """Update `state` for `operator`, then solve. See `update_then_compute`."""
         return update_then_compute(self, state, operator, vector, options)
 
     def update(
         self,
-        state: _KLUState,
+        state: KLUState,
         operator: AbstractLinearOperator,
         options: dict[str, Any] = {},
-    ) -> _KLUState:
+    ) -> KLUState:
         """Fold a new operator into `state`, reusing the analysis where the pattern holds.
 
         Repeated calls with the same operator object are a no-op. When the operator shares
@@ -395,15 +375,15 @@ class KLU(AbstractLinearSolver[_KLUState]):
             return record_operation(
                 state,
                 "update",
-                inputs=lambda: profile_inputs(
+                inputs=lambda: collect_profile_inputs(
                     operator, operator_pattern_tag(operator), state.shape
                 ),
                 outputs={"outcome": "noop", "reason": "Same operator"},
             )
         tag = operator_pattern_tag(operator)
-        reuse_block = sparsity_reuse_block(state.sparsity_tag, tag)
+        reuse_block = check_symbolic_analysis_reuse(state.sparsity_tag, tag)
         if reuse_block is not None:
-            transposed_state = update_for_transposed_pattern(
+            transposed_state = update_state_for_transposed_operator(
                 self, state, operator, tag, options, "KLU"
             )
             if transposed_state is not None:
@@ -413,7 +393,7 @@ class KLU(AbstractLinearSolver[_KLUState]):
             state = record_operation(
                 state,
                 "update",
-                inputs=lambda: profile_inputs(operator, tag, state.shape),
+                inputs=lambda: collect_profile_inputs(operator, tag, state.shape),
                 outputs={"outcome": "reused", "reason": "Identical sparsity tag"},
             )
             return self._refactor(state, operator, tag, options)
@@ -425,22 +405,22 @@ class KLU(AbstractLinearSolver[_KLUState]):
             lambda coordinates: record_operation(
                 coordinates,
                 "update",
-                inputs=lambda: profile_inputs(operator, tag, state.shape),
+                inputs=lambda: collect_profile_inputs(operator, tag, state.shape),
                 outputs={"outcome": "rebuilt", "reason": reuse_block},
             ),
         )
 
     def _refactor(
         self,
-        state: _KLUState,
+        state: KLUState,
         operator: AbstractLinearOperator,
         tag: object,
         options: dict[str, Any],
-    ) -> _KLUState:
+    ) -> KLUState:
         del options
         sparse = convert_to_sparse_operator(operator, "KLU")
         row, col, values, shape = _extract_coo(sparse)
-        klujax = _klujax()
+        klujax = import_klujax()
         # Reuse the stored symbolic analysis. The tag asserts the indices match the ones
         # `symbol` was analyzed with.
         if state.numeric is None:
@@ -457,7 +437,7 @@ class KLU(AbstractLinearSolver[_KLUState]):
             numeric = _reuse_or_refresh_numeric(
                 klujax, row, col, values, state.symbol, state.numeric
             )
-        return _KLUState(
+        return KLUState(
             sparse,
             (row, col, values),
             state.symbol,
@@ -470,7 +450,7 @@ class KLU(AbstractLinearSolver[_KLUState]):
 
     def compute(
         self,
-        state: _KLUState,
+        state: KLUState,
         vector: PyTree[Array],
         options: dict[str, Any],
     ) -> tuple[PyTree[Array], RESULTS, dict[str, Any]]:
@@ -483,8 +463,13 @@ class KLU(AbstractLinearSolver[_KLUState]):
         with compute_scope(vector, after=state) as vector:
             row, col, values = state.coo
             b = ravel_vector(vector, state.packed_structures)
-            row, col, values, b = _ensure_cpu((row, col, values, b))
-            klujax = _klujax()
+            row, col, values, b = ensure_device_platform(
+                (row, col, values, b),
+                "cpu",
+                "`KLU` can only solve on CPU; klujax wraps the CPU-only SuiteSparse KLU "
+                "library.",
+            )
+            klujax = import_klujax()
             b = _upcast(b)
             # A symbolic-only tier is possible if `update` reused an analysis but the numeric
             # token was dropped, so factor here as a fallback. Normally `numeric` is present.
@@ -516,18 +501,18 @@ class KLU(AbstractLinearSolver[_KLUState]):
             solution = unravel_solution(x, state.packed_structures)
             return solution, RESULTS.successful, {"diagnostics": state.diagnostics}
 
-    def transposes_cheaply(self, state: _KLUState) -> bool:
+    def transposes_cheaply(self, state: KLUState) -> bool:
         """Whether `transpose` reuses the factorization. It always does, through `tsolve`."""
         del state
         return True
 
     def transpose(
-        self, state: _KLUState, options: dict[str, Any]
-    ) -> tuple[_KLUState, dict[str, Any]]:
+        self, state: KLUState, options: dict[str, Any]
+    ) -> tuple[KLUState, dict[str, Any]]:
         del options
         # Reuse the factorization unchanged and let `tsolve` handle the transposed
         # direction. `coo` stays A's own arrays, which `tsolve` needs.
-        transposed_state = _KLUState(
+        transposed_state = KLUState(
             state.operator,
             state.coo,
             state.symbol,
@@ -542,8 +527,8 @@ class KLU(AbstractLinearSolver[_KLUState]):
         return transposed_state, {}
 
     def conj(
-        self, state: _KLUState, options: dict[str, Any]
-    ) -> tuple[_KLUState, dict[str, Any]]:
+        self, state: KLUState, options: dict[str, Any]
+    ) -> tuple[KLUState, dict[str, Any]]:
         del options
         if state.coo is None:
             return state, {}
@@ -562,8 +547,8 @@ class KLU(AbstractLinearSolver[_KLUState]):
                 "KLU",
                 outputs={"reason": "Conjugated values"},
             )
-            numeric = _klujax().factor(row, col, conjugated, symbol)
-        conjugated_state = _KLUState(
+            numeric = import_klujax().factor(row, col, conjugated, symbol)
+        conjugated_state = KLUState(
             state.operator,
             (row, col, conjugated),
             state.symbol,
