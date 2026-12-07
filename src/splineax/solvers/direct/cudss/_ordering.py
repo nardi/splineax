@@ -1,8 +1,11 @@
-"""The execution order of the cuDSS phases under profiling and `track`.
+"""Contains the functions that order the cuDSS phases after other operations, for
+profiling and `track`.
 
-`entangle` orders a cuDSS phase after another operation, but an eager `entangle`
-copies its payload. The functions here keep the CSR structure arrays of a token out of
-`entangle`, and keep the token unbatched under `jax.vmap`.
+cuDSS stores a reference to the CSR structure arrays that `analyze` received. Under the
+COLAMD reorderings, the refactorization reads these arrays, so they must stay the same
+arrays in device memory. An eager `entangle` copies its payload to a new array. Thus the
+functions in this module pass each array in a cuDSS token to `entangle`, except the CSR
+structure arrays. They also keep the token without a batch dimension under `jax.vmap`.
 """
 
 from collections.abc import Callable, Mapping
@@ -21,22 +24,20 @@ from splineax.profiling._recording import record_operation
 
 @runtime_checkable
 class StructuredToken(Protocol):
-    """A cuDSS token that holds the CSR structure arrays that `analyze` received."""
+    """A cuDSS token that contains the CSR structure arrays that `analyze` received."""
 
     offsets: Integer[Array, " n+1"]
     columns: Integer[Array, " nse"]
 
 
 def select_ordered_leaves(tree: PyTree) -> PyTree[bool]:
-    """The `eqx.partition` filter that selects the array leaves of `tree` to entangle.
+    """Return the `eqx.partition` filter that selects the array leaves in `tree` for
+    `entangle`.
 
-    It selects every array leaf except the `offsets` and `columns` of a cuDSS token.
-    Under the COLAMD reorderings, the numeric phases of cuDSS read the structure buffers
-    that `analyze` received, even when a later phase receives other buffers. An eager
-    `entangle` returns its payload in a new buffer. When a token holds only that copy, JAX
-    frees the original buffer, and cuDSS then reads freed device memory. The order of the
-    operations is kept, because every cuDSS phase takes the token `id`, which is still
-    entangled.
+    The filter selects each array leaf except the `offsets` and `columns` in a cuDSS
+    token. If a token contained only the copies from `entangle`, JAX would free the
+    original arrays, and cuDSS would read freed device memory. The operations keep their
+    order, because each cuDSS phase reads the token `id`, which is passed to `entangle`.
     """
 
     def node_filter(node: object) -> PyTree[bool]:
@@ -54,7 +55,8 @@ def select_ordered_leaves(tree: PyTree) -> PyTree[bool]:
 
 
 CarrierT = TypeVar("CarrierT")
-"""The pytree that `record_operation_keeping_structure` returns, in the type that the caller passed."""
+"""The pytree that `record_operation_keeping_structure` returns, in the type that the
+caller passed."""
 
 
 def record_operation_keeping_structure(
@@ -66,9 +68,10 @@ def record_operation_keeping_structure(
     outputs: ProfileFields | Callable[[ProfileFields], ProfileFields] | None = None,
     dynamic: Mapping[str, ArrayLike] | None = None,
 ) -> CarrierT:
-    """Call `record_operation`, but do not entangle the CSR structure of a cuDSS token.
+    """Call `record_operation`, but do not pass the CSR structure arrays in a cuDSS
+    token to `entangle`.
 
-    The structure arrays of each token in `carrier` are returned unchanged, so they keep
+    Each token in `carrier` is returned with unchanged structure arrays, so they keep
     their buffers. See `select_ordered_leaves` for the reason. The other arguments are
     passed to `record_operation` unchanged.
     """
@@ -85,13 +88,14 @@ def record_operation_keeping_structure(
 
 @jax.custom_batching.custom_vmap
 def create_ordering_witness(value: Shaped[Array, "..."]) -> Shaped[Array, ""]:
-    """Return a scalar that depends on every element of `value`.
+    """Return a scalar that depends on each element in `value`, for use as the
+    `entangle` witness.
 
-    The scalar is a witness for `entangle`. Under `jax.vmap`, it stays unbatched and
-    depends on every element of the batch. `entangle` batches its payload when its
-    witness is batched. A token with a batched `id` is a batch of factorizations, and the
-    cuDSS phases fail when the analysis was made for one matrix. This function lets a
-    state that a batched solution orders keep its unbatched token.
+    Under `jax.vmap`, the scalar has no batch dimension and depends on each element in
+    the batch. `entangle` adds a batch dimension to its payload if its witness has one.
+    A token with a batched `id` is a batch of factorizations, and the cuDSS phases fail
+    for it if the analysis was made for one matrix. Thus a state that is tracked onto a
+    batched solution keeps a token without a batch dimension.
     """
     return jnp.sum(value)
 

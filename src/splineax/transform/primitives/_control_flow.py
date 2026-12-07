@@ -1,9 +1,9 @@
-"""The handlers for the control flow primitives `cond`, `scan` and `while`.
+"""Contains the handlers for the control flow primitives `cond`, `scan` and `while`.
 
-JAX traces the body of a control flow primitive once, and the body can run any number of
-times. So a solve in the body cannot write the solver state to the interpreter. These
-handlers add the leaves of the solver state to the operands and the outputs of the body,
-and bind the primitive again.
+JAX traces a control flow primitive body once, and the body can run any number of times.
+Thus a solve in the body cannot write the solver state to the interpreter. These
+handlers add the solver state leaves to the body operands and the body outputs, and bind
+the primitive again.
 """
 
 from typing import cast
@@ -28,13 +28,14 @@ from splineax.transform._solver_state import NoSolverState
 def thread_cond(
     interpreter: NestedInterpreter, eqn: JaxprEqn, operands: JaxprArgs
 ) -> JaxprReturn:
-    """Thread the state through a `cond` whose branches hold a matched solve.
+    """Thread the solver state through a `cond` whose branches contain a selected solve.
 
-    Each branch is rewritten to take the state's leaves as extra operands and return the
-    threaded state's leaves as extra outputs, so every branch has the same signature no
-    matter how many times it solves. The `cond` is rebound with the state leaves added to
-    its operands, and the trailing outputs become the new state. Requires a state to
-    already exist, since a branch cannot build one the untaken branch would not match.
+    Each new branch takes the solver state leaves as additional operands, and returns
+    the threaded state leaves as additional outputs. Thus each branch has the same
+    signature, whatever the number of its solves. The `cond` is bound again with the new
+    branches, and its last outputs are the new solver state. A solver state must exist
+    before the `cond`, because the branches must return solver states with the same
+    structure.
     """
     interpreter.threaded_state.require_prior_solver_state("cond")
     branches = cast(tuple[ClosedJaxpr, ...], eqn.params["branches"])
@@ -45,7 +46,7 @@ def thread_cond(
     )
 
     def rewrite_branch(branch: ClosedJaxpr) -> ClosedJaxpr:
-        """Trace one branch into a jaxpr that also threads the state."""
+        """Return `branch` as a jaxpr that also threads the solver state."""
 
         def threaded(*args: JaxprValue) -> list[JaxprValue]:
             outputs, out_leaves, _ = interpreter.interpret_nested_body(
@@ -77,17 +78,20 @@ def _check_loop_state_structure(
     seed_treedef: jax.tree_util.PyTreeDef,
     body_out_treedef: jax.tree_util.PyTreeDef,
 ) -> None:
-    """Raise if the body returns a state whose structure differs from the carried one.
+    """Raise an error if the loop body returns a solver state with another structure
+    than its input solver state.
 
-    A loop carry has one fixed structure, so a solver whose `update` changes the state's
-    pytree cannot be carried. This turns the raw carry-mismatch into a clear message.
+    A loop carry has a fixed structure, so a solver state cannot be carried if `update`
+    changes its pytree structure. The error message names this cause, which the JAX
+    error does not.
     """
     if seed_treedef != body_out_treedef:
         raise ValueError(
             f"A solve threaded through `{region}` produced a state whose structure "
             "changed between iterations. A solver's states must share one pytree "
             "structure across `init`, `update`, and `track` to be carried through a "
-            "loop. A state from `init_symbolic` differs, so `update` it before the loop."
+            "loop. A state from `init_symbolic` differs, so `update` it before the "
+            "loop."
         )
 
 
@@ -101,11 +105,12 @@ def _bind_scan_with_solver_state(
     carry_values: list[JaxprValue],
     stacked_xs: list[JaxprValue],
 ) -> tuple[list[JaxprValue], list[JaxprValue]]:
-    """Rebind a `scan` that also carries the solver state of `interpreter`.
+    """Bind a `scan` again, with the solver state that `interpreter` has as an
+    additional carry.
 
-    The solver state of `interpreter` must exist and have the structure of a loop carry.
-    Returns the final carry leaves and the stacked output leaves of each iteration, and
-    updates the solver state of `interpreter`.
+    The solver state that `interpreter` has must exist and have a pytree structure that
+    is valid for a loop carry. Returns the final carry leaves and the stacked output
+    leaves from each iteration, and updates the solver state that `interpreter` has.
     """
     body = cast(ClosedJaxpr, eqn.params["jaxpr"])
     per_iteration_xs = [leaf[0] for leaf in stacked_xs]
@@ -116,7 +121,8 @@ def _bind_scan_with_solver_state(
     body_out_treedef = state_treedef
 
     def new_body(*args: JaxprValue) -> list[JaxprValue]:
-        """Run one scan step, threading the state carried alongside the loop carry."""
+        """Interpret the `scan` body for one step, with the solver state from the
+        additional carry."""
         nonlocal body_out_treedef
         offset = num_consts
         consts = list(args[:offset])
@@ -165,12 +171,13 @@ def _bind_scan_with_solver_state(
 def thread_scan(
     interpreter: NestedInterpreter, eqn: JaxprEqn, operands: JaxprArgs
 ) -> JaxprReturn:
-    """Thread the state through a `scan` whose body holds a matched solve.
+    """Thread the solver state through a `scan` whose body contains a selected solve.
 
-    The state's leaves become extra carries, placed after the existing carries, so each
-    iteration reuses the factorization from the last and the final carry holds the state
-    after the loop. With no prior state the first iteration is unrolled to
-    create it, since `None` cannot be threaded as a carry.
+    The solver state leaves are additional carries after the original carries. Thus each
+    iteration uses the factorization from the previous iteration, and the final carry
+    contains the solver state after the loop. If there is no solver state before the
+    `scan`, the first iteration is unrolled to create it, because the carry must have
+    the same structure in each iteration.
     """
     num_consts = eqn.params["num_consts"]
     num_carry = eqn.params["num_carry"]
@@ -180,7 +187,7 @@ def thread_scan(
     stacked_xs = operands[num_consts + num_carry :]
 
     if length == 0:
-        # The body never runs, so no solve happens and there is nothing to thread.
+        # The body does not run, so there is no solve.
         return bind_equation(eqn, operands)
 
     if not isinstance(interpreter.threaded_state.solver_state, NoSolverState):
@@ -196,7 +203,8 @@ def thread_scan(
         )
         return [*carry_final, *stacked_ys]
 
-    # Unroll iteration zero to create the state, then scan the remaining iterations.
+    # The first iteration is unrolled to create the solver state, and the `scan` runs
+    # the other iterations.
     body = cast(ClosedJaxpr, eqn.params["jaxpr"])
     first_xs = [leaf[0] for leaf in stacked_xs]
     _, no_state_treedef = jax.tree_util.tree_flatten(NoSolverState())
@@ -244,11 +252,13 @@ def _bind_while_with_solver_state(
     seed_treedef: jax.tree_util.PyTreeDef,
     start_condition: Bool[Array, ""] | None = None,
 ) -> tuple[list[JaxprValue], list[JaxprValue]]:
-    """Rebind a `while` that also carries a state, seeded from `seed_leaves`.
+    """Bind a `while` again, with the solver state from `seed_leaves` as an additional
+    carry.
 
-    The condition takes the state leaves and ignores them, the body threads them. When
-    `start_condition` is given, the loop also carries it unchanged and only runs while
-    it is true. Returns the final carry leaves and the final state leaves.
+    The new condition takes the solver state leaves and does not read them. The new body
+    threads them. If `start_condition` is given, the loop also carries it unchanged, and
+    runs only while it is true. Returns the final carry leaves and the final solver
+    state leaves.
     """
     cond_jaxpr = cast(ClosedJaxpr, eqn.params["cond_jaxpr"])
     body_jaxpr = cast(ClosedJaxpr, eqn.params["body_jaxpr"])
@@ -260,7 +270,7 @@ def _bind_while_with_solver_state(
     start_condition_carry = [] if start_condition is None else [start_condition]
 
     def new_cond(*args: JaxprValue) -> list[JaxprValue]:
-        """Evaluate the loop condition, ignoring the extra state carry."""
+        """Evaluate the loop condition, without the solver state carry."""
         consts = list(args[:cond_nconsts])
         carry = list(args[cond_nconsts : cond_nconsts + num_carry])
         (condition,) = jax.core.eval_jaxpr(
@@ -271,7 +281,8 @@ def _bind_while_with_solver_state(
         return [condition]
 
     def new_body(*args: JaxprValue) -> list[JaxprValue]:
-        """Run one loop step, threading the state carried alongside the loop carry."""
+        """Interpret the loop body for one step, with the solver state from the
+        additional carry."""
         nonlocal body_out_treedef
         offset = body_nconsts
         consts = list(args[:offset])
@@ -323,12 +334,12 @@ def _bind_while_with_solver_state(
 def thread_while(
     interpreter: NestedInterpreter, eqn: JaxprEqn, operands: JaxprArgs
 ) -> JaxprReturn:
-    """Thread the state through a `while_loop` whose body holds a matched solve.
+    """Thread the solver state through a `while` whose body contains a selected solve.
 
-    The state's leaves become extra carries. With a prior state the loop is rebound to
-    carry it. With no prior state the first iteration is unrolled and run once to create
-    the state, guarded by the loop condition so a loop that would run zero times keeps its
-    original carry.
+    The solver state leaves are additional carries. If there is a solver state before
+    the loop, the loop is bound again with this carry. Otherwise the first iteration is
+    unrolled to create the solver state. If the loop condition is false at the start,
+    the result is the original carry.
     """
     cond_nconsts = eqn.params["cond_nconsts"]
     body_nconsts = eqn.params["body_nconsts"]
@@ -370,9 +381,10 @@ def thread_while(
         cond_jaxpr.jaxpr, cond_jaxpr.consts, *cond_consts, *carry_values
     )[0]
 
-    # The loop after the first iteration only runs when the condition held at the start.
-    # A zero-trip loop keeps its original carry, chosen by a select, since a `cond`
-    # could not hold the solves' callbacks when it is batched.
+    # The loop after the first iteration runs only if the condition was true at the
+    # start. If it was false, `jnp.where` selects the original carry. A `jax.lax.cond`
+    # is not used, because a batched `jax.lax.cond` cannot contain the profile callbacks
+    # in the solves.
     carry_final, state_final = _bind_while_with_solver_state(
         interpreter,
         eqn,

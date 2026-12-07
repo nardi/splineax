@@ -1,7 +1,8 @@
-"""The options of `CuDSS` and the selection of the cuDSS matrix type.
+"""Contains the options that `CuDSS` accepts and the functions that select the matrix
+type.
 
-The enums are public, and the solver and its tests read them without the solver
-itself, so they are in a module of their own.
+The option enums are public. `_state.py` and `_solver.py` both read the matrix type, so
+the options are in a separate module.
 """
 
 from enum import IntEnum
@@ -11,14 +12,16 @@ from lineax import AbstractLinearOperator
 
 from splineax.operators._sparsity_patterns import SparsityPatternLike
 
-# cuDSS always sees the full stored matrix (both triangles), never just one, because
-# `BCOO`/`BCSR` operators always store both: see `select_matrix_type_id`.
+# cuDSS always reads both matrix triangles, because `BCOO` and `BCSR` operators
+# store both. See `select_matrix_type_id`.
 MVIEW_FULL = 0
 
 
 class CuDSSReordering(IntEnum):
-    """Fill-reducing reordering passed to `analyze`. Distinct from `SpsolveReordering`
-    (`Spsolve`'s cuSOLVER reordering, an unrelated enum despite the similar name)."""
+    """The fill-reducing reordering that cuDSS applies in `analyze`.
+
+    The values are the cuDSS codes. They are not related to `SpsolveReordering`.
+    """
 
     DEFAULT = 0
     BTF_COLAMD = 1
@@ -33,28 +36,32 @@ class CuDSSReordering(IntEnum):
 REFACTORIZING_REORDERINGS = frozenset(
     {CuDSSReordering.BTF_COLAMD, CuDSSReordering.COLAMD}
 )
-"""The reorderings under which cuDSS's refactorization phase reuses the previous pivots.
-Under every other reordering it runs the same phase as a fresh factorization."""
+"""The reorderings for which the cuDSS refactorization phase keeps the previous
+pivots. For each other reordering, the refactorization phase is the same as a new
+factorization."""
 
 
 class CuDSSMatrixType(IntEnum):
-    """The factorization cuDSS runs, which `CuDSS(matrix_type=...)` can force."""
+    """The factorization that cuDSS computes, which `CuDSS(matrix_type=...)` selects."""
 
     GENERAL = 0
     """LU, for any square matrix."""
     SYMMETRIC = 1
-    """LDL^T, for a symmetric matrix. Reports the inertia under `diagnostics=True`."""
+    """LDL^T, for a symmetric matrix. With `diagnostics=True`, it reports the numbers of
+    positive and negative eigenvalues."""
     POSITIVE_DEFINITE = 3
-    """Cholesky, for a symmetric positive (semi)definite matrix. Reports no diagnostics."""
+    """Cholesky, for a symmetric positive semidefinite matrix. It reports no
+    diagnostics."""
 
 
 class CuDSSMemory(IntEnum):
-    """Where cuDSS keeps the numeric factors."""
+    """The memory that contains the numeric factors that cuDSS computes."""
 
     DEVICE = 0
-    """Factors live entirely in device (GPU) memory."""
+    """The factors are in device memory only."""
     HYBRID = 1
-    """Host and device factors, for problems whose factors don't fit on the device."""
+    """The factors are in host and device memory, for factors that do not fit on the
+    device."""
 
 
 def select_matrix_type_id(
@@ -62,21 +69,20 @@ def select_matrix_type_id(
     diagnostics: bool = False,
     matrix_type: "CuDSSMatrixType | None" = None,
 ) -> int:
-    """The cuDSS matrix-type id for `operator`, read off its lineax tags.
+    """Return the cuDSS matrix type id for `operator`, from its Lineax tags.
 
-    `0` general (LU), `1` symmetric (LDL^T), `3` symmetric positive semidefinite
-    (Cholesky). cuDSS also has Hermitian ids (`2`, `4`), but lineax has no
-    `is_hermitian` check to drive them from here, so they never come out of this
-    function. `CuDSS.transpose`'s Hermitian handling is written to support them anyway,
-    for when that tag exists to select one.
+    The ids are `0` for a general matrix (LU), `1` for a symmetric matrix (LDL^T) and
+    `3` for a symmetric positive semidefinite matrix (Cholesky). cuDSS also has the
+    Hermitian ids `2` and `4`. Lineax has no `is_hermitian` check, so this function does
+    not return them. `CuDSS.transpose` supports them all the same.
 
-    With `diagnostics`, a positive semidefinite operator is factored as LDL^T instead.
-    Cholesky reports no counts, and it replaces the zero pivot of a singular matrix by a
-    healthy-looking one without counting it, so it cannot tell a singular matrix from a
-    definite one.
+    With `diagnostics`, a positive semidefinite operator is factorized as LDL^T.
+    Cholesky reports no eigenvalue counts. It also replaces a zero pivot in a singular
+    matrix without a count, so a singular matrix and a definite matrix give the same
+    result.
 
-    An explicit `matrix_type` overrides all of this. It is the caller's word that the
-    matrix has that structure, so a symmetric type is not checked against the tags.
+    If `matrix_type` is given, it is returned. A symmetric `matrix_type` is not checked
+    against the tags.
     """
     if matrix_type is not None:
         return int(matrix_type)
@@ -92,11 +98,12 @@ def select_matrix_type_id_for_sparsity_pattern(
     diagnostics: bool = False,
     matrix_type: "CuDSSMatrixType | None" = None,
 ) -> int:
-    """The cuDSS matrix-type id for a bare `init_symbolic` sparsity pattern.
+    """Return the cuDSS matrix type id for the `sparsity` argument that `init_symbolic`
+    receives.
 
-    Only the operator forms of `SparsityPatternLike` carry lineax tags. A bare `BCOO`/`BCSR`, tag
-    or coloring carries none, so there is nothing to read and this falls back to `0`
-    (general), the always-correct choice, unless the caller forces a `matrix_type`.
+    Only the operators in `SparsityPatternLike` have Lineax tags. For a `BCOO`, a
+    `BCSR`, a sparsity pattern tag or a coloring, the id is `0` (general), which is
+    correct for each matrix. If `matrix_type` is given, it is returned.
     """
     match sparsity:
         case lx.AbstractLinearOperator():

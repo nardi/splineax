@@ -1,4 +1,4 @@
-"""Tests for the sparse materialisation of tagged lineax operators.
+"""Tests for the sparse materialization of tagged lineax operators.
 
 The reference for correctness is the dense Jacobian from `jax.jacfwd`. A
 `lineax.JacobianLinearOperator` of a function and a `lineax.FunctionLinearOperator` of
@@ -33,7 +33,7 @@ def elementwise_function(point: jax.Array, args: object) -> jax.Array:
 
 
 def banded_function(point: jax.Array, args: object) -> jax.Array:
-    """A nearest-neighbour coupling, whose rectangular Jacobian is banded and needs more
+    """A nearest-neighbor coupling, whose rectangular Jacobian is banded and needs more
     than one color."""
     del args
     return jnp.diff(point) * point[:-1] + jnp.cos(point[1:])
@@ -62,15 +62,15 @@ def jvp_operator(function, point: jax.Array, tag: object) -> lx.FunctionLinearOp
 
 @pytest.mark.parametrize("function", [elementwise_function, banded_function])
 def test_jacobian_operator_matches_the_dense_jacobian(function) -> None:
-    """A tagged `lineax.JacobianLinearOperator` materialises to its dense Jacobian."""
+    """A tagged `lineax.JacobianLinearOperator` materializes to its dense Jacobian."""
     tag = create_sparsity_coloring_tag(function, EVALUATION_POINT)
     operator = lx.JacobianLinearOperator(function, EVALUATION_POINT, tags=tag)
-    materialised = materialise_as_bcoo(operator)
-    assert isinstance(materialised, BCOOLinearOperator)
+    materialized = materialise_as_bcoo(operator)
+    assert isinstance(materialized, BCOOLinearOperator)
     np.testing.assert_allclose(
-        materialised.as_matrix(), dense_jacobian(function, EVALUATION_POINT)
+        materialized.as_matrix(), dense_jacobian(function, EVALUATION_POINT)
     )
-    assert tag in materialised.tags
+    assert tag in materialized.tags
 
 
 @pytest.mark.parametrize("function", [elementwise_function, banded_function])
@@ -105,9 +105,9 @@ def test_plain_tag_colors_in_the_operator_direction(
     operator = lx.JacobianLinearOperator(
         banded_function, EVALUATION_POINT, tags=tag, jac=jac
     )
-    materialised = materialise_as_bcoo(operator)
+    materialized = materialise_as_bcoo(operator)
     np.testing.assert_allclose(
-        materialised.as_matrix(), dense_jacobian(banded_function, EVALUATION_POINT)
+        materialized.as_matrix(), dense_jacobian(banded_function, EVALUATION_POINT)
     )
     assert tag.get_jacobian_coloring(jac).mode == mode
 
@@ -119,9 +119,9 @@ def test_tag_coloring_wins_over_the_operator_direction() -> None:
     operator = lx.JacobianLinearOperator(
         banded_function, EVALUATION_POINT, tags=tag, jac="bwd"
     )
-    materialised = materialise_as_bcoo(operator)
+    materialized = materialise_as_bcoo(operator)
     assert "bwd" not in tag._colorings
-    np.testing.assert_array_equal(materialised.matrix.indices, tag.indices)
+    np.testing.assert_array_equal(materialized.matrix.indices, tag.indices)
 
 
 def test_custom_vjp_function_converts_with_bwd() -> None:
@@ -181,10 +181,10 @@ def test_tagged_linear_operator_adds_its_tags() -> None:
     tag = create_sparsity_coloring_tag(banded_function, EVALUATION_POINT)
     inner = lx.JacobianLinearOperator(banded_function, EVALUATION_POINT)
     operator = lx.TaggedLinearOperator(inner, tag)
-    materialised = materialise_as_bcoo(operator)
-    assert tag in materialised.tags
+    materialized = materialise_as_bcoo(operator)
+    assert tag in materialized.tags
     np.testing.assert_allclose(
-        materialised.as_matrix(), dense_jacobian(banded_function, EVALUATION_POINT)
+        materialized.as_matrix(), dense_jacobian(banded_function, EVALUATION_POINT)
     )
 
 
@@ -201,10 +201,10 @@ def test_unsorted_tag_sets_the_entry_order() -> None:
 
 
 @pytest.mark.parametrize("jac", ["fwd", "bwd"])
-def test_transposes_materialise_to_the_transposed_matrix(
+def test_transposes_materialize_to_the_transposed_matrix(
     jac: JacobianDirection,
 ) -> None:
-    """The transpose of a tagged operator carries the transposed tag, and materialises
+    """The transpose of a tagged operator carries the transposed tag, and materializes
     to the transposed matrix with its entries in the same order."""
     tag = create_sparsity_coloring_tag(banded_function, EVALUATION_POINT, jac=jac)
     for operator in (
@@ -259,7 +259,7 @@ def test_jit_cache_is_stable_across_points() -> None:
     trace_log: list[bool] = []
 
     @eqx.filter_jit
-    def materialise_data(operator: lx.AbstractLinearOperator) -> jax.Array:
+    def materialize_data(operator: lx.AbstractLinearOperator) -> jax.Array:
         trace_log.append(True)
         return materialise_as_bcoo(operator).matrix.data
 
@@ -267,20 +267,20 @@ def test_jit_cache_is_stable_across_points() -> None:
         point = EVALUATION_POINT + shift
         operator = lx.JacobianLinearOperator(banded_function, point, tags=tag)
         expected = BCOO.fromdense(dense_jacobian(banded_function, point)).data
-        np.testing.assert_allclose(materialise_data(operator), expected, rtol=1e-6)
+        np.testing.assert_allclose(materialize_data(operator), expected, rtol=1e-6)
     assert len(trace_log) == 1
 
 
-def test_linearised_operator_keeps_its_tag() -> None:
+def test_linearized_operator_keeps_its_tag() -> None:
     """`lineax.linearise` turns a tagged Jacobian operator into a tagged function
-    operator, which materialises to the same matrix."""
+    operator, which materializes to the same matrix."""
     tag = create_sparsity_coloring_tag(banded_function, EVALUATION_POINT)
     operator = lx.JacobianLinearOperator(banded_function, EVALUATION_POINT, tags=tag)
-    linearised = lx.linearise(operator)
-    assert isinstance(linearised, lx.FunctionLinearOperator)
-    assert select_sparsity_pattern_tag(linearised.tags) == tag
+    linearized = lx.linearise(operator)
+    assert isinstance(linearized, lx.FunctionLinearOperator)
+    assert select_sparsity_pattern_tag(linearized.tags) == tag
     np.testing.assert_allclose(
-        materialise_as_bcoo(linearised).as_matrix(),
+        materialise_as_bcoo(linearized).as_matrix(),
         dense_jacobian(banded_function, EVALUATION_POINT),
         rtol=1e-6,
     )

@@ -156,7 +156,7 @@ def test_gradient_through_a_tagged_jacobian_solve(solver) -> None:
 
 def test_state_holds_only_arrays(solver) -> None:
     """A state built from a tagged `lineax.JacobianLinearOperator` stores the sparse matrix
-    it materialises to. The function inside the Jacobian operator is not an array, so a
+    it materializes to. The function inside the Jacobian operator is not an array, so a
     state that kept it could not be carried through a loop."""
     tag = create_sparsity_coloring_tag(square_function, SQUARE_POINT)
     point = SQUARE_POINT.astype(jnp.float64)
@@ -170,14 +170,14 @@ def test_state_holds_only_arrays(solver) -> None:
 def tagged_operator_at(
     point: jax.Array, operator_kind: str, tag: object
 ) -> lx.AbstractLinearOperator:
-    """Build a tagged Jacobian operator, or a function operator of its linearisation."""
+    """Build a tagged Jacobian operator, or a function operator of its linearization."""
     if operator_kind == "jacobian":
         return lx.JacobianLinearOperator(square_function, point, tags=tag)
-    _, linearised = jax.linearize(
+    _, linearized = jax.linearize(
         lambda input_point: square_function(input_point, None), point
     )
     return lx.FunctionLinearOperator(
-        linearised, jax.eval_shape(lambda: point), tags=tag
+        linearized, jax.eval_shape(lambda: point), tags=tag
     )
 
 

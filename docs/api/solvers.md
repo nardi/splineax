@@ -28,6 +28,14 @@
 
 ---
 
+::: splineax.IterativeOptions
+
+---
+
+::: splineax.SupportedIterativeOptions
+
+---
+
 ::: splineax.RichardsonOptions
 
 ---
@@ -84,16 +92,17 @@
 
 ## Diagnostics
 
-What a solver reports about its factorization, in `state.diagnostics` and in
+The values that a solver reports about its factorization, in `state.diagnostics` and in
 `solution.stats["diagnostics"]`. See
 [Factorization diagnostics](../guide/solvers.md#factorization-diagnostics).
 
 ::: splineax.SolverDiagnostics
 
-## Stateful solve transform
+## Solver state threading
 
-Threads a solver state through a function's `lineax.linear_solve` calls, so its solves reuse
-a factorization. See [Transforming existing Lineax code](../guide/transform.md).
+Threads a solver state through the `lineax.linear_solve` calls that a function makes, so
+that its solves reuse a factorization. See [Transforming existing Lineax
+code](../guide/transform.md).
 
 ::: splineax.thread_solver_state
 
@@ -111,9 +120,9 @@ a factorization. See [Transforming existing Lineax code](../guide/transform.md).
 
 ## Protocols
 
-Solvers structurally satisfy the `SparseLinearSolver` protocol, which extends the
-solver-agnostic `StatefulSolver`. The stateful reuse API is described in
-[Stateful solves](../guide/stateful.md).
+The splineax solvers satisfy the `SparseLinearSolver` protocol structurally. It adds
+`init_symbolic` to `StatefulSolver`, which does not refer to sparse matrices. The
+stateful API is described in [Stateful solves](../guide/stateful.md).
 
 ::: splineax.SparseLinearSolver
 

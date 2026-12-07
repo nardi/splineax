@@ -1,4 +1,10 @@
-"""The solver state that the transform threads through the solves of a jaxpr."""
+"""Contains `ThreadedSolverState`, the solver state that the transform threads through
+the solves in a jaxpr.
+
+`ThreadedSolverState` is mutable, because the handlers for nested jaxprs replace the
+solver state while the interpreter runs. `NoSolverState` is the solver state before the
+first solve.
+"""
 
 from jaxtyping import PyTree
 from lineax import AbstractLinearSolver
@@ -10,7 +16,7 @@ from splineax.transform._equations import SolverFilter, matches_solver_filter
 class NoSolverState(Singleton):
     """The solver state before the first threaded solve.
 
-    It has no leaves, like `None`, so a loop carry that holds it keeps its structure.
+    It has no leaves, like `None`, so a loop carry that contains it keeps its structure.
     """
 
 
@@ -18,7 +24,7 @@ class ThreadedSolverState:
     """The solve filter and the solver state that an interpreter threads."""
 
     solver_filter: SolverFilter
-    """Chooses which solves to thread, as a solver class or a predicate."""
+    """The filter that selects the solves to thread, see `SolverFilter`."""
 
     solver_state: NoSolverState | PyTree
     """The solver state threaded so far. Its type depends on the solver."""
@@ -34,15 +40,16 @@ class ThreadedSolverState:
         return matches_solver_filter(solver, self.solver_filter)
 
     def require_prior_solver_state(self, region: str) -> None:
-        """Raise if no solver state exists yet to seed the carry of a control flow region."""
+        """Raise an error if no solver state exists for the first carry in `region`."""
         if self.solver_state == NoSolverState():
             raise NotImplementedError(
-                "`thread_solver_state` cannot thread a solver state into a "
-                f"`{region}` before a solve has created one. Solve once before it, or pass "
-                "an initial state."
+                f"`thread_solver_state` cannot thread a solver state into a `{region}` "
+                "before a solve has created one. Solve once before it, or pass an "
+                "initial state."
             )
 
     def adopt_nested_solver_state(self, nested: "ThreadedSolverState") -> None:
-        """Take the solver state of a nested body, unless the body created none."""
+        """Set the solver state to the solver state that `nested` has, unless `nested`
+        has no solver state."""
         if nested.solver_state != NoSolverState():
             self.solver_state = nested.solver_state

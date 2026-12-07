@@ -1,10 +1,10 @@
 # Basic usage
 
-`splineax` follows the standard Lineax workflow: build a linear *operator*, then call
-`lineax.linear_solve` with a *solver*. The only difference is that the operator wraps a
-sparse array and the solver is a sparse direct solver.
+`splineax` uses the standard Lineax workflow: build a linear *operator*, then call
+`lineax.linear_solve` with a *solver*. The only difference is that the operator contains
+a sparse matrix and the solver is a sparse solver.
 
-## Solving a system
+## A single solve
 
 ```python
 import jax.numpy as jnp
@@ -29,11 +29,11 @@ solution = lx.linear_solve(operator, b, solver=splx.AutoSparseLinearSolver())
 x = solution.value
 ```
 
-`solution` is a `lineax.Solution`; the answer is `solution.value` and `solution.result`
-reports success or failure, exactly as in plain lineax.
+`solution` is a `lineax.Solution`, as in plain Lineax. The vector that solves the linear
+system is `solution.value`, and `solution.result` reports success or failure.
 
-You can swap the solver for any of the three: `splineax.Spsolve()`, `splineax.KLU()`, or
-`splineax.AutoSparseLinearSolver()` (see [Solvers](solvers.md)).
+You can replace `AutoSparseLinearSolver` with any other splineax solver, for example
+`splineax.KLU()` or `splineax.Spsolve()`. [Solvers](solvers.md) lists all of them.
 
 !!! note
 
@@ -66,7 +66,7 @@ xs = jax.vmap(solve)(bs)
 jacobian = jax.jacrev(solve)(b)
 ```
 
-## Reusing work across right-hand sides
+## Reuse across right-hand sides
 
 It is common to solve `Ax = b` for the same `A` and many different `b`. Lineax lets you
 compute the operator-only part once with `init`, then reuse the resulting `state`:
@@ -79,5 +79,10 @@ x1 = lx.linear_solve(operator, b, solver=solver, state=state).value
 x2 = lx.linear_solve(operator, b[::-1], solver=solver, state=state).value
 ```
 
-For `KLU` this avoids redoing the matrix bookkeeping on each solve. To go further and reuse
-an actual matrix *factorization* across solves, see [Stateful solves](stateful.md).
+Here, `init` runs the symbolic and numeric analysis of the given operator, and for `KLU`
+it creates a factorization object that is attached to `state`. Each solve that receives
+`state` can reuse this factorization, which makes it more efficient to solve for
+multiple right-hand side vectors. `KLU`, `Pardiso` and `CuDSS` apply this reuse, while
+the "fallback" `Spsolve` factors the matrix again in each solve. To reuse a
+factorization for multiple operators with the same sparse layout but different values,
+another API is available, see [Stateful solves](stateful.md).

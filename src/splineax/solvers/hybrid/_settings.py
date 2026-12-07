@@ -1,8 +1,9 @@
-"""Settings of a hybrid solver without a direct solver, and the functions that bind one.
+"""Contains the `HybridDirectIterative` settings that do not include a direct solver,
+and the functions that combine them with a direct solver.
 
-`AutoSparseLinearSolver` selects its direct solver at run time, so it takes the settings
-of the hybrid solver without a direct solver. `IterativeRefinement` is the hybrid solver
-with Richardson iteration and no factorization reuse.
+`AutoSparseLinearSolver` selects its direct solver when it solves, so it accepts
+settings without a direct solver. `IterativeRefinement` returns a
+`HybridDirectIterative` with `Richardson` and without factorization reuse.
 """
 
 from typing import assert_never
@@ -21,26 +22,28 @@ from splineax.solvers.iterative._options import (
 
 
 class IterativeRefinementSettings(eqx.Module):
-    """The `tol` and `max_steps` of an iterative refinement, without a solver bound yet.
+    """The `tol` and `max_steps` arguments that `IterativeRefinement` accepts, without a
+    direct solver.
 
-    A solver that offers refinement as an option, such as `AutoSparseLinearSolver`, takes
-    one of these instead of separate tolerance and step-cap arguments. See
-    `IterativeRefinement` for what each does.
+    A solver with iterative refinement as an option, such as `AutoSparseLinearSolver`,
+    accepts these settings in place of separate arguments. See `IterativeRefinement` for
+    what each field means.
     """
 
     tol: float = eqx.field(default=1e-10, static=True)
     """Target relative residual, `||b - A x|| <= tol * ||b||`."""
     max_steps: int = eqx.field(default=10, static=True)
-    """Maximum correction steps before returning NaN."""
+    """The maximum number of correction steps. If the tolerance is not reached in this
+    number of steps, the solution is NaN."""
 
 
 class HybridSettings(eqx.Module):
-    """The options of a `HybridDirectIterative`, without a direct solver bound yet."""
+    """The options for a `HybridDirectIterative`, without a direct solver."""
 
     iterative: SupportedIterativeOptions = GMRESOptions()
     """The iterative solver and its options."""
     reuse_direct: bool | FactorizationReuseOptions = True
-    """Whether to try the factorization of the previous operator first."""
+    """Whether to try the factorization for the previous operator first."""
     tol: float = eqx.field(default=1e-10, static=True)
     """Target relative residual, `||b - A x|| <= tol * ||b||`."""
 
@@ -48,16 +51,19 @@ class HybridSettings(eqx.Module):
 def IterativeRefinement(
     solver: SparseLinearSolver[DirectStateT], tol: float = 1e-10, max_steps: int = 10
 ) -> HybridDirectIterative[DirectStateT]:
-    """Wrap a stateful solver so that each solve is refined with iterative refinement.
+    """Return a solver that refines each solution that `solver` computes with iterative
+    refinement.
 
-    The wrapped `solver` supplies the factorization. Each solve starts from one direct
-    solve and then corrects it with the residual until `||b - A x|| <= tol * ||b||`, or
-    returns NaN after `max_steps` corrections. Every new operator is factored, so this is
-    a `HybridDirectIterative` with `RichardsonOptions` and `reuse_direct=False`.
+    `solver` computes the factorization. Each solve starts with one solve with the
+    factorization, and corrects the solution with the residual until `||b - A x|| <= tol
+    * ||b||`. After `max_steps` corrections without convergence, the solution is NaN.
+    Each new operator is factorized, so the solver is a `HybridDirectIterative` with
+    `RichardsonOptions` and `reuse_direct=False`.
 
     **Arguments:**
 
-    - `solver`: the stateful solver to wrap. It must be square and nonsingular.
+    - `solver`: the `SparseLinearSolver` that computes the factorization. The operator
+        must be square and nonsingular.
     - `tol`: the target relative residual. Defaults to `1e-10`.
     - `max_steps`: the maximum number of correction steps. Defaults to `10`.
     """
@@ -73,7 +79,7 @@ def create_hybrid_from_settings(
     solver: SparseLinearSolver[DirectStateT],
     settings: HybridSettings | IterativeRefinementSettings,
 ) -> HybridDirectIterative[DirectStateT]:
-    """Bind a direct solver to settings."""
+    """Return the solver for `settings` with `direct` as its direct solver."""
     match settings:
         case HybridSettings(iterative, reuse_direct, tol):
             return HybridDirectIterative(solver, iterative, reuse_direct, tol)

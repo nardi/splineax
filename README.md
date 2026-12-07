@@ -3,25 +3,28 @@
 Sparse linear operators and direct solvers for
 [Lineax](https://github.com/patrick-kidger/lineax).
 
-`splineax` lets you keep a linear system in its native sparse storage
-(`jax.experimental.sparse.BCOO` / `BCSR`) and solve it with a sparse *direct* solver that
-plugs straight into `lineax.linear_solve`. It also interfaces with [asdex](https://github.com/adrhill/asdex) for calculating sparse Jacobians and using them as operators.
+`splineax` lets you solve a linear system in a sparse format
+(`jax.experimental.sparse.BCOO` or `BCSR`) without constructing a dense matrix. It
+provides interfaces to sparse *direct* solvers that work with `lineax.linear_solve`. It
+also interfaces with [asdex](https://github.com/adrhill/asdex) for calculating sparse
+Jacobians and using them as operators.
 
-- **Operators**: `BCOOLinearOperator` and `BCSRLinearOperator` to hold sparse matrices,
-  and tags for `lineax.JacobianLinearOperator` and `lineax.FunctionLinearOperator` that
-  allow solvers to materialize them as sparse matrices via
-  [asdex](https://github.com/adrhill/asdex).
+- **Operators**: `BCOOLinearOperator` and `BCSRLinearOperator` that contain sparse
+  matrices, and tags for `lineax.JacobianLinearOperator` and
+  `lineax.FunctionLinearOperator` that allow solvers to materialize them as sparse
+  matrices via [asdex](https://github.com/adrhill/asdex).
 - **Stateful solver protocols**: `StatefulSolver` and `SparseLinearSolver` for writing
   solver-agnostic code that reuses factorizations over many solves and operators.
-- **Solver library bindings**: `Spsolve` (any backend), `KLU` (CPU-only, SuiteSparse KLU),
-  `Pardiso` (CPU-only, Intel oneMKL Pardiso, installed as extra), and `CuDSS` (CUDA
-  GPU-only, NVIDIA cuDSS, installed as extra). `KLU`, `Pardiso`, and `CuDSS` reuse their
-  factorization across solves.
-- **Higher-level solvers**: `AutoSparseLinearSolver`, which picks an appropriate solver
-  based on platform and settings, and `HybridDirectIterative`, which combines a direct
-  solver with an iterative solver that uses the factorization as its preconditioner. For
-  example, `IterativeRefinement` applies a Richardson iteration to the direct solver
-  result in order to recover a high-precision solution using a limited-precision solver.
+- **Solver library bindings**: `Spsolve` (any backend), `KLU` (CPU-only, SuiteSparse
+  KLU), `Pardiso` (CPU-only, Intel oneMKL Pardiso, installed as extra), and `CuDSS`
+  (CUDA GPU-only, NVIDIA cuDSS, installed as extra). `KLU`, `Pardiso`, and `CuDSS` reuse
+  their factorization across solves.
+- **Higher-level solvers**: `AutoSparseLinearSolver`, which selects an appropriate
+  solver based on platform and settings, and `HybridDirectIterative`, which combines a
+  direct solver with an iterative solver that uses the factorization as its
+  preconditioner. For example, `IterativeRefinement` applies a Richardson iteration to
+  the direct solver result in order to recover a high-precision solution using a
+  limited-precision solver.
 - **Lineax code interop**: `thread_solver_state` rewrites a function that calls
   `lineax.linear_solve` so its solves thread a solver state and reuse a factorization.
 
@@ -34,7 +37,7 @@ pip install splineax
 ## Example
 
 Solve a 10000 x 10000 system. As a dense matrix it would need 10^8 entries, but kept
-sparse it has only ~3 x 10^4 nonzeros, and the solver never materialises the dense form.
+sparse it has only ~3 x 10^4 nonzeros, and the solver never materializes the dense form.
 
 ```python
 import jax.numpy as jnp
@@ -76,17 +79,20 @@ state.release()
 
 ## Testing on a GPU
 
-`CuDSS` wraps NVIDIA's cuDSS library, which is CUDA-only, so its tests skip on ordinary
-(CPU) CI. The easiest way to run them for real is
+`CuDSS` calls the NVIDIA cuDSS library, which is CUDA-only, so its tests skip on
+ordinary (CPU) CI. The easiest way to run them for real is
 [`notebooks/colab_gpu_tests.ipynb`](notebooks/colab_gpu_tests.ipynb):
 
-[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/nardi/splineax/blob/main/notebooks/colab_gpu_tests.ipynb)
+[![Open In
+Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/nardi/splineax/blob/main/notebooks/colab_gpu_tests.ipynb)
 
-Open it, pick a GPU runtime, and choose *Run all*. It clones a branch, installs the
-locked environment with the `cudss` extra, and runs the test suite. On any other machine
-with a CUDA 13 GPU, the same run is `uv run --python 3.12 --extra cudss pytest tests`. On
-a GPU, the tests marked `cpu_only` skip, since they solve through `KLU` or `Pardiso`.
+To run the test suite just open it, pick a GPU runtime, and choose *Run all*. It clones
+the main branch (or another if you specify it), installs the locked environment with the
+`cudss` extra, and runs the test suite. On any other machine with a CUDA 13 GPU, the same
+run can be manually started as `uv run --python 3.12 --extra cudss pytest tests`. On a
+GPU, the tests marked `cpu_only` skip, since they solve through `KLU` or `Pardiso`.
 
 ## Documentation
 
-Build the docs locally with `uv run zensical serve`, or view the [user guide and API reference here](https://nardi.github.io/splineax).
+Build the docs locally with `uv run zensical serve`, or view the [user guide and API
+reference here](https://nardi.github.io/splineax).

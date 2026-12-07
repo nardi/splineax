@@ -1,3 +1,14 @@
+"""Contains the splineax solvers, the protocols that define their stateful API and
+`linear_solve`.
+
+A splineax solver is a Lineax solver with a solver state that is kept between solves.
+The solver `update` method adapts the state to a new operator, and keeps the symbolic
+analysis or the factorization where the new operator allows it. `linear_solve` solves
+with such a state and returns the updated state. The direct solvers are in the `direct`
+subpackage, the iterative solvers are in `iterative` and `HybridDirectIterative` is in
+`hybrid`. This package re-exports their public names.
+"""
+
 import typing
 
 from jax._src.deprecations import deprecation_getattr
@@ -64,7 +75,7 @@ _deprecations = {
         SpsolveReordering,
     ),
 }
-"""The deprecated names of this module. Each name maps to a warning message and to the
+"""The names that this module deprecates. Each name maps to a warning message and to the
 object that the name refers to."""
 
 __getattr__ = deprecation_getattr(__name__, _deprecations)

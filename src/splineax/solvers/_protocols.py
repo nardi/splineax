@@ -1,9 +1,9 @@
-"""Protocols of the stateful linear solve API.
+"""Contains the protocols that define the stateful solve API.
 
-A solver that keeps a reusable state satisfies these protocols structurally, so it needs
-no base class. `StatefulSolver` and `SolutionTrackingSolverState` do not depend on sparse
-matrices, so they can describe any solver that keeps a state. `SparseLinearSolver` adds
-`init_symbolic` for the sparse solvers of this package.
+A solver or solver state satisfies a protocol structurally, so it needs no base class.
+`StatefulSolver` and `SolutionTrackingSolverState` do not refer to sparse matrices, so a
+solver for other operators can also satisfy them. `SparseLinearSolver` adds
+`init_symbolic`, which analyzes a sparsity pattern.
 """
 
 from typing import Protocol, Self, TypeVar, runtime_checkable
@@ -21,47 +21,48 @@ _StateT = TypeVar("_StateT")
 
 @runtime_checkable
 class SolutionTrackingSolverState(Protocol):
-    """A solver state that records solves depending on it and frees its own memory.
+    """A solver state that orders its release after the solves that use it.
 
-    A state may own memory that must outlive every solve made with it. `track` marks a
-    solution as a dependency, so a later `release` is ordered after that solve, and
-    `release` frees that memory once the state is done. Both live on the state, so a caller
-    releases without a reference to the solver. A state that owns nothing implements `track`
-    as a no-op returning `self`, and `release` as a no-op.
+    A state can own memory that must stay valid for each solve made with it. `track`
+    adds a solution as a dependency, so a later `release` is ordered after that solve.
+    `release` frees the memory. Both are state methods, so a caller can release a state
+    without a reference to the solver. A state that owns no memory returns `self` from
+    `track`, and its `release` does nothing.
 
-    A state also reports what its solver knows about the factorization it holds, as
-    `diagnostics`. A solver that reports nothing holds an all-`None` `SolverDiagnostics`.
+    `diagnostics` contains what the solver reports about the factorization in the state.
+    A solver that reports nothing has a `SolverDiagnostics` with all fields None.
     """
 
     @property
     def diagnostics(self) -> SolverDiagnostics:
-        """What the solver reports about the factorization this state holds."""
+        """The values that the solver reports about the factorization in this state."""
         ...
 
     def track(self, solution: PyTree[Array]) -> Self:
-        """Return a new state whose eventual `release` is ordered after `solution`."""
+        """Return a new state whose `release` is ordered after the computation that
+        creates `solution`."""
         ...
 
     def release(self) -> None:
-        """Free any memory this state owns, ordered after its tracked solves."""
+        """Free the memory that this state owns, after the computation that creates each
+        tracked solution."""
         ...
 
 
 @runtime_checkable
 class StatefulSolver(Protocol[_StateT]):
-    """A solver that creates and updates a reusable state.
+    """A solver that creates a solver state and updates it for a new operator.
 
-    This is the part of the lineax `AbstractLinearSolver` interface we rely on, plus
-    `update`. A solver satisfies it structurally, so no base class is needed. `update` folds
-    new information about the operator into an existing state, and `update_and_compute`
-    does that and solves in one call, so a solver can choose how much of the state to
-    rebuild after seeing the result of the solve.
+    The protocol contains the methods that the Lineax `AbstractLinearSolver` has and
+    that splineax calls, and `update` and `update_and_compute`. `update` adapts a state
+    to a new operator. `update_and_compute` also solves, so the solver can decide after
+    the solve which parts of the state to compute again.
 
-    The states a solver produces from `init`, `update`/`update_and_compute`, and a state's `track` should share
-    one pytree structure, so a state can be carried through a `scan` or `while_loop`, whose
-    carry has a fixed structure. The sparse `init_symbolic` state may differ, since it holds
-    only a symbolic analysis. Such a state must be `update`d before it is carried through a
-    loop, for example by unrolling the first iteration.
+    The states from `init`, `update`, `update_and_compute` and `track` must have the
+    same pytree structure. Then a state can be a `scan` or `while_loop` carry, which has
+    a fixed structure. A state from `init_symbolic` can have a different structure,
+    because it contains only a symbolic analysis. Such a state must go through `update`
+    before it is carried through a loop, for example in an unrolled first iteration.
     """
 
     def init(
@@ -74,7 +75,8 @@ class StatefulSolver(Protocol[_StateT]):
         operator: AbstractLinearOperator,
         options: SolverOptions = {},
     ) -> _StateT:
-        """Fold a new operator into `state`, reusing prior work where possible."""
+        """Adapt `state` to `operator`, and keep the analysis or factorization in
+        `state` where possible."""
         ...
 
     def update_and_compute(
@@ -84,11 +86,11 @@ class StatefulSolver(Protocol[_StateT]):
         vector: PyTree[Array],
         options: SolverOptions,
     ) -> tuple[PyTree[Array], RESULTS, SolveStatistics, _StateT]:
-        """Fold `operator` into `state` and solve against `vector`.
+        """Adapt `state` to `operator` and solve for `vector`.
 
         Returns the solution, the result code, the solver statistics and the updated
-        state. A solver may defer or skip the work in `update` when the solve shows that
-        the existing state was good enough.
+        state. A solver can skip the factorization that `update` performs if the solve
+        with the existing factorization is accurate enough.
         """
         ...
 
@@ -116,16 +118,20 @@ class TrackableState(Protocol):
 
 @runtime_checkable
 class SparseLinearSolver(StatefulSolver[_StateT], Protocol[_StateT]):
-    """Structural type for the sparse stateful solvers in this package.
+    """A `StatefulSolver` that can analyze a sparsity pattern before the matrix values
+    are known.
 
-    Extends the solver-agnostic `StatefulSolver` (init, update, compute, transpose, conj,
-    assume_full_rank) with `init_symbolic`, which analyzes a known
-    sparsity pattern into a reusable state before any values are available. `KLU`,
-    `Pardiso`, `Spsolve`, and `AutoSparseLinearSolver` all satisfy it structurally.
+    It adds `init_symbolic` to `StatefulSolver`. The direct solvers,
+    `HybridDirectIterative` and `AutoSparseLinearSolver` satisfy it structurally.
     """
 
     def init_symbolic(
         self, sparsity: SparsityPatternLike, options: SolverOptions = {}
     ) -> _StateT:
-        """Analyze a sparsity pattern into a state, reused by a later `update`."""
+        """Return a solver state with the analysis computed from `sparsity`, which a
+        later `update` can use.
+
+        The sparsity pattern is conservative, see
+        [`splineax.create_sparsity_pattern_tag`][].
+        """
         ...

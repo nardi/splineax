@@ -1,3 +1,15 @@
+"""Sparse linear solvers and sparse linear operators for JAX and Lineax.
+
+The subpackage `operators` contains Lineax operator classes that wrap JAX BCOO/BCSR, and
+tags for expressing an operator has a certain sparse structure (which can be used on e.g.
+`JacobianLinearOperator`). The solvers in `solvers` wrap various direct sparse solver
+libraries that can solve using these sparse operators, and additionally have some
+higher-level solvers on top (e.g. iterative refinement). The `transform` subpackage
+provides a convenience layer for interacting with existing Lineax code, and `profiling`
+provides tooling to visualize which lower-level operations the solvers execute. The
+top-level namespace re-exports the full public API for convenience.
+"""
+
 import typing
 
 from jax._src.deprecations import deprecation_getattr
@@ -140,7 +152,7 @@ _deprecations = {
         FactorizationReuseOptions,
     ),
 }
-"""The deprecated names of this module. Each name maps to a warning message and to the
+"""The names that this module deprecates. Each name maps to a warning message and to the
 object that the name refers to."""
 
 __getattr__ = deprecation_getattr(__name__, _deprecations)
