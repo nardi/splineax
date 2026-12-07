@@ -9,7 +9,7 @@ from lineax._solve import AbstractLinearSolver
 
 from splineax import _devices
 from splineax.operators._sparsity_patterns import SparsityPatternLike
-from splineax.solvers._protocols import SparseLinearSolver, TrackingSolverState
+from splineax.solvers._protocols import SolutionTrackingSolverState, SparseLinearSolver
 
 from .direct._klu import KLU, KLUState
 from .direct._pardiso import Pardiso, PardisoState, is_pardiso_available
@@ -136,7 +136,7 @@ class _AutoDispatch(AbstractLinearSolver[_State]):
         return self._chosen_solver.assume_full_rank()
 
 
-class AutoSparseLinearSolver(AbstractLinearSolver[TrackingSolverState]):
+class AutoSparseLinearSolver(AbstractLinearSolver[SolutionTrackingSolverState]):
     """Selects a sparse direct solver based on the JAX platform, precision, and what is
     installed, and by default refines its solution with iterative refinement.
 
@@ -209,44 +209,47 @@ class AutoSparseLinearSolver(AbstractLinearSolver[TrackingSolverState]):
 
     def init(
         self, operator: AbstractLinearOperator, options: dict[str, Any] = {}
-    ) -> TrackingSolverState:
+    ) -> SolutionTrackingSolverState:
         return self._solver.init(operator, options)
 
     def init_symbolic(
         self, sparsity: SparsityPatternLike, options: dict[str, Any] = {}
-    ) -> TrackingSolverState:
+    ) -> SolutionTrackingSolverState:
         return self._solver.init_symbolic(sparsity, options)
 
     def update(
         self,
-        state: TrackingSolverState,
+        state: SolutionTrackingSolverState,
         operator: AbstractLinearOperator,
         options: dict[str, Any] = {},
-    ) -> TrackingSolverState:
+    ) -> SolutionTrackingSolverState:
         return self._solver.update(state, operator, options)
 
     def update_and_compute(
         self,
-        state: TrackingSolverState,
+        state: SolutionTrackingSolverState,
         operator: AbstractLinearOperator,
         vector: PyTree[Array],
         options: dict[str, Any],
-    ) -> tuple[PyTree[Array], RESULTS, dict[str, Any], TrackingSolverState]:
+    ) -> tuple[PyTree[Array], RESULTS, dict[str, Any], SolutionTrackingSolverState]:
         return self._solver.update_and_compute(state, operator, vector, options)
 
     def compute(
-        self, state: TrackingSolverState, vector: PyTree[Array], options: dict[str, Any]
+        self,
+        state: SolutionTrackingSolverState,
+        vector: PyTree[Array],
+        options: dict[str, Any],
     ) -> tuple[PyTree[Array], RESULTS, dict[str, Any]]:
         return self._solver.compute(state, vector, options)
 
     def transpose(
-        self, state: TrackingSolverState, options: dict[str, Any]
-    ) -> tuple[TrackingSolverState, dict[str, Any]]:
+        self, state: SolutionTrackingSolverState, options: dict[str, Any]
+    ) -> tuple[SolutionTrackingSolverState, dict[str, Any]]:
         return self._solver.transpose(state, options)
 
     def conj(
-        self, state: TrackingSolverState, options: dict[str, Any]
-    ) -> tuple[TrackingSolverState, dict[str, Any]]:
+        self, state: SolutionTrackingSolverState, options: dict[str, Any]
+    ) -> tuple[SolutionTrackingSolverState, dict[str, Any]]:
         return self._solver.conj(state, options)
 
     def assume_full_rank(self) -> bool:

@@ -38,10 +38,10 @@ from splineax import (
     BCOOLinearOperator,
     BiCGStabOptions,
     CGOptions,
+    FactorizationReuseOptions,
     GMRESOptions,
     HybridDirectIterative,
     IterativeRefinement,
-    ReuseOptions,
     RichardsonOptions,
     Spsolve,
 )
@@ -402,7 +402,7 @@ def _tagged_operators(
     """
     base_matrix = np.asarray(SQUARE_MATRIX, dtype=np.float64)
     sparsity = BCOO.fromdense(jnp.asarray(base_matrix))
-    tag = splx.sparsity_pattern_tag(sparsity)
+    tag = splx.create_sparsity_pattern_tag(sparsity)
     random_state = np.random.default_rng(seed)
     operators, matrices = [], []
     for scale in scales:
@@ -507,7 +507,7 @@ def test_max_reuses_forces_a_new_factorization(direct: splx.SparseLinearSolver) 
     solver = HybridDirectIterative(
         direct,
         RichardsonOptions(max_steps_stale=8),
-        reuse_direct=ReuseOptions(max_reuses=2),
+        reuse_direct=FactorizationReuseOptions(max_reuses=2),
     )
 
     solutions = _solve_sequence(solver, operators)
@@ -525,7 +525,7 @@ def test_slow_solve_makes_a_new_factorization_next(
     solver = HybridDirectIterative(
         direct,
         RichardsonOptions(max_steps_stale=30),
-        reuse_direct=ReuseOptions(slow_fraction=0.01),
+        reuse_direct=FactorizationReuseOptions(slow_fraction=0.01),
     )
 
     _, first, second = _solve_sequence(solver, operators)
@@ -799,7 +799,7 @@ def _symmetric_operators(
     base = np.asarray(SQUARE_MATRIX, dtype=np.float64)
     symmetric = base @ base.T + 10.0 * np.eye(4)
     sparsity = BCOO.fromdense(symmetric)
-    tag = splx.sparsity_pattern_tag(sparsity)
+    tag = splx.create_sparsity_pattern_tag(sparsity)
     random_state = np.random.default_rng(6)
     operators, matrices = [], []
     for scale in scales:
@@ -840,7 +840,7 @@ def test_profile_records_the_reuse_attempt_and_the_refactor(
     solver = HybridDirectIterative(
         direct,
         RichardsonOptions(max_steps_stale=8),
-        reuse_direct=ReuseOptions(slow_fraction=None),
+        reuse_direct=FactorizationReuseOptions(slow_fraction=None),
     )
 
     profile = splx.create_solve_profile()

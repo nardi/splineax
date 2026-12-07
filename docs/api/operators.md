@@ -12,7 +12,7 @@
 
 ---
 
-::: splineax.sparsity_coloring_tag
+::: splineax.create_sparsity_coloring_tag
 
 ---
 

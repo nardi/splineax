@@ -37,7 +37,7 @@ class ThreadedSolverState:
         """Raise if no solver state exists yet to seed the carry of a control flow region."""
         if self.solver_state == NoSolverState():
             raise NotImplementedError(
-                "`stateful_solve_transform` cannot thread a solver state into a "
+                "`thread_solver_state` cannot thread a solver state into a "
                 f"`{region}` before a solve has created one. Solve once before it, or pass "
                 "an initial state."
             )

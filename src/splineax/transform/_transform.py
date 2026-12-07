@@ -1,6 +1,6 @@
 """Turn naive `lineax.linear_solve` code into stateful solving.
 
-`stateful_solve_transform` wraps a function that calls `lineax.linear_solve` and threads a
+`thread_solver_state` wraps a function that calls `lineax.linear_solve` and threads a
 solver state through its solves, so they reuse a factorization. Each threaded solve is
 staged through `splineax.linear_solve`, so it behaves exactly like a hand-written call that
 passes the state along, and the final state is released with the generic `release`.
@@ -30,7 +30,7 @@ _OutputT = TypeVar("_OutputT")
 
 
 class _WrappedFunction(Protocol[_OutputT]):
-    """The function `stateful_solve_transform` returns.
+    """The function `thread_solver_state` returns.
 
     It takes the wrapped function's own arguments plus a `state` keyword for an initial
     state. It returns the output paired with the final state when the state is kept, and the
@@ -47,7 +47,7 @@ class _WrappedFunction(Protocol[_OutputT]):
     def __call__(self, *args: Any, state: Any = ..., **kwargs: Any) -> Any: ...
 
 
-def stateful_solve_transform(
+def thread_solver_state(
     fn: Callable[..., _OutputT],
     *,
     filter_solver: SolverFilter = StatefulSolver,

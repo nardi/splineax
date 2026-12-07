@@ -10,7 +10,7 @@ them, and then let it decide what to recompute. You never ask it to factor or re
 hand. You hand it an operator, and it reuses whatever it still can, depending on the numerical properties of the operator and solver implementation details.
 
 If you have a function that already calls `lineax.linear_solve` and you would rather not
-thread the state by hand, there is a `stateful_solve_transform` function transformation that does the threading for
+thread the state by hand, there is a `thread_solver_state` function transformation that does the threading for
 you, described in [Transforming existing Lineax code](transform.md).
 
 ## The stateful solve API
@@ -105,10 +105,10 @@ read. A tag or a tagged operator gives its pattern without materialising anythin
 
 For `update` to reuse an analysis, it has to know the new operator has the same structure
 as the last one. You assert that with a tag from
-[`splineax.sparsity_pattern_tag`][], attached to both operators:
+[`splineax.create_sparsity_pattern_tag`][], attached to both operators:
 
 ```{.python continuation}
-tag = splx.sparsity_pattern_tag(sparsity)
+tag = splx.create_sparsity_pattern_tag(sparsity)
 first = splx.BCOOLinearOperator(BCOO.fromdense(dense), tags=tag)
 second = splx.BCOOLinearOperator(BCOO.fromdense(2.0 * dense), tags=tag)
 
@@ -122,9 +122,9 @@ state.release()
 Two operators carrying the same tag are asserted to have exactly the same index arrays,
 in the same order. Given a concrete pattern the tag is a content hash, so operators tagged
 separately still compare equal when their indices match. With no argument, or under `jit`
-where the indices are traced, `sparsity_pattern_tag()` instead returns a marker you thread
+where the indices are traced, `create_sparsity_pattern_tag()` instead returns a marker you thread
 onto every operator sharing the pattern. Jacobian operators at different points that carry
-one tag from [`splineax.sparsity_coloring_tag`][] reuse a factorization in the same way
+one tag from [`splineax.create_sparsity_coloring_tag`][] reuse a factorization in the same way
 (see [Operators](operators.md#reuse-across-points)). Transposing a tagged operator will
 let some solvers reuse factorizations as well.
 
@@ -201,7 +201,7 @@ state unchanged. Code written against the API runs unchanged on any backend, and
 
 A solve returns the diagnostics of its factorization in `solution.stats["diagnostics"]`
 (see [Factorization diagnostics](solvers.md#factorization-diagnostics)). Inside
-`stateful_solve_transform` these stats are the way to read them, since the final state
+`thread_solver_state` these stats are the way to read them, since the final state
 only comes back at the end. The example below searches for the smallest shift that makes
 `matrix + shift * I` positive definite. It makes the factorization again for every
 shift, and the loop condition reads the flag.
@@ -227,7 +227,7 @@ def search():
     return shifts[index]
 
 
-smallest = jax.jit(splx.stateful_solve_transform(search))()
+smallest = jax.jit(splx.thread_solver_state(search))()
 ```
 
 The helper `operator_at` builds the symmetric operator of `matrix + shift * I` on one

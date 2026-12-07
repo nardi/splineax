@@ -198,10 +198,10 @@ def test_release_ordered_in_while_loop(solver: splx.SparseLinearSolver) -> None:
 def test_sparsity_tag_reuse_solves_new_values(
     solver: splx.SparseLinearSolver,
 ) -> None:
-    """Two operators sharing a `sparsity_pattern_tag` let `update` reuse the analysis for
+    """Two operators sharing a tag from `create_sparsity_pattern_tag` let `update` reuse the analysis for
     a matrix with the same pattern but new values, and the solve stays correct."""
     sparsity = BCOO.fromdense(SQUARE_MATRIX)
-    tag = splx.sparsity_pattern_tag(sparsity)
+    tag = splx.create_sparsity_pattern_tag(sparsity)
     first = BCOOLinearOperator(sparsity, tags=tag)
     second_matrix = 2.0 * SQUARE_MATRIX
     second = BCOOLinearOperator(BCOO.fromdense(second_matrix), tags=tag)
@@ -220,7 +220,7 @@ def test_sparsity_tag_reuse_solves_new_values(
 def _shared_pattern_operators() -> tuple[BCOOLinearOperator, BCOOLinearOperator]:
     """Two operators with the same sparsity pattern and different values."""
     sparsity = BCOO.fromdense(SQUARE_MATRIX)
-    tag = splx.sparsity_pattern_tag(sparsity)
+    tag = splx.create_sparsity_pattern_tag(sparsity)
     first = BCOOLinearOperator(sparsity, tags=tag)
     second = BCOOLinearOperator(BCOO.fromdense(2.0 * SQUARE_MATRIX), tags=tag)
     return first, second

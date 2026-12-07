@@ -17,7 +17,7 @@ MVIEW_FULL = 0
 
 
 class CuDSSReordering(IntEnum):
-    """Fill-reducing reordering passed to `analyze`. Distinct from `ReorderingScheme`
+    """Fill-reducing reordering passed to `analyze`. Distinct from `SpsolveReordering`
     (`Spsolve`'s cuSOLVER reordering, an unrelated enum despite the similar name)."""
 
     DEFAULT = 0

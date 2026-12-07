@@ -9,7 +9,7 @@ from typing import Any, Protocol, TypeVar
 
 from lineax import AbstractLinearOperator
 
-from splineax.operators._sparsity_pattern_tags import operator_pattern_tag
+from splineax.operators._sparsity_pattern_tags import find_sparsity_pattern_tag
 from splineax.operators._sparsity_patterns import read_concrete_sparsity_pattern
 from splineax.profiling._recording import hash_sparsity_pattern, record_operation
 
@@ -66,7 +66,7 @@ def record_init(
         "init",
         inputs=lambda: collect_profile_inputs(
             operator,
-            operator_pattern_tag(operator),
+            find_sparsity_pattern_tag(operator),
             (operator.out_size(), operator.in_size()),
         ),
     )
@@ -83,7 +83,7 @@ def record_unchanged_update(
         carrier,
         "update",
         inputs=lambda: collect_profile_inputs(
-            operator, operator_pattern_tag(operator), shape
+            operator, find_sparsity_pattern_tag(operator), shape
         ),
         outputs={"outcome": "noop", "reason": "Same operator"},
     )

@@ -29,10 +29,10 @@ from splineax.operators._sparse_formats import (
     extract_csr_arrays,
     transpose_bcsr,
 )
-from splineax.operators._sparsity_pattern_tags import operator_pattern_tag
+from splineax.operators._sparsity_pattern_tags import find_sparsity_pattern_tag
 from splineax.operators._sparsity_patterns import (
     SparsityPatternLike,
-    sparsity_pattern_tag,
+    create_sparsity_pattern_tag,
 )
 from splineax.profiling._recording import compute_scope
 from splineax.solvers._diagnostics import SolverDiagnostics
@@ -283,7 +283,7 @@ class CuDSS(AbstractLinearSolver[CuDSSState]):
             token,
             shape,
             False,
-            operator_pattern_tag(operator),
+            find_sparsity_pattern_tag(operator),
             self._read_diagnostics(cudss, token),
         )
 
@@ -305,7 +305,7 @@ class CuDSS(AbstractLinearSolver[CuDSSState]):
             csr,
             "init_symbolic",
             inputs=lambda: collect_profile_inputs(
-                sparsity, sparsity_pattern_tag(sparsity), shape
+                sparsity, create_sparsity_pattern_tag(sparsity), shape
             ),
         )
         token = self._analyze(
@@ -315,7 +315,11 @@ class CuDSS(AbstractLinearSolver[CuDSSState]):
             ),
         )
         return CuDSSState(
-            SymbolicAnalysisOnly(), token, shape, False, sparsity_pattern_tag(sparsity)
+            SymbolicAnalysisOnly(),
+            token,
+            shape,
+            False,
+            create_sparsity_pattern_tag(sparsity),
         )
 
     def update_and_compute(
@@ -345,7 +349,7 @@ class CuDSS(AbstractLinearSolver[CuDSSState]):
             return record_unchanged_update(
                 state, operator, state.shape, record_operation_keeping_structure
             )
-        tag = operator_pattern_tag(operator)
+        tag = find_sparsity_pattern_tag(operator)
         match check_symbolic_analysis_reuse(state.sparsity_tag, tag):
             case SymbolicAnalysisReusable():
                 # Same pattern, new values. Reuse the analysis the stored token carries.

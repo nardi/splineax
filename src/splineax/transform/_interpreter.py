@@ -135,7 +135,7 @@ class StateThreadingInterpreter:
             if threader is not None:
                 return threader(self, eqn, operands)
             raise NotImplementedError(
-                "`stateful_solve_transform` cannot thread a solver state through a "
+                "`thread_solver_state` cannot thread a solver state through a "
                 f"solve inside `{primitive.name}`. Move the solve out of it, or drop "
                 "the transform for this function."
             )

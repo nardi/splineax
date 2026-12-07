@@ -87,7 +87,7 @@ def test_update_same_pattern_reuses_symbol_and_refactors() -> None:
     """`update` on an operator sharing the sparsity tag reuses the symbolic token and
     the previous numeric factorization, so `analyze` runs once and the pivot-reusing
     `refactor_with_status` is used rather than a fresh analysis."""
-    tag = splx.sparsity_pattern_tag(BCOO.fromdense(SQUARE_MATRIX))
+    tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(SQUARE_MATRIX))
     first = BCOOLinearOperator(BCOO.fromdense(SQUARE_MATRIX), tags=tag)
     second = BCOOLinearOperator(BCOO.fromdense(2.0 * SQUARE_MATRIX), tags=tag)
     solver = KLU()
@@ -113,7 +113,7 @@ def test_update_across_jacobian_points_reuses_analysis() -> None:
     """Jacobian operators that share a tag reuse the analysis across evaluation points,
     and a BCOO materialised from such an operator does too, so `analyze` runs once."""
     point = jnp.linspace(0.5, 1.5, 5)
-    tag = splx.sparsity_coloring_tag(_square_jacobian_function, point)
+    tag = splx.create_sparsity_coloring_tag(_square_jacobian_function, point)
     first = lx.JacobianLinearOperator(_square_jacobian_function, point, tags=tag)
     second = lx.JacobianLinearOperator(_square_jacobian_function, point + 0.3, tags=tag)
     solver = KLU()
@@ -138,7 +138,7 @@ def test_update_falls_back_when_reused_pivots_go_bad() -> None:
     would handle poorly."""
     first_dense = SQUARE_MATRIX
     second_dense = SQUARE_MATRIX.at[0, 0].set(1e-9)
-    tag = splx.sparsity_pattern_tag(BCOO.fromdense(first_dense))
+    tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(first_dense))
     first = BCOOLinearOperator(BCOO.fromdense(first_dense), tags=tag)
     second = BCOOLinearOperator(BCOO.fromdense(second_dense), tags=tag)
     solver = KLU()
@@ -241,7 +241,7 @@ def test_update_with_the_transposed_operator_needs_no_factorization() -> None:
     through `tsolve` with the factorization the state holds."""
     operator = BCOOLinearOperator(
         BCOO.fromdense(SQUARE_MATRIX),
-        tags=splx.sparsity_pattern_tag(BCOO.fromdense(SQUARE_MATRIX)),
+        tags=splx.create_sparsity_pattern_tag(BCOO.fromdense(SQUARE_MATRIX)),
     )
     solver = KLU()
     with (
@@ -265,7 +265,7 @@ def test_update_with_the_transposed_operator_needs_no_factorization() -> None:
 def test_update_with_a_transposed_pattern_refactors_the_analysis() -> None:
     """New values on the transposed pattern reuse the symbolic analysis and the pivot
     order, so only a refactorization runs."""
-    tag = splx.sparsity_pattern_tag(BCOO.fromdense(SQUARE_MATRIX))
+    tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(SQUARE_MATRIX))
     first = BCOOLinearOperator(BCOO.fromdense(SQUARE_MATRIX), tags=tag)
     other_matrix = 1.5 * SQUARE_MATRIX
     second = BCOOLinearOperator(BCOO.fromdense(other_matrix), tags=tag)
@@ -288,7 +288,7 @@ def test_update_with_a_transposed_pattern_refactors_the_analysis() -> None:
 def test_state_follows_an_operator_between_a_pattern_and_its_transpose() -> None:
     """A state that is already transposed accepts the transposed pattern again and the
     original one, and each solve is correct with one analysis."""
-    tag = splx.sparsity_pattern_tag(BCOO.fromdense(SQUARE_MATRIX))
+    tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(SQUARE_MATRIX))
     solver = KLU()
     scales = (1.0, 1.5, 2.0, 0.75)
     operators = [
@@ -320,7 +320,7 @@ def test_symbolic_state_updates_with_a_transposed_operator() -> None:
     state = solver.init_symbolic(BCOO.fromdense(SQUARE_MATRIX))
     operator = BCOOLinearOperator(
         BCOO.fromdense(SQUARE_MATRIX),
-        tags=splx.sparsity_pattern_tag(BCOO.fromdense(SQUARE_MATRIX)),
+        tags=splx.create_sparsity_pattern_tag(BCOO.fromdense(SQUARE_MATRIX)),
     )
     with _spy("analyze") as analyze_calls, _spy("factor") as factor_calls:
         solution, updated = splx.linear_solve(
@@ -337,7 +337,7 @@ def test_transposed_update_composes_with_jit_and_grad() -> None:
     """The transposed update traces under `jit`, and its gradient with respect to the
     values matches the dense one."""
     pattern = BCOO.fromdense(SQUARE_MATRIX)
-    tag = splx.sparsity_pattern_tag(pattern)
+    tag = splx.create_sparsity_pattern_tag(pattern)
     solver = KLU()
 
     def loss(values: jax.Array) -> jax.Array:
@@ -369,18 +369,20 @@ def test_transposed_operator_with_its_own_entry_order_reuses_the_analysis(
     """A transpose stored in its own order, as a `BCSR` or a freshly built `BCOO`, holds
     the state's entries in another order. The values are gathered into the state's order,
     and the analysis is reused."""
-    tag = splx.sparsity_pattern_tag(BCOO.fromdense(SQUARE_MATRIX))
+    tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(SQUARE_MATRIX))
     first = BCOOLinearOperator(BCOO.fromdense(SQUARE_MATRIX), tags=tag)
     other_matrix = 1.5 * SQUARE_MATRIX
     transposed_matrix = other_matrix.T
     if storage == "bcsr":
         stored = BCSR.fromdense(transposed_matrix)
         operator = splx.BCSRLinearOperator(
-            stored, tags=splx.sparsity_pattern_tag(stored)
+            stored, tags=splx.create_sparsity_pattern_tag(stored)
         )
     else:
         stored = BCOO.fromdense(transposed_matrix)
-        operator = BCOOLinearOperator(stored, tags=splx.sparsity_pattern_tag(stored))
+        operator = BCOOLinearOperator(
+            stored, tags=splx.create_sparsity_pattern_tag(stored)
+        )
     solver = KLU()
     with _spy("analyze") as analyze_calls:
         state = solver.init(first, {})
