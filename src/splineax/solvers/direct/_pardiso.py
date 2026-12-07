@@ -1,16 +1,13 @@
-import functools
 import importlib.util
 from collections.abc import Callable
-from typing import Any, NamedTuple
+from typing import Any
 
 import equinox as eqx
 import equinox.internal as eqxi
 import jax
 import jax.numpy as jnp
 import lineax as lx
-import numpy as np
 from entangle_jax import entangle
-from jax.experimental.sparse import BCOO, BCSR
 from jaxtyping import Array, Inexact, Integer, PyTree
 from lineax import AbstractLinearOperator
 from lineax._solution import RESULTS, Solution
@@ -23,9 +20,18 @@ from lineax._solver.misc import (
     unravel_solution,
 )
 
-from splineax.operators._bcoo import BCOOLinearOperator
-from splineax.operators._bcsr import BCSRLinearOperator
-from splineax.operators._sparsity_pattern_tags import _ContentPatternTag
+from splineax.operators._coercion import convert_to_sparse_operator
+from splineax.operators._sparse_formats import (
+    extract_csr_arrays,
+    gather_upper_triangle,
+    sort_to_bcsr,
+)
+from splineax.operators._sparsity_pattern_tags import ContentSparsityPatternTag
+from splineax.operators._sparsity_patterns import (
+    SparsityPatternLike,
+    read_sparsity_pattern,
+    select_upper_triangle,
+)
 from splineax.profiling._recording import (
     EventRecord,
     compute_scope,
@@ -34,18 +40,14 @@ from splineax.profiling._recording import (
 )
 from splineax.solvers._diagnostics import SolverDiagnostics
 from splineax.solvers._linear_solve import (
-    _Sparsity,
     operator_pattern_tag,
     profile_inputs,
-    sparse_indices_sorted,
-    sparse_operator,
     sparsity_pattern_tag,
     sparsity_reuse_block,
     update_for_transposed_pattern,
     update_then_compute,
-    warn_if_unsorted,
 )
-from splineax.solvers.direct._klu import COMPLEX_DTYPES, _extract_pattern
+from splineax.solvers.direct._klu import COMPLEX_DTYPES
 
 # `indptr`, `indices`, `values`: the matrix in CSR form.
 _CSR = tuple[Integer[Array, " n+1"], Integer[Array, " nse"], Inexact[Array, " nse"]]
@@ -112,86 +114,16 @@ def _extract_csr(
     materialised as a `BCOO` first. An operator tagged `sparse_indices_sorted` asserts
     its indices need no sort.
     """
-    operator = sparse_operator(operator, "Pardiso")
-    sorted_asserted = sparse_indices_sorted in operator.tags
-    match operator:
-        case BCSRLinearOperator(matrix=BCSR() as matrix):
-            _reject_complex(matrix.dtype)
-            if matrix.indices_sorted or sorted_asserted:
-                matrix_bcsr = matrix
-            else:
-                warn_if_unsorted(matrix, "Pardiso")
-                matrix_bcsr = BCSR.from_bcoo(matrix.to_bcoo())
-        case BCOOLinearOperator(matrix=BCOO() as matrix):
-            _reject_complex(matrix.dtype)
-            if not sorted_asserted:
-                warn_if_unsorted(matrix, "Pardiso")
-            matrix_bcsr = BCSR.from_bcoo(matrix)
-    indptr = matrix_bcsr.indptr.astype(jnp.int32)
-    indices = matrix_bcsr.indices.astype(jnp.int32)
-    # Stop gradients on the values before they reach `analyze`/`factor`, which have no
-    # differentiation rule. The gradient with respect to the matrix flows through the
-    # operator lineax carries, not through the factorization, which is a constant.
-    values = jax.lax.stop_gradient(matrix_bcsr.data.astype(jnp.float64))
-    return indptr, indices, values, matrix_bcsr.shape
-
-
-class _UpperTriangle(NamedTuple):
-    """Where the upper triangle of a sorted CSR matrix comes from, as host-side constants."""
-
-    indptr: np.ndarray
-    """The int32 row pointer of the upper triangle."""
-
-    indices: np.ndarray
-    """The int32 column indices of the upper triangle."""
-
-    gather: np.ndarray
-    """For each entry of the upper triangle, its position in the values of the full matrix.
-    The position `nse` is a structural zero that stands in for a missing diagonal entry."""
-
-
-@functools.lru_cache(maxsize=32)
-def upper_triangle_selection(tag: _ContentPatternTag) -> _UpperTriangle:
-    """Select the upper triangle, diagonal included, of the matrix a tag describes.
-
-    The symmetric Pardiso matrix types read only the upper triangle in CSR form, and they
-    need every diagonal entry stored, even a zero one. A matrix is first sorted into CSR
-    order, which is row-major with sorted columns, so the selection is made in that order. A
-    diagonal entry that the pattern does not hold is added and points at a zero value.
-
-    This reads the tag on the host, so it costs nothing per solve, and it is cached per tag.
-    """
-    size = int(tag.shape[0])
-    entries = tag.indices
-    nse = entries.shape[0]
-    order = np.lexsort((entries[:, 1], entries[:, 0]))
-    rows, columns = entries[order, 0], entries[order, 1]
-    positions = np.arange(nse)
-    upper = columns >= rows
-    has_diagonal = np.zeros(size, dtype=bool)
-    has_diagonal[rows[columns == rows]] = True
-    missing = np.flatnonzero(~has_diagonal)
-    selected_rows = np.concatenate([rows[upper], missing])
-    selected_columns = np.concatenate([columns[upper], missing])
-    selected_positions = np.concatenate(
-        [positions[upper], np.full(missing.shape, nse, dtype=positions.dtype)]
-    )
-    final_order = np.lexsort((selected_columns, selected_rows))
-    indptr = np.zeros(size + 1, dtype=np.int32)
-    np.cumsum(np.bincount(selected_rows, minlength=size), out=indptr[1:])
-    selection = _UpperTriangle(
-        indptr,
-        selected_columns[final_order].astype(np.int32),
-        selected_positions[final_order],
-    )
-    for array in selection:
-        array.flags.writeable = False
-    return selection
+    operator = convert_to_sparse_operator(operator, "Pardiso")
+    _reject_complex(operator.matrix.dtype)
+    matrix_bcsr = sort_to_bcsr(operator, "Pardiso")
+    indptr, indices, values = extract_csr_arrays(matrix_bcsr)
+    return indptr, indices, values.astype(jnp.float64), matrix_bcsr.shape
 
 
 def _symmetric_tag(
     operator: AbstractLinearOperator, tag: object | None, nse: int
-) -> _ContentPatternTag | None:
+) -> ContentSparsityPatternTag | None:
     """The tag to select the upper triangle with, or None if `operator` is factored as is.
 
     The symmetric matrix types need the pattern on the host. An operator that is tagged
@@ -200,23 +132,11 @@ def _symmetric_tag(
     """
     if not lx.is_symmetric(operator):
         return None
-    if not isinstance(tag, _ContentPatternTag) or tag.indices.shape[0] != nse:
+    if not isinstance(tag, ContentSparsityPatternTag) or tag.indices.shape[0] != nse:
         return None
     if tag.shape[0] != tag.shape[1]:
         return None
     return tag
-
-
-def _upper_triangle_csr(csr: "_CSR", tag: _ContentPatternTag) -> "_CSR":
-    """The upper triangle of a sorted CSR matrix, gathering its values on the device."""
-    selection = upper_triangle_selection(tag)
-    _, _, values = csr
-    padded = jnp.concatenate([values, jnp.zeros((1,), values.dtype)])
-    return (
-        jnp.asarray(selection.indptr),
-        jnp.asarray(selection.indices),
-        padded[jnp.asarray(selection.gather)],
-    )
 
 
 def _matrix_type(pmj: Any, symmetric: bool) -> Any:
@@ -241,7 +161,7 @@ def _factorization_inputs(
     symmetric. A symmetric matrix is reduced to its upper triangle. Pass `symmetric` to
     follow an existing state, and None to decide from the operator's tags.
     """
-    sparse = sparse_operator(operator, "Pardiso")
+    sparse = convert_to_sparse_operator(operator, "Pardiso")
     indptr, indices, values, shape = _extract_csr(sparse)
     csr = (indptr, indices, values)
     pattern_tag = tag if symmetric else None
@@ -249,8 +169,13 @@ def _factorization_inputs(
         pattern_tag = _symmetric_tag(operator, tag, values.shape[0])
     if pattern_tag is None:
         return sparse, csr, shape, False
-    assert isinstance(pattern_tag, _ContentPatternTag)
-    return sparse, _upper_triangle_csr(csr, pattern_tag), shape, True
+    assert isinstance(pattern_tag, ContentSparsityPatternTag)
+    return (
+        sparse,
+        gather_upper_triangle(csr, select_upper_triangle(pattern_tag)),
+        shape,
+        True,
+    )
 
 
 def _read_diagnostics(iparm: Array, size: int, symmetric: bool) -> SolverDiagnostics:
@@ -487,7 +412,7 @@ class Pardiso(AbstractLinearSolver[_PardisoState]):
         )
 
     def init_symbolic(
-        self, sparsity: _Sparsity, options: dict[str, Any] = {}
+        self, sparsity: SparsityPatternLike, options: dict[str, Any] = {}
     ) -> _PardisoState:
         """Record the pattern for reuse, deferring analysis to the first `update`.
 
@@ -497,7 +422,7 @@ class Pardiso(AbstractLinearSolver[_PardisoState]):
         factor.
         """
         del options
-        _, _, shape = _extract_pattern(sparsity)
+        shape = read_sparsity_pattern(sparsity, "Pardiso").shape
         if shape[0] != shape[1]:
             raise ValueError(
                 f"`Pardiso.init_symbolic` requires a square matrix; got shape {shape}."

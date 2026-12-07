@@ -12,7 +12,6 @@ import jax.tree_util as jtu
 import lineax as lx
 from entangle_jax import entangle
 from jax.experimental.sparse import BCOO, BCSR
-from jax.typing import DTypeLike
 from jaxtyping import Array, Inexact, Integer, PyTree
 from lineax import AbstractLinearOperator
 from lineax._solution import RESULTS, Solution
@@ -27,6 +26,13 @@ from lineax._solver.misc import (
 
 from splineax.operators._bcoo import BCOOLinearOperator
 from splineax.operators._bcsr import BCSRLinearOperator
+from splineax.operators._coercion import convert_to_sparse_operator
+from splineax.operators._sparse_formats import (
+    convert_sparsity_pattern_to_csr,
+    extract_csr_arrays,
+    transpose_bcsr,
+)
+from splineax.operators._sparsity_patterns import SparsityPatternLike
 from splineax.profiling._recording import (
     EventRecord,
     compute_scope,
@@ -36,11 +42,8 @@ from splineax.profiling._recording import (
 )
 from splineax.solvers._diagnostics import SolverDiagnostics
 from splineax.solvers._linear_solve import (
-    _Sparsity,
     operator_pattern_tag,
-    pattern_coordinates,
     profile_inputs,
-    sparse_operator,
     sparsity_pattern_tag,
     sparsity_reuse_block,
     update_then_compute,
@@ -141,13 +144,13 @@ def _mtype_id(
 
 
 def _mtype_id_for_sparsity(
-    sparsity: _Sparsity,
+    sparsity: SparsityPatternLike,
     diagnostics: bool = False,
     matrix_type: "CuDSSMatrixType | None" = None,
 ) -> int:
     """The cuDSS matrix-type id for a bare `init_symbolic` sparsity pattern.
 
-    Only the operator forms of `_Sparsity` carry lineax tags. A bare `BCOO`/`BCSR`, tag
+    Only the operator forms of `SparsityPatternLike` carry lineax tags. A bare `BCOO`/`BCSR`, tag
     or coloring carries none, so there is nothing to read and this falls back to `0`
     (general), the always-correct choice, unless the caller forces a `matrix_type`.
     """
@@ -168,7 +171,7 @@ def _operator_to_bcsr(
     else round-trips through `BCOO` so the CSR arrays come out row-major sorted, which
     cuDSS needs.
     """
-    match sparse_operator(operator, "CuDSS"):
+    match convert_to_sparse_operator(operator, "CuDSS"):
         case BCSRLinearOperator(matrix=BCSR() as matrix):
             if matrix.indices_sorted:
                 return matrix, matrix.shape
@@ -184,56 +187,7 @@ def _extract_csr(operator: AbstractLinearOperator) -> tuple[_CSR, tuple[int, ...
     `complex64`, and `complex128` directly, so there is no upcast, unlike `KLU`/`Pardiso`.
     """
     bcsr, shape = _operator_to_bcsr(operator)
-    offsets = bcsr.indptr.astype(jnp.int32)
-    columns = bcsr.indices.astype(jnp.int32)
-    # Stop gradients on the values before they reach `analyze`/`factorize`. The gradient
-    # with respect to the matrix flows through the operator lineax carries, not through
-    # the factorization, which is a constant.
-    values = jax.lax.stop_gradient(bcsr.data)
-    return (offsets, columns, values), tuple(shape)
-
-
-def _pattern_to_csr(
-    sparsity: _Sparsity,
-) -> tuple[_CSR, tuple[int, ...]]:
-    """Read a sparsity pattern's sorted CSR triple and shape, filling in dummy values.
-
-    A tag, a tagged lineax operator and the coloring forms carry the pattern host-side,
-    so the indices are read there rather than materialising anything. Forms that carry
-    real values (a `BCOO`, `BCSR`, or their operators) pass those through, so
-    `init_symbolic` can analyze with representative numbers and pin the dtype. A pattern
-    without values gets `1.0` filled in and the dtype defaults to `float64`. Either way
-    every later solve refactors with the operator's real values.
-    """
-    coordinates = pattern_coordinates(sparsity, "CuDSS")
-    values = coordinates.values
-    dtype = values.dtype if values is not None else jnp.float64
-    csr = _coo_to_csr(
-        coordinates.rows, coordinates.columns, coordinates.shape, values, dtype=dtype
-    )
-    return csr, coordinates.shape
-
-
-def _coo_to_csr(
-    rows: Integer[Array, " nse"],
-    cols: Integer[Array, " nse"],
-    shape: tuple[int, ...],
-    values: Inexact[Array, " nse"] | None,
-    *,
-    dtype: DTypeLike,
-) -> _CSR:
-    """Convert a COO `(row, col)` pattern to a sorted CSR `(offsets, columns, values)`.
-
-    `values` is optional because a bare sparsity pattern carries no numbers. When
-    omitted, `1.0` fills in: the symbolic analysis this feeds only needs some
-    representative values to run, not meaningful ones.
-    """
-    if values is None:
-        values = jnp.ones(rows.shape[0], dtype=dtype)
-    else:
-        values = values.astype(dtype)
-    bcsr = BCSR.from_bcoo(BCOO((values, jnp.stack([rows, cols], axis=1)), shape=shape))
-    return bcsr.indptr.astype(jnp.int32), bcsr.indices.astype(jnp.int32), bcsr.data
+    return extract_csr_arrays(bcsr), tuple(shape)
 
 
 def _maybe_release(cudss: Any, token: "FactorToken") -> bool:
@@ -400,29 +354,6 @@ def _read_diagnostics(
         positive=positive,
         negative=negative,
         perturbed_pivots=perturbed_pivots,
-    )
-
-
-def _transpose_csr(
-    offsets: Integer[Array, " n+1"],
-    columns: Integer[Array, " nse"],
-    values: Inexact[Array, " nse"],
-    shape: tuple[int, ...],
-) -> _CSR:
-    """Transpose a CSR triple by rebuilding it through `BCOO`/`BCSR`.
-
-    cuDSS has no native transpose solve (see the `CuDSS` class docstring), so a general
-    (non-symmetric) matrix needs a genuinely re-analyzed and re-factorized `A^T`, not
-    just metadata. `BCSR` has no `.T`, so this round-trips through `BCOO`, the same way
-    `BCSRLinearOperator.transpose` does.
-    """
-    bcsr = BCSR((values, columns, offsets), shape=shape)
-    bcoo_T = bcsr.to_bcoo().T
-    bcsr_T = BCSR.from_bcoo(bcoo_T)
-    return (
-        bcsr_T.indptr.astype(jnp.int32),
-        bcsr_T.indices.astype(jnp.int32),
-        bcsr_T.data,
     )
 
 
@@ -689,7 +620,7 @@ class CuDSS(AbstractLinearSolver[_CuDSSState]):
             raise ValueError(
                 "`CuDSS` may only be used for linear solves with square matrices"
             )
-        sparse = sparse_operator(operator, "CuDSS")
+        sparse = convert_to_sparse_operator(operator, "CuDSS")
         csr, shape = _extract_csr(sparse)
         csr = record_boundary(csr)
         # Analyze then factorize right away, so the state is ready to solve and reusable
@@ -710,7 +641,7 @@ class CuDSS(AbstractLinearSolver[_CuDSSState]):
         )
 
     def init_symbolic(
-        self, sparsity: _Sparsity, options: dict[str, Any] = {}
+        self, sparsity: SparsityPatternLike, options: dict[str, Any] = {}
     ) -> _CuDSSState:
         """Analyze a sparsity pattern into an analyzed-only state, no values folded in.
 
@@ -721,7 +652,7 @@ class CuDSS(AbstractLinearSolver[_CuDSSState]):
         must be concrete here, not a traced value.
         """
         del options
-        csr, shape = _pattern_to_csr(sparsity)
+        csr, shape = convert_sparsity_pattern_to_csr(sparsity, "CuDSS")
         if shape[0] != shape[1]:
             raise ValueError(
                 f"`CuDSS.init_symbolic` requires a square matrix; got shape {shape}."
@@ -808,7 +739,7 @@ class CuDSS(AbstractLinearSolver[_CuDSSState]):
         through `_refactorize_or_factorize`. Under every other reordering cuDSS runs the
         same phase for both, so a plain `factorize` costs no more.
         """
-        sparse = sparse_operator(operator, "CuDSS")
+        sparse = convert_to_sparse_operator(operator, "CuDSS")
         (_, _, values), shape = _extract_csr(sparse)
         values = values.astype(state.token.dtype)
         cudss = _spineax_cudss()
@@ -886,8 +817,12 @@ class CuDSS(AbstractLinearSolver[_CuDSSState]):
             # General matrix: A^T needs a genuinely re-analyzed, re-factorized token,
             # since cuDSS has no native transpose solve.
             cudss = _spineax_cudss()
-            csr_T = _transpose_csr(
-                token.offsets, token.columns, token.values, state.shape
+            csr_T = extract_csr_arrays(
+                transpose_bcsr(
+                    BCSR(
+                        (token.values, token.columns, token.offsets), shape=state.shape
+                    )
+                )
             )
             csr_T = _record_operation(
                 csr_T,

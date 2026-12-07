@@ -48,6 +48,8 @@ from lineax._solution import RESULTS
 from lineax._solve import AbstractLinearSolver
 from lineax._solver.misc import preconditioner_and_y0
 
+from splineax.operators._coercion import prepare_solver_state_operator
+from splineax.operators._sparsity_patterns import SparsityPatternLike
 from splineax.profiling._recording import compute_scope, record_operation
 from splineax.solvers._control_flow import (
     TrackingSolverState,
@@ -57,10 +59,8 @@ from splineax.solvers._control_flow import (
 from splineax.solvers._diagnostics import SolverDiagnostics
 from splineax.solvers._linear_solve import (
     SparseLinearSolver,
-    _Sparsity,
     operator_pattern_tag,
     sparsity_reuse_block,
-    state_operator,
 )
 
 _StateT = TypeVar("_StateT")
@@ -139,7 +139,7 @@ class Richardson(AbstractLinearSolver[_RichardsonState]):
         self, operator: AbstractLinearOperator, options: dict[str, Any]
     ) -> _RichardsonState:
         del options
-        return _RichardsonState(state_operator(operator))
+        return _RichardsonState(prepare_solver_state_operator(operator))
 
     def compute(
         self,
@@ -494,7 +494,7 @@ def _initial_state(
     """A state whose factorization matches `operator`."""
     return HybridState(
         inner_state,
-        None if operator is None else state_operator(operator),
+        None if operator is None else prepare_solver_state_operator(operator),
         jnp.array(False),
         jnp.array(0, dtype=jnp.int32),
         jnp.array(False),
@@ -628,7 +628,7 @@ class HybridDirectIterative(AbstractLinearSolver[HybridState[Any]]):
         return _initial_state(self.direct.init(operator, options), operator)
 
     def init_symbolic(
-        self, sparsity: _Sparsity, options: dict[str, Any] = {}
+        self, sparsity: SparsityPatternLike, options: dict[str, Any] = {}
     ) -> HybridState[Any]:
         """Analyze a sparsity pattern through the direct solver.
 
@@ -684,7 +684,9 @@ class HybridDirectIterative(AbstractLinearSolver[HybridState[Any]]):
             # The factorization stays as it is until the solve shows that it is too far
             # off, see `_solve`.
             updated_state = dataclasses.replace(
-                state, operator=state_operator(operator), stale=jnp.array(True)
+                state,
+                operator=prepare_solver_state_operator(operator),
+                stale=jnp.array(True),
             )
         with compute_scope(vector, after=updated_state) as vector:
             solution, result, stats, new_state = self._solve(

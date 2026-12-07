@@ -31,11 +31,12 @@ from lineax._solution import RESULTS
 
 import splineax as splx
 from splineax import HybridDirectIterative, IterativeRefinement, ProfileRecord
+from splineax.operators._sparsity_patterns import SparsityPatternLike
 from splineax.profiling._recording import (
     _active,
     record_operation,
 )
-from splineax.solvers._linear_solve import SparseLinearSolver, _Sparsity
+from splineax.solvers._linear_solve import SparseLinearSolver
 
 from ...conftest import SparseSolverCase
 from .conftest import RIGHT_HAND_SIDE, SQUARE_MATRIX, OperatorFactory
@@ -487,7 +488,7 @@ class _JacobiSolver(lx.AbstractLinearSolver[_JacobiState]):
         return True
 
     def init_symbolic(
-        self, sparsity: _Sparsity, options: dict[str, Any] = {}
+        self, sparsity: SparsityPatternLike, options: dict[str, Any] = {}
     ) -> _JacobiState:
         """Not supported: a dense Jacobi sweep has no sparsity pattern to analyze."""
         raise NotImplementedError(

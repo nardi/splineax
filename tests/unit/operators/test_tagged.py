@@ -21,8 +21,8 @@ from splineax import (
     sparsity_pattern_tag,
 )
 from splineax.operators._sparsity_pattern_tags import (
-    _ContentPatternTag,
-    find_pattern_tag,
+    ContentSparsityPatternTag,
+    select_sparsity_pattern_tag,
 )
 
 
@@ -101,7 +101,7 @@ def test_plain_tag_colors_in_the_operator_direction(
     tag = sparsity_pattern_tag(
         BCOO.fromdense(dense_jacobian(banded_function, EVALUATION_POINT))
     )
-    assert isinstance(tag, _ContentPatternTag)
+    assert isinstance(tag, ContentSparsityPatternTag)
     operator = lx.JacobianLinearOperator(
         banded_function, EVALUATION_POINT, tags=tag, jac=jac
     )
@@ -109,7 +109,7 @@ def test_plain_tag_colors_in_the_operator_direction(
     np.testing.assert_allclose(
         materialised.as_matrix(), dense_jacobian(banded_function, EVALUATION_POINT)
     )
-    assert tag.jacobian_coloring(jac).mode == mode
+    assert tag.get_jacobian_coloring(jac).mode == mode
 
 
 def test_tag_coloring_wins_over_the_operator_direction() -> None:
@@ -278,7 +278,7 @@ def test_linearised_operator_keeps_its_tag() -> None:
     operator = lx.JacobianLinearOperator(banded_function, EVALUATION_POINT, tags=tag)
     linearised = lx.linearise(operator)
     assert isinstance(linearised, lx.FunctionLinearOperator)
-    assert find_pattern_tag(linearised.tags) == tag
+    assert select_sparsity_pattern_tag(linearised.tags) == tag
     np.testing.assert_allclose(
         materialise_as_bcoo(linearised).as_matrix(),
         dense_jacobian(banded_function, EVALUATION_POINT),
