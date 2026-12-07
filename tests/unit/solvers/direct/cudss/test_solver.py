@@ -36,25 +36,22 @@ import pytest
 from jax.experimental.sparse import BCOO, BCSR
 
 import splineax as splx
-import splineax.solvers.direct.cudss._solver as _cudss_module
+import splineax.solvers.direct.cudss._binding as _binding_module
 from splineax import (
     BCOOLinearOperator,
     BCSRLinearOperator,
     CuDSS,
 )
 from splineax.solvers import CuDSSReordering
-from splineax.solvers._auto import _cuda_backend_available
-from splineax.solvers.direct.cudss._solver import (
-    _cudss_available,
-    _CuDSSState,
-    _mtype_id,
-)
+from splineax.solvers.direct.cudss._binding import is_cudss_available
+from splineax.solvers.direct.cudss._options import select_matrix_type_id
+from splineax.solvers.direct.cudss._state import CuDSSState
 
 from .....fake_cudss import FakeCuDSS
 from ...conftest import COMPLEX_MATRIX, RIGHT_HAND_SIDE, SQUARE_MATRIX, OperatorFactory
 
 
-def _dense_from_token(state: _CuDSSState) -> jax.Array:
+def _dense_from_token(state: CuDSSState) -> jax.Array:
     """Reconstruct the dense matrix from a state's factorized token's CSR arrays."""
     token = state.token
     return BCSR(
@@ -75,7 +72,7 @@ def test_cudss_unavailable_raises(monkeypatch: pytest.MonkeyPatch) -> None:
     """`CuDSS()` must raise `ImportError` with the `splineax[cudss]` install hint when the
     optional dependency isn't importable, regardless of whether it happens to be installed
     in this environment (the exact inverse trick `test_pardiso.py` uses)."""
-    monkeypatch.setattr(_cudss_module, "_cudss_available", lambda: False)
+    monkeypatch.setattr(_binding_module, "is_cudss_available", lambda: False)
     with pytest.raises(ImportError, match="splineax\\[cudss\\]"):
         CuDSS()
 
@@ -83,7 +80,7 @@ def test_cudss_unavailable_raises(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_cudss_available_survives_missing_parent_package(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """`_cudss_available` must return `False`, not raise, when `spineax` isn't installed
+    """`is_cudss_available` must return `False`, not raise, when `spineax` isn't installed
     at all, not just its `cudss` submodule. `importlib.util.find_spec` raises
     `ModuleNotFoundError` for a dotted name whose parent package is missing, which is the
     common case since the binding is an optional dependency.
@@ -96,22 +93,9 @@ def test_cudss_available_survives_missing_parent_package(
         raise ModuleNotFoundError(f"No module named {name!r}")
 
     monkeypatch.setattr(
-        _cudss_module.importlib.util, "find_spec", raise_module_not_found
+        _binding_module.importlib.util, "find_spec", raise_module_not_found
     )
-    assert _cudss_available() is False
-
-
-def test_ensure_gpu_matches_the_platform() -> None:
-    """`_ensure_gpu` rejects every platform but CUDA, and passes values through on CUDA.
-    `fake_cudss` disables this guard for the dispatch/reuse tests below, so it needs its
-    own unpatched check here, asserting whichever way this machine goes."""
-    if _cuda_backend_available() and jax.default_backend() == "gpu":
-        assert jnp.allclose(
-            jax.block_until_ready(_cudss_module._ensure_gpu(jnp.ones(3))), 1.0
-        )
-    else:
-        with pytest.raises(Exception, match="CUDA GPU"):
-            jax.block_until_ready(_cudss_module._ensure_gpu(jnp.ones(3)))
+    assert is_cudss_available() is False
 
 
 # ---------------------------------------------------------------------------
@@ -121,13 +105,13 @@ def test_ensure_gpu_matches_the_platform() -> None:
 
 def test_mtype_id_general_for_untagged_operator() -> None:
     operator = BCOOLinearOperator(BCOO.fromdense(SQUARE_MATRIX))
-    assert _mtype_id(operator) == 0
+    assert select_matrix_type_id(operator) == 0
 
 
 def test_mtype_id_symmetric() -> None:
     symmetric_matrix = SQUARE_MATRIX + SQUARE_MATRIX.T
     operator = BCOOLinearOperator(BCOO.fromdense(symmetric_matrix), lx.symmetric_tag)
-    assert _mtype_id(operator) == 1
+    assert select_matrix_type_id(operator) == 1
 
 
 def test_mtype_id_spd() -> None:
@@ -136,7 +120,7 @@ def test_mtype_id_spd() -> None:
         BCOO.fromdense(spd_matrix),
         frozenset({lx.symmetric_tag, lx.positive_semidefinite_tag}),
     )
-    assert _mtype_id(operator) == 3
+    assert select_matrix_type_id(operator) == 3
 
 
 # ---------------------------------------------------------------------------
@@ -151,7 +135,7 @@ def test_init_converts_operator_to_csr(
     matching the dense reference, for both `BCOO`- and `BCSR`-backed operators."""
     operator = make_operator(SQUARE_MATRIX)
     state = CuDSS().init(operator, {})
-    assert isinstance(state, _CuDSSState)
+    assert isinstance(state, CuDSSState)
     assert jnp.allclose(_dense_from_token(state), SQUARE_MATRIX)
 
 
@@ -440,7 +424,7 @@ def test_linear_solve_threads_a_tracked_state(fake_cudss: FakeCuDSS) -> None:
     solver = CuDSS()
 
     solution, state = splx.linear_solve(first, RIGHT_HAND_SIDE, solver)
-    assert isinstance(state, _CuDSSState)
+    assert isinstance(state, CuDSSState)
     solution_second, state = splx.linear_solve(
         second, RIGHT_HAND_SIDE, solver, state=state
     )

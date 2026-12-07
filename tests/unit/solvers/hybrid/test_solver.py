@@ -45,9 +45,9 @@ from splineax import (
     RichardsonOptions,
     Spsolve,
 )
-from splineax.solvers._linear_solve import SparseLinearSolver
-from splineax.solvers.direct._pardiso import _pardiso_available
-from splineax.solvers.hybrid._solver import HybridState
+from splineax.solvers._protocols import SparseLinearSolver
+from splineax.solvers.direct._pardiso import is_pardiso_available
+from splineax.solvers.hybrid._state import HybridState
 
 from ..conftest import RIGHT_HAND_SIDE, SQUARE_MATRIX, OperatorFactory
 
@@ -386,7 +386,7 @@ _TOLERANCE = 1e-10
 def direct(request: pytest.FixtureRequest, enable_x64: None) -> splx.SparseLinearSolver:
     """The direct solver under test, with x64 enabled as `KLU` and `Pardiso` need."""
     if request.param == "pardiso":
-        if not _pardiso_available():
+        if not is_pardiso_available():
             pytest.skip("The optional `pardiso-mkl-jax` dependency is not installed.")
         return splx.Pardiso()
     return KLU()
