@@ -1,4 +1,4 @@
-"""Contains the checks that the direct solvers run on operators and solver states.
+"""Contains checks that the direct solvers run on operators and solver states.
 
 Each direct solver factorizes a square matrix, so it checks its input in `init` and
 `init_symbolic`. Each one also needs matrix values to solve. The checks are in a shared

@@ -111,8 +111,8 @@ class _RecordCallback:
         return np.zeros(np.shape(token), dtype=np.int32)
 
     def fire(self, values: Mapping[str, np.ndarray]) -> None:
-        """Append the records that one firing creates into the active profile, if one is
-        entered."""
+        """Append the records that one firing creates into the active profile, if there
+        is one."""
         batch_shape = np.broadcast_shapes(
             (),
             *(

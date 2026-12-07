@@ -27,8 +27,8 @@ Every solver in this package exposes the same small API.
 - `solution, result, stats, state = solver.update_and_compute(state, operator, vector,
   options)` updates the solver state and performs a linear solve in one call. A solver
   can use it to decide what to rebuild based on the result that the solve returns. This
-  is the API `splineax.linear_solve` calls, and a solver that does not do anything
-  special may implement it by simply calling `update` and `compute` in sequence.
+  is the API `splineax.linear_solve` calls, and a solver with no post-solve
+  decision can implement it by calling `update`, then `compute`.
 - `state.release()` frees the memory that the state holds once you no longer use the
   state. It is optional, and it has no effect for solvers whose state has no memory.
 - `state = state.track(solution)` records that a solution depends on the state, so XLA

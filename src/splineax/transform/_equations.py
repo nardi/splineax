@@ -1,10 +1,10 @@
-"""Contains the functions that find and read the `linear_solve_p` equations in a jaxpr
-and bind them again.
+"""Contains helpers that find a `linear_solve_p` equation in a jaxpr, read its arguments,
+and bind `linear_solve_p` with the threaded solver state.
 
-The interpreter and the handlers find a solve, read its arguments and bind it again with
-other arguments. These functions do not interpret a jaxpr, so each other module in the
-transform can import them. The module also contains the type aliases that the transform
-uses.
+The interpreter and the handlers find a solve, read its arguments, and bind
+`linear_solve_p` with the threaded state. These functions do not interpret a jaxpr, so
+each other module in the transform can import them. The module also contains the type
+aliases that the transform uses.
 """
 
 from collections.abc import Callable, Sequence

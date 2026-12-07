@@ -1,5 +1,5 @@
-"""Contains the options that select the iterative solver that `HybridDirectIterative`
-uses.
+"""Contains iterative solver option classes, used to select which Lineax iterative solver
+`HybridDirectIterative` runs and with which settings.
 
 The `build` method of each option class creates one Lineax solver, with the tolerance
 and the maximum number of steps that `HybridDirectIterative` passes. The classes do not

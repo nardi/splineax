@@ -1,5 +1,4 @@
-"""Contains the logic that decides when `HybridDirectIterative` reuses a stale
-factorization.
+"""Contains rules on reuse of stale factorizations for `HybridDirectIterative`.
 
 A solve with a new operator can first try the factorization for an earlier operator,
 which is a stale factorization. The functions in this module decide when a solve tries

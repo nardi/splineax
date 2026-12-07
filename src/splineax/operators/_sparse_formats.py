@@ -1,4 +1,4 @@
-"""Contains the conversions between the sparse formats that the native solver libraries
+"""Contains conversions between the sparse formats that the native solver libraries
 read.
 
 klujax reads COO arrays, and pardiso_mkl_jax, spineax and `jax.experimental.sparse` read

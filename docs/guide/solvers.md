@@ -1,9 +1,9 @@
 # Solvers
 
-`splineax` provides five sparse direct solvers, plus
-[`HybridDirectIterative`][splineax.HybridDirectIterative], which pairs any of them with
-an iterative solver. All implement Lineax's `AbstractLinearSolver` interface (so they
-work with `lineax.linear_solve`) and the
+`splineax` provides four sparse direct solvers, an automatic selector that chooses one
+of them, and [`HybridDirectIterative`][splineax.HybridDirectIterative], which pairs a
+direct solver with an iterative solver. All implement Lineax's `AbstractLinearSolver`
+interface (so they work with `lineax.linear_solve`) and the
 [`SparseLinearSolver`][splineax.SparseLinearSolver] protocol (to support factorization
 reuse, see [Stateful solves](stateful.md)). All handle **square, nonsingular** operators
 only.
@@ -248,7 +248,7 @@ little between updates, the factorization that was created from the previous mat
 be used to provide an approximate inverse for the next one. This means that it can serve
 as a good preconditioner for an iterative solver. `HybridDirectIterative` tries to
 exploit this by pairing a direct solver with an iterative solver, and using the direct
-solver as the preconditioner for the iterative one. To limit the amount of (expensive)
+solver as the preconditioner for the iterative one. To limit the number of (expensive)
 factorization operations required, it first tries to use the preconditioned iterative
 solve, and only when that is not successful updates the factorization.
 
@@ -283,9 +283,10 @@ for step in range(3):
 state.release()
 ```
 
-The first solve will factor the matrix, after which the following ones will try the old
-factorization first, giving up after a small amount of steps (`max_steps_stale`). If the
-iteration gets within solution tolerance, it keeps the old factorization. If it does not
+The first solve will factor the matrix, after which the following ones will try the
+stale factorization first (the one kept from an earlier matrix), giving up after a small
+number of steps (`max_steps_stale`). If the iteration gets within solution tolerance, it
+keeps the stale factorization. If it does not
 converge (in time), it will factor the new matrix and then run the iterative solver with
 a higher step cap (`max_steps`). Every solution is checked against the true residual
 `||b - A x|| <= tol * ||b||`. A solve that fails even after creating a new factorization
@@ -304,8 +305,8 @@ plain `update` always creates a new factorization, and so does a differentiated 
 
 The `iterative` argument selects the iterative solver, with the options that belong to
 it. Every option type has the step caps `max_steps` (for a factorization that was
-created from the current matrix) and `max_steps_stale` (for a factorization that was
-created from an earlier matrix, kept low).
+created from the current matrix) and `max_steps_stale` (for a stale factorization, kept
+low).
 
 | Options | Method | Operator |
 | --- | --- | --- |
@@ -318,7 +319,7 @@ created from an earlier matrix, kept low).
 is `GMRESOptions`. `RichardsonOptions` iteratively applies the direct solver on the
 residual error after solving, which is also called *iterative refinement*. Each of its
 steps costs one back-substitution and one matrix-vector product. The Krylov methods can
-converge when the old factorization is too far off for Richardson iteration.
+converge when the stale factorization is too far off for Richardson iteration.
 
 ### Reuse options
 

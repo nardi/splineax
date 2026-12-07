@@ -4,7 +4,7 @@
 `lineax.linear_solve` with a *solver*. The only difference is that the operator contains
 a sparse matrix and the solver is a sparse solver.
 
-## Solving a system
+## A single solve
 
 ```python
 import jax.numpy as jnp
@@ -66,7 +66,7 @@ xs = jax.vmap(solve)(bs)
 jacobian = jax.jacrev(solve)(b)
 ```
 
-## Reusing work across right-hand sides
+## Reuse across right-hand sides
 
 It is common to solve `Ax = b` for the same `A` and many different `b`. Lineax lets you
 compute the operator-only part once with `init`, then reuse the resulting `state`:

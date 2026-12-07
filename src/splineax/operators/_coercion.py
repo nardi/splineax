@@ -1,5 +1,5 @@
-"""Contains the functions that convert the operators that the solvers accept into sparse
-operators.
+"""Contains operator coercion functions that convert a sparse or sparsity-tagged operator
+into a `BCOO`- or `BCSR`-backed sparse operator.
 
 A direct solver accepts a `BCOOLinearOperator`, a `BCSRLinearOperator`, or a Lineax
 operator with a sparsity-pattern tag. The functions here convert such an operator into a

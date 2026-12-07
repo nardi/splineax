@@ -1,4 +1,4 @@
-"""Contains the control flow functions that the solvers use for decisions at run time.
+"""Contains control flow functions that the solvers use for run-time decisions.
 
 A solver decides at run time whether it refactorizes, so the decision is a traced
 boolean. The functions in this module run a computation, or select a result, by that

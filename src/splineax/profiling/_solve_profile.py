@@ -1,7 +1,7 @@
 """Defines `SolveProfile`, the log that contains the solver operations, and the
 functions that create one.
 
-A `SolveProfile` collects the solver operation records while it is entered.
+A `SolveProfile` collects the solver operation records while it is active.
 `profile_solves` returns a function that collects the records that each call creates
 into a new profile.
 """
@@ -22,12 +22,12 @@ _SEQUENCE_STARTS = frozenset({"init", "init_symbolic"})
 
 
 class SolveProfile:
-    """A log containing the solver operations that run while the profile is entered.
+    """A log containing the solver operations that run while the profile is active.
 
     Create one with `create_solve_profile`. `SolveProfile` is a context manager.
     Entering it (`with profile:`) makes it the active profile on this thread, so every
-    operation that is recorded while it is entered is appended to it. An operation that
-    is recorded outside any `with` block, or while another profile is entered, is not
+    operation that is recorded while it is active is appended to it. An operation that
+    is recorded outside any `with` block, or while another profile is active, is not
     appended. A profile can be entered more than once, and each time it collects more
     records.
 

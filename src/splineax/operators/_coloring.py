@@ -1,5 +1,5 @@
-"""Contains the functions that convert Jacobian coloring directions between the names
-that asdex and Lineax use.
+"""Contains helpers that convert Jacobian coloring directions between asdex and Lineax
+names.
 
 asdex computes the colorings, and names their directions `"fwd"` and `"rev"`. Lineax
 names them `"fwd"` and `"bwd"`. This module converts between the two names, and moves a

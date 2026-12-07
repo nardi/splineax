@@ -1,4 +1,4 @@
-"""Contains the functions that decide whether a direct solver can keep its symbolic
+"""Contains functions that decide whether a direct solver can keep its symbolic
 analysis.
 
 A direct solver analyzes the matrix sparsity pattern once, and keeps the analysis for

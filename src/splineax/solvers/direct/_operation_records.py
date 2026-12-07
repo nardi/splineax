@@ -1,5 +1,4 @@
-"""Contains the functions that record the `init` and `update` operations that the direct
-solvers run.
+"""Contains functions that record a direct solver's `init` and `update` operations.
 
 The functions are in a shared module, so that a solve profile shows the same fields for
 each direct solver.

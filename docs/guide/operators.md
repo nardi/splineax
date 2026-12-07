@@ -12,7 +12,7 @@ has one operator for each JAX sparse format.
 Both contain a two-dimensional sparse matrix that has the shape `(a, b)`. `mv` takes a
 vector that has the shape `(b,)` and returns a vector that has the shape `(a,)`.
 
-## Constructing operators
+## Operator construction
 
 ```python
 import jax.numpy as jnp

@@ -1,5 +1,5 @@
-"""Contains the functions that search, bind and prune the jaxprs that the transform
-reads or traces.
+"""Contains helpers that search a jaxpr for a selected solve, bind an equation's primitive
+with new operands, and prune dead equations.
 
 These functions do not read the solver state. Two of them call the private JAX functions
 `dce_jaxpr` and `separate_consts`. This module is the only module in the transform that

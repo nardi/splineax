@@ -76,5 +76,5 @@ def find_callback_profile() -> "SolveProfile | None":
 
 
 def profiling_active() -> bool:
-    """Return whether a `SolveProfile` is entered on this thread."""
+    """Return whether a `SolveProfile` is active on this thread."""
     return bool(_read_profile_stack())

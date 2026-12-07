@@ -30,7 +30,7 @@ It provides:
   which selects an appropriate solver based on platform and settings, and
   [`HybridDirectIterative`][splineax.HybridDirectIterative], which combines a direct
   solver with an iterative solver that uses the factorization as its preconditioner. It
-  can reuse an old factorization for new operators, and
+  can reuse a stale factorization for new operators, and
   [`IterativeRefinement`][splineax.IterativeRefinement] is a special case of it.
 - **Lineax code interop**:
   [`thread_solver_state`][splineax.thread_solver_state] rewrites a function that

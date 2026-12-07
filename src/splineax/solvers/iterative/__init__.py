@@ -1,5 +1,5 @@
-"""Contains the `Richardson` solver and the options for the iterative solvers that
-`HybridDirectIterative` uses.
+"""Contains `Richardson` and iterative solver option classes, used to select which Lineax
+iterative solver `HybridDirectIterative` runs.
 
 The package contains no factorization code. `HybridDirectIterative` in the `hybrid`
 package combines these iterative solvers with a direct solver.
