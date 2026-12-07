@@ -32,6 +32,7 @@ from lineax._solver.misc import (
 
 from splineax._devices import ensure_device_platform
 from splineax._dtypes import is_complex_dtype
+from splineax._singleton import Singleton
 from splineax._typing import SolverOptions, SolveStatistics
 from splineax.operators._coercion import convert_to_sparse_operator
 from splineax.operators._sparse_formats import (
@@ -159,7 +160,7 @@ def _extract_csr(
     return (indptr, indices, values.astype(jnp.float64)), matrix_bcsr.shape
 
 
-class _FullMatrix(eqx.Module):
+class _FullMatrix(Singleton):
     """Factor all entries in the matrix as a nonsymmetric matrix."""
 
 
@@ -170,7 +171,7 @@ class _UpperTriangle(eqx.Module):
     """The full matrix tag, which selects the entries in the upper triangle."""
 
 
-class _InferSymmetryFromTags(eqx.Module):
+class _InferSymmetryFromTags(Singleton):
     """Select the factored triangle from the tags that the operator has."""
 
 

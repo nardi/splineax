@@ -12,6 +12,7 @@ import equinox as eqx
 import jax.numpy as jnp
 from lineax import AbstractLinearOperator
 
+from splineax._singleton import Singleton
 from splineax._typing import SolverOptions
 from splineax.operators._coercion import (
     convert_to_sparse_operator,
@@ -27,7 +28,7 @@ from splineax.profiling._recording import record_operation
 from splineax.solvers.direct._operation_records import collect_profile_inputs
 
 
-class SymbolicAnalysisReusable(eqx.Module):
+class SymbolicAnalysisReusable(Singleton):
     """The result that `check_symbolic_analysis_reuse` returns if the operator has the
     analyzed sparsity pattern."""
 
@@ -58,7 +59,7 @@ def check_symbolic_analysis_reuse(
     return SymbolicAnalysisReusable()
 
 
-class SymbolicAnalysisOnly(eqx.Module):
+class SymbolicAnalysisOnly(Singleton):
     """The factorization field value in a solver state that has no matrix values.
 
     A state from `init_symbolic` has the analysis for a sparsity pattern, but no matrix

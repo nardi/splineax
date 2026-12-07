@@ -6,14 +6,14 @@ solver state while the interpreter runs. `NoSolverState` is the solver state bef
 first solve.
 """
 
-import equinox as eqx
 from jaxtyping import PyTree
 from lineax import AbstractLinearSolver
 
+from splineax._singleton import Singleton
 from splineax.transform._equations import SolverFilter, matches_solver_filter
 
 
-class NoSolverState(eqx.Module):
+class NoSolverState(Singleton):
     """The solver state before the first threaded solve.
 
     It has no leaves, like `None`, so a loop carry that contains it keeps its structure.
@@ -41,7 +41,7 @@ class ThreadedSolverState:
 
     def require_prior_solver_state(self, region: str) -> None:
         """Raise an error if no solver state exists for the first carry in `region`."""
-        if isinstance(self.solver_state, NoSolverState):
+        if self.solver_state == NoSolverState():
             raise NotImplementedError(
                 f"`thread_solver_state` cannot thread a solver state into a `{region}` "
                 "before a solve has created one. Solve once before it, or pass an "
@@ -51,5 +51,5 @@ class ThreadedSolverState:
     def adopt_nested_solver_state(self, nested: "ThreadedSolverState") -> None:
         """Set the solver state to the solver state that `nested` has, unless `nested`
         has no solver state."""
-        if not isinstance(nested.solver_state, NoSolverState):
+        if nested.solver_state != NoSolverState():
             self.solver_state = nested.solver_state

@@ -233,7 +233,7 @@ def test_init_symbolic_defers_analysis() -> None:
     carries no token, and the first `update` runs analyze and factor."""
     solver = Pardiso()
     state = solver.init_symbolic(BCOO.fromdense(SQUARE_MATRIX))
-    assert isinstance(state.factorization, SymbolicAnalysisOnly)
+    assert state.factorization == SymbolicAnalysisOnly()
     operator = BCOOLinearOperator(BCOO.fromdense(SQUARE_MATRIX))
     with _spy("analyze") as analyze_calls, _spy("factor") as factor_calls:
         updated = solver.update(state, operator)

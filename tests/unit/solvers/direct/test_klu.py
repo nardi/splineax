@@ -262,7 +262,7 @@ def test_init_symbolic_defers_numeric() -> None:
     numeric one until `update` folds in an operator."""
     solver = KLU()
     state = solver.init_symbolic(BCOO.fromdense(SQUARE_MATRIX))
-    assert isinstance(state.factorization, SymbolicAnalysisOnly)
+    assert state.factorization == SymbolicAnalysisOnly()
     operator = BCOOLinearOperator(BCOO.fromdense(SQUARE_MATRIX))
     updated = solver.update(state, operator)
     assert isinstance(updated.factorization, KLUNumericFactorization)

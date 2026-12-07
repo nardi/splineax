@@ -66,7 +66,7 @@ def thread_linear_solve(
     if (
         depends_on_tangent
         and not operator_depends_on_tangent
-        and not isinstance(threaded_state.solver_state, NoSolverState)
+        and threaded_state.solver_state != NoSolverState()
         and isinstance(solver, StatefulSolver)
     ):
         # A solve that depends on a tangent is linear in its vector, so it calls

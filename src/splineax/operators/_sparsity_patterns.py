@@ -24,6 +24,8 @@ from asdex import ColoredPattern, SparsityPattern
 from jax.experimental.sparse import BCOO, BCSR
 from jaxtyping import Array, Inexact, Integer
 
+from splineax._singleton import Singleton
+
 from ._coloring import read_coloring_indices
 from ._protocols import SparseLinearOperator
 from ._sparsity_pattern_tags import (
@@ -328,12 +330,12 @@ def _match_transposed_entries(
     return ascending_order[matching_position]
 
 
-class NotTransposed(eqx.Module):
+class NotTransposed(Singleton):
     """The operator's pattern does not match the transposed pattern that a state
     analyzed."""
 
 
-class AlignedTranspose(eqx.Module):
+class AlignedTranspose(Singleton):
     """The operator's pattern is the state's pattern transposed, entry by entry.
 
     This holds for a tag and its own transpose. The operator entry `k` is the

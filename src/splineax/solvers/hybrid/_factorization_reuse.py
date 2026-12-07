@@ -13,6 +13,7 @@ import jax.numpy as jnp
 from jaxtyping import Array, Bool, Integer
 from lineax import AbstractLinearOperator
 
+from splineax._singleton import Singleton
 from splineax.operators._sparsity_pattern_tags import find_sparsity_pattern_tag
 from splineax.solvers.direct._symbolic_analysis import (
     SymbolicAnalysisReusable,
@@ -34,7 +35,7 @@ class FactorizationReuseOptions(eqx.Module):
     of steps does not cause a new factorization."""
 
 
-class FactorizationReuseDisabled(eqx.Module):
+class FactorizationReuseDisabled(Singleton):
     """The reuse setting for a `HybridDirectIterative` that factorizes each new
     operator."""
 
@@ -67,7 +68,7 @@ def is_factorization_reusable(
     pattern tag. A state without matrix values has no `previous` operator and no
     factorization.
     """
-    if isinstance(reuse_options, FactorizationReuseDisabled) or previous is None:
+    if reuse_options == FactorizationReuseDisabled() or previous is None:
         return False
     reuse = check_symbolic_analysis_reuse(
         find_sparsity_pattern_tag(previous), find_sparsity_pattern_tag(operator)
