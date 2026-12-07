@@ -36,13 +36,30 @@ interpreter only binds these values and reads them as pytree leaves. JAX has no 
 type that contains all of them, so the type is `Any`.
 """
 
+JaxprArgs = list[JaxprValue]
+"""The operand values that a handler receives for one equation."""
+
+JaxprReturn = list[JaxprValue]
+"""The output values that a handler returns for one equation."""
+
+SolverState = PyTree
+"""The solver state that a solve threads. It is an arbitrary pytree, so the type is
+`PyTree`."""
+
+RightHandSide = PyTree[Array]
+"""The right-hand side `b` of a solve."""
+
+ThrowFlag = bool
+"""The `throw` argument of `lineax.linear_solve`, which selects whether a failed solve
+raises."""
+
 SolveArguments = tuple[
     AbstractLinearOperator,
-    PyTree,
-    PyTree[Array],
+    SolverState,
+    RightHandSide,
     SolverOptions,
     AbstractLinearSolver,
-    bool,
+    ThrowFlag,
 ]
 """The six pytree arguments with which `lineax.linear_solve` binds `linear_solve_p`.
 

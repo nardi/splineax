@@ -20,7 +20,8 @@ from splineax.solvers._prepared_solve import solve_factorization, solve_prepared
 from splineax.solvers._protocols import StatefulSolver, TrackableState
 from splineax.transform._environment import JaxprEnvironment
 from splineax.transform._equations import (
-    JaxprValue,
+    JaxprArgs,
+    JaxprReturn,
     SolveArguments,
     collect_runtime_values,
     find_state_substitutions,
@@ -44,7 +45,7 @@ def thread_linear_solve(
     environment: JaxprEnvironment,
     depends_on_tangent: bool = False,
     operator_depends_on_tangent: bool = False,
-) -> list[JaxprValue]:
+) -> JaxprReturn:
     """Solve with `splineax.linear_solve` and the threaded solver state, and store the
     new solver state.
 
@@ -113,9 +114,9 @@ def thread_batched_linear_solve(
     threaded_state: ThreadedSolverState,
     eqn: JaxprEqn,
     solve_eqn: JaxprEqn,
-    operands: list[JaxprValue],
+    operands: JaxprArgs,
     environment: JaxprEnvironment,
-) -> list[JaxprValue] | None:
+) -> JaxprReturn | None:
     """Thread the solver state through a solve that `jax.vmap` batched, if only its
     vector is batched.
 

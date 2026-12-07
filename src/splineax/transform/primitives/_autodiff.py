@@ -17,7 +17,7 @@ from jax.interpreters.ad import Zero
 from jaxtyping import Array
 
 from splineax.solvers._tangents import create_zero_tangent_array
-from splineax.transform._equations import JaxprValue
+from splineax.transform._equations import JaxprArgs, JaxprReturn, JaxprValue
 from splineax.transform._jaxprs import (
     contains_selected_linear_solve,
     prune_dead_equations,
@@ -27,8 +27,8 @@ from splineax.transform._protocols import NestedInterpreter
 
 
 def thread_remat(
-    interpreter: NestedInterpreter, eqn: JaxprEqn, operands: list[JaxprValue]
-) -> list[JaxprValue]:
+    interpreter: NestedInterpreter, eqn: JaxprEqn, operands: JaxprArgs
+) -> JaxprReturn:
     """Thread the solver state through a `remat` whose body contains a selected solve.
 
     `remat` is not inlined, because then the rematerialization would be lost. The new

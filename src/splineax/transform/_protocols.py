@@ -13,7 +13,7 @@ import jax
 from jax.extend.core import Jaxpr, JaxprEqn
 from jaxtyping import PyTree
 
-from splineax.transform._equations import JaxprValue
+from splineax.transform._equations import JaxprArgs, JaxprReturn, JaxprValue
 from splineax.transform._solver_state import NoSolverState, ThreadedSolverState
 
 
@@ -47,9 +47,7 @@ class NestedInterpreter(Protocol):
     ) -> tuple[list[JaxprValue], list[JaxprValue], jax.tree_util.PyTreeDef]: ...
 
 
-PrimitiveThreader = Callable[
-    [NestedInterpreter, JaxprEqn, list[JaxprValue]], list[JaxprValue]
-]
+PrimitiveThreader = Callable[[NestedInterpreter, JaxprEqn, JaxprArgs], JaxprReturn]
 """A handler that binds one equation with the solver state threaded through its body.
 
 It takes the interpreter, the equation and the operand values, and returns the output

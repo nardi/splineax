@@ -15,7 +15,7 @@ from jax import make_jaxpr
 from jax.extend.core import ClosedJaxpr, JaxprEqn
 from jaxtyping import Array, Bool
 
-from splineax.transform._equations import JaxprValue
+from splineax.transform._equations import JaxprArgs, JaxprReturn, JaxprValue
 from splineax.transform._jaxprs import (
     bind_equation,
     prune_dead_equations,
@@ -26,8 +26,8 @@ from splineax.transform._solver_state import NoSolverState
 
 
 def thread_cond(
-    interpreter: NestedInterpreter, eqn: JaxprEqn, operands: list[JaxprValue]
-) -> list[JaxprValue]:
+    interpreter: NestedInterpreter, eqn: JaxprEqn, operands: JaxprArgs
+) -> JaxprReturn:
     """Thread the solver state through a `cond` whose branches contain a selected solve.
 
     Each new branch takes the solver state leaves as additional operands, and returns
@@ -169,8 +169,8 @@ def _bind_scan_with_solver_state(
 
 
 def thread_scan(
-    interpreter: NestedInterpreter, eqn: JaxprEqn, operands: list[JaxprValue]
-) -> list[JaxprValue]:
+    interpreter: NestedInterpreter, eqn: JaxprEqn, operands: JaxprArgs
+) -> JaxprReturn:
     """Thread the solver state through a `scan` whose body contains a selected solve.
 
     The solver state leaves are additional carries after the original carries. Thus each
@@ -332,8 +332,8 @@ def _bind_while_with_solver_state(
 
 
 def thread_while(
-    interpreter: NestedInterpreter, eqn: JaxprEqn, operands: list[JaxprValue]
-) -> list[JaxprValue]:
+    interpreter: NestedInterpreter, eqn: JaxprEqn, operands: JaxprArgs
+) -> JaxprReturn:
     """Thread the solver state through a `while` whose body contains a selected solve.
 
     The solver state leaves are additional carries. If there is a solver state before
