@@ -9,8 +9,6 @@ operator calls on its own class. The few format-specific operations (`transpose`
 `_as_bcoo`, `_conj`) remain methods on the concrete operators.
 """
 
-from typing import Any
-
 import jax
 import jax.numpy as jnp
 import jax.tree_util as jtu
@@ -108,7 +106,7 @@ def _has_real_dtype(operator: SparseLinearOperator[BCOO | BCSR]) -> bool:
     return not is_complex_dtype(dtype)
 
 
-def _is_symmetric(operator: SparseLinearOperator[Any]) -> bool:
+def _is_symmetric(operator: SparseLinearOperator[BCOO | BCSR]) -> bool:
     if symmetric_tag in operator.tags or diagonal_tag in operator.tags:
         return True
     if (
@@ -119,33 +117,33 @@ def _is_symmetric(operator: SparseLinearOperator[Any]) -> bool:
     return False
 
 
-def _is_diagonal(operator: SparseLinearOperator[Any]) -> bool:
+def _is_diagonal(operator: SparseLinearOperator[BCOO | BCSR]) -> bool:
     return diagonal_tag in operator.tags or (
         operator.in_size() == 1 and operator.out_size() == 1
     )
 
 
-def _is_tridiagonal(operator: SparseLinearOperator[Any]) -> bool:
+def _is_tridiagonal(operator: SparseLinearOperator[BCOO | BCSR]) -> bool:
     return tridiagonal_tag in operator.tags or diagonal_tag in operator.tags
 
 
-def _has_unit_diagonal(operator: SparseLinearOperator[Any]) -> bool:
+def _has_unit_diagonal(operator: SparseLinearOperator[BCOO | BCSR]) -> bool:
     return unit_diagonal_tag in operator.tags
 
 
-def _is_lower_triangular(operator: SparseLinearOperator[Any]) -> bool:
+def _is_lower_triangular(operator: SparseLinearOperator[BCOO | BCSR]) -> bool:
     return lower_triangular_tag in operator.tags
 
 
-def _is_upper_triangular(operator: SparseLinearOperator[Any]) -> bool:
+def _is_upper_triangular(operator: SparseLinearOperator[BCOO | BCSR]) -> bool:
     return upper_triangular_tag in operator.tags
 
 
-def _is_positive_semidefinite(operator: SparseLinearOperator[Any]) -> bool:
+def _is_positive_semidefinite(operator: SparseLinearOperator[BCOO | BCSR]) -> bool:
     return positive_semidefinite_tag in operator.tags
 
 
-def _is_negative_semidefinite(operator: SparseLinearOperator[Any]) -> bool:
+def _is_negative_semidefinite(operator: SparseLinearOperator[BCOO | BCSR]) -> bool:
     return negative_semidefinite_tag in operator.tags
 
 
@@ -175,7 +173,7 @@ def _tridiagonal(
     return _bcoo_band(matrix, 0), _bcoo_band(matrix, -1), _bcoo_band(matrix, 1)
 
 
-def _conj(operator: SparseLinearOperator[Any]) -> AbstractLinearOperator:
+def _conj(operator: SparseLinearOperator[BCOO | BCSR]) -> AbstractLinearOperator:
     return operator._conj()
 
 

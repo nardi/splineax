@@ -1,7 +1,7 @@
 """The staged jaxprs of a transformed function, cached for each call signature."""
 
 from collections.abc import Callable, Hashable
-from typing import Any, Generic, NamedTuple, TypeVar
+from typing import Generic, NamedTuple, TypeVar
 
 import equinox as eqx
 import jax
@@ -10,7 +10,7 @@ from jax.extend.core import Jaxpr
 from jaxtyping import PyTree
 
 from splineax.profiling._context import profiling_active
-from splineax.transform._equations import SolverFilter
+from splineax.transform._equations import JaxprValue, SolverFilter
 from splineax.transform._interpreter import StateThreadingInterpreter
 from splineax.transform._jaxprs import prune_dead_equations
 from splineax.transform._solver_state import NoSolverState, ThreadedSolverState
@@ -25,7 +25,7 @@ class StagedComputation(NamedTuple):
     jaxpr: Jaxpr
     """The transformed jaxpr, pruned of the dead init `lineax` built."""
 
-    consts: list[Any]
+    consts: list[JaxprValue]
     """The jaxpr's constants, whose leaf types are jaxpr-defined."""
 
     output_treedef: jax.tree_util.PyTreeDef
@@ -140,14 +140,14 @@ class StagingCache(Generic[OutputT]):
         state_out_treedef: jax.tree_util.PyTreeDef | None = None
         num_output_leaves = 0
 
-        def call_flat(*flat: Any) -> OutputT:
+        def call_flat(*flat: JaxprValue) -> OutputT:
             """Call the function from a flat list of the dynamic argument leaves."""
             these_args, these_kwargs = eqx.combine(
                 jax.tree_util.tree_unflatten(call_treedef, list(flat)), static_call
             )
             return self.function(*these_args, **these_kwargs)
 
-        def stage_body(*flat: Any) -> list[Any]:
+        def stage_body(*flat: JaxprValue) -> list[JaxprValue]:
             """Trace and interpret the function, returning the output then the state leaves.
 
             Records the output structure, the final state structure, and the output leaf

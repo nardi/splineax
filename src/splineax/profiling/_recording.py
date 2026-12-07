@@ -9,7 +9,7 @@ import contextlib
 import dataclasses
 import threading
 from collections.abc import Callable, Iterator, Mapping
-from typing import Any, NamedTuple, TypeVar, cast
+from typing import NamedTuple, TypeVar, cast
 
 import equinox as eqx
 import jax
@@ -18,10 +18,10 @@ import jax.tree_util as jtu
 import numpy as np
 from entangle_jax import entangle
 from jax.experimental import io_callback
-from jaxtyping import Array, PyTree
+from jaxtyping import Array, ArrayLike, Bool, PyTree
 
 from splineax.profiling._context import find_active_profile, find_callback_profile
-from splineax.profiling._record import ProfileRecord
+from splineax.profiling._record import ProfileFields, ProfileRecord, ProfileValue
 from splineax.profiling._solve_profile import SolveProfile
 
 _COMPUTE_DEPTH = threading.local()
@@ -76,13 +76,13 @@ class _RecordCallback:
     solver: str | None
     """The solver type for a solver-specific operation, or None for a generic one."""
 
-    input_fields: dict[str, Any]
+    input_fields: dict[str, ProfileValue]
     """The input fields, known at trace time."""
 
-    static_outputs: dict[str, Any]
+    static_outputs: dict[str, ProfileValue]
     """The output fields known at trace time, used when `outputs_fn` is None."""
 
-    outputs_fn: Callable[[Mapping[str, Any]], Mapping[str, Any]] | None
+    outputs_fn: Callable[[ProfileFields], ProfileFields] | None
     """Builds the output fields from the converted runtime values, or None."""
 
     value_ndims: dict[str, int]
@@ -155,7 +155,7 @@ class _RecordCallback:
         )
 
 
-def _to_python(value: Any) -> Any:
+def _to_python(value: np.ndarray) -> ProfileValue:
     """Convert a runtime array handed to the callback into a plain Python scalar/list."""
     array = np.asarray(value)
     if array.size == 1:
@@ -164,14 +164,14 @@ def _to_python(value: Any) -> Any:
 
 
 def _input_fields(
-    inputs: Mapping[str, Any] | Callable[[], Mapping[str, Any]] | None,
-) -> dict[str, Any]:
+    inputs: ProfileFields | Callable[[], ProfileFields] | None,
+) -> dict[str, ProfileValue]:
     """Return the input fields of a record, calling `inputs` if it is a function."""
     if inputs is None:
         return {}
     # A `Mapping` could itself implement `__call__`, so the type check comes first.
     if isinstance(inputs, Mapping):
-        return dict(cast(Mapping[str, Any], inputs))
+        return dict(cast(ProfileFields, inputs))
     return dict(inputs())
 
 
@@ -184,10 +184,10 @@ class EventRecord(NamedTuple):
     solver: str | None = None
     """The solver type for a solver-specific operation, or None for a generic one."""
 
-    inputs: Mapping[str, Any] | Callable[[], Mapping[str, Any]] | None = None
+    inputs: ProfileFields | Callable[[], ProfileFields] | None = None
     """The input fields, or a function that returns them when a profile is active."""
 
-    outputs: Mapping[str, Any] | None = None
+    outputs: ProfileFields | None = None
     """The output fields."""
 
 
@@ -226,12 +226,10 @@ def record_operation(
     operation: str,
     solver: str | None = None,
     *,
-    inputs: Mapping[str, Any] | Callable[[], Mapping[str, Any]] | None = None,
-    outputs: Mapping[str, Any]
-    | Callable[[Mapping[str, Any]], Mapping[str, Any]]
-    | None = None,
-    dynamic: Mapping[str, Any] | None = None,
-    condition: Array | None = None,
+    inputs: ProfileFields | Callable[[], ProfileFields] | None = None,
+    outputs: ProfileFields | Callable[[ProfileFields], ProfileFields] | None = None,
+    dynamic: Mapping[str, ArrayLike] | None = None,
+    condition: Bool[Array, ""] | None = None,
     after: PyTree = (),
 ) -> _CarrierT:
     """Record one operation, and return `carrier` ordered after the record.

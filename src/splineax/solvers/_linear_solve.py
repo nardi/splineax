@@ -5,17 +5,23 @@ and its custom JVP rule reuses the factorization of the primal solve for the tan
 solve.
 """
 
-from typing import Any, TypeVar, overload
+from typing import TypeVar, overload
 
 import equinox as eqx
 import jax
 import jax.tree_util as jtu
 from equinox.internal import ω
-from jaxtyping import PyTree
-from lineax import AbstractLinearOperator, TangentLinearOperator, linearise
+from jaxtyping import ArrayLike, PyTree
+from lineax import (
+    AbstractLinearOperator,
+    AbstractLinearSolver,
+    TangentLinearOperator,
+    linearise,
+)
 from lineax import linear_solve as _lx_linear_solve
 from lineax._solution import RESULTS, Solution
 
+from splineax._typing import SolverOptions
 from splineax.solvers._auto import AutoSparseLinearSolver
 from splineax.solvers._prepared_solve import solve_factorization
 from splineax.solvers._protocols import StatefulSolver, TrackableState
@@ -28,14 +34,18 @@ from splineax.solvers._tangents import (
 )
 
 _StateT = TypeVar("_StateT")
+"""The type of the state that the caller passes to `linear_solve`."""
+
+SolverStateT = TypeVar("SolverStateT")
+"""The state type of a stateful solver."""
 
 
 def _prepare_state(
     operator: AbstractLinearOperator,
-    state: Any,
-    solver: Any,
-    opts: dict[str, Any],
-) -> Any:
+    state: SolverStateT | None,
+    solver: StatefulSolver[SolverStateT],
+    opts: SolverOptions,
+) -> SolverStateT:
     """Fold the operator into the state: `init` with no state, `update` with one."""
     if state is None:
         return solver.init(operator, opts)
@@ -44,13 +54,13 @@ def _prepare_state(
 
 def _stateful_solve_impl(
     operator: AbstractLinearOperator,
-    vector: PyTree[Any],
-    state: Any,
+    vector: PyTree[ArrayLike],
+    state: SolverStateT | None,
     *,
-    solver: Any,
-    options: dict[str, Any] | None,
+    solver: StatefulSolver[SolverStateT],
+    options: SolverOptions | None,
     throw: bool,
-) -> tuple[Solution, Any]:
+) -> tuple[Solution, SolverStateT]:
     """The solve body shared by `linear_solve` and its custom JVP rule.
 
     Runs `init` when there is no state, then `update_and_compute`, and tracks the
@@ -79,13 +89,13 @@ def _stateful_solve_impl(
 
 
 def _stateful_solve_jvp(
-    primals: tuple[Any, ...],
-    tangents: tuple[Any, ...],
+    primals: tuple[AbstractLinearOperator, PyTree[ArrayLike], SolverStateT | None],
+    tangents: tuple[PyTree, PyTree, PyTree],
     *,
-    solver: Any,
-    options: dict[str, Any] | None,
+    solver: StatefulSolver[SolverStateT],
+    options: SolverOptions | None,
     throw: bool,
-) -> tuple[tuple[Solution, Any], tuple[Solution, Any]]:
+) -> tuple[tuple[Solution, SolverStateT], tuple[Solution, PyTree]]:
     """Tie the primal and tangent solves into one factorization, sharing the state.
 
     The tangent of `x = A^(-1) b` for a square nonsingular `A` is
@@ -192,11 +202,13 @@ class _StaticOutputs:
     keeps the rest here while it is traced, and `linear_solve` joins the two again.
     """
 
-    def __init__(self) -> None:
-        self.static: Any = None
-        """The non-array part of the outputs, set each time the solve is traced."""
+    static: PyTree
+    """The non-array part of the outputs, set each time the solve is traced."""
 
-    def array_part(self, outputs: Any) -> Any:
+    def __init__(self) -> None:
+        self.static = None
+
+    def array_part(self, outputs: PyTree) -> PyTree:
         """Keep the non-array part of `outputs` here and return the array part."""
         array_outputs, self.static = eqx.partition(outputs, eqx.is_array)
         return array_outputs
@@ -204,14 +216,14 @@ class _StaticOutputs:
 
 def _array_outputs_impl(
     operator: AbstractLinearOperator,
-    vector: PyTree[Any],
-    state: Any,
+    vector: PyTree[ArrayLike],
+    state: SolverStateT | None,
     *,
-    solver: Any,
-    options: dict[str, Any] | None,
+    solver: StatefulSolver[SolverStateT],
+    options: SolverOptions | None,
     throw: bool,
     static_outputs: _StaticOutputs,
-) -> Any:
+) -> PyTree:
     """Run `_stateful_solve_impl` and return the array part of its outputs."""
     outputs = _stateful_solve_impl(
         operator, vector, state, solver=solver, options=options, throw=throw
@@ -220,14 +232,14 @@ def _array_outputs_impl(
 
 
 def _array_outputs_jvp(
-    primals: tuple[Any, ...],
-    tangents: tuple[Any, ...],
+    primals: tuple[AbstractLinearOperator, PyTree[ArrayLike], SolverStateT | None],
+    tangents: tuple[PyTree, PyTree, PyTree],
     *,
-    solver: Any,
-    options: dict[str, Any] | None,
+    solver: StatefulSolver[SolverStateT],
+    options: SolverOptions | None,
     throw: bool,
     static_outputs: _StaticOutputs,
-) -> tuple[Any, Any]:
+) -> tuple[PyTree, PyTree]:
     """Run `_stateful_solve_jvp` and return the array part of its primal outputs.
 
     The tangent outputs already hold `None` where the primal outputs are not arrays.
@@ -245,21 +257,33 @@ _stateful_solve.def_jvp(_array_outputs_jvp)
 @overload
 def linear_solve(
     operator: AbstractLinearOperator,
-    vector: PyTree[Any],
-    solver: Any = ...,
+    vector: PyTree[ArrayLike],
+    solver: StatefulSolver[SolverStateT],
     *,
-    options: dict[str, Any] | None = ...,
+    options: SolverOptions | None = ...,
+    state: SolverStateT | None = ...,
     throw: bool = ...,
-) -> tuple[Solution, Any]: ...
+) -> tuple[Solution, SolverStateT]: ...
 
 
 @overload
 def linear_solve(
     operator: AbstractLinearOperator,
-    vector: PyTree[Any],
-    solver: Any = ...,
+    vector: PyTree[ArrayLike],
+    solver: AbstractLinearSolver | None = ...,
     *,
-    options: dict[str, Any] | None = ...,
+    options: SolverOptions | None = ...,
+    throw: bool = ...,
+) -> tuple[Solution, PyTree]: ...
+
+
+@overload
+def linear_solve(
+    operator: AbstractLinearOperator,
+    vector: PyTree[ArrayLike],
+    solver: AbstractLinearSolver | None = ...,
+    *,
+    options: SolverOptions | None = ...,
     state: _StateT,
     throw: bool = ...,
 ) -> tuple[Solution, _StateT]: ...
@@ -267,13 +291,13 @@ def linear_solve(
 
 def linear_solve(
     operator: AbstractLinearOperator,
-    vector: PyTree[Any],
-    solver: Any = None,
+    vector: PyTree[ArrayLike],
+    solver: AbstractLinearSolver | StatefulSolver[PyTree] | None = None,
     *,
-    options: dict[str, Any] | None = None,
-    state: Any = None,
+    options: SolverOptions | None = None,
+    state: PyTree = None,
     throw: bool = True,
-) -> tuple[Solution, Any]:
+) -> tuple[Solution, PyTree]:
     """Solve `operator @ x = vector`, returning the solution and an updated state.
 
     A wrapper over `lineax.linear_solve` for the stateful sparse API. It runs the

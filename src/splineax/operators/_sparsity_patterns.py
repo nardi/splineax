@@ -140,12 +140,12 @@ def read_sparsity_pattern(
 
 
 def read_concrete_sparsity_pattern(
-    pattern: PatternSource | ContentSparsityPatternTag | TaggedOperator,
+    pattern: PatternSource | ContentSparsityPatternTag | lx.AbstractLinearOperator,
 ) -> tuple[Integer[np.ndarray, "nse 2"] | None, tuple[int, ...] | None]:
     """Read a pattern's COO index array and shape as concrete numpy data.
 
-    Returns `(None, None)` when the indices are traced, or for a tagged lineax operator
-    whose tag carries no indices. A dense boolean mask lists its entries in row-major
+    Returns `(None, None)` when the indices are traced, for a tagged lineax operator
+    whose tag carries no indices, and for any other lineax operator. A dense boolean mask lists its entries in row-major
     order, the same order asdex uses for it.
     """
     match pattern:

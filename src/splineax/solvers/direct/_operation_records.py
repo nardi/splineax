@@ -5,20 +5,27 @@ inputs. They are collected here, so that a profile shows the same fields for eac
 """
 
 from collections.abc import Callable, Mapping
-from typing import Any, Protocol, TypeVar
+from typing import Protocol, TypeVar
 
 from lineax import AbstractLinearOperator
 
-from splineax.operators._sparsity_pattern_tags import find_sparsity_pattern_tag
-from splineax.operators._sparsity_patterns import read_concrete_sparsity_pattern
+from splineax.operators._sparsity_pattern_tags import (
+    ContentSparsityPatternTag,
+    find_sparsity_pattern_tag,
+)
+from splineax.operators._sparsity_patterns import (
+    PatternSource,
+    read_concrete_sparsity_pattern,
+)
+from splineax.profiling._record import ProfileFields, ProfileValue
 from splineax.profiling._recording import hash_sparsity_pattern, record_operation
 
 
 def collect_profile_inputs(
-    pattern: Any,
+    pattern: PatternSource | ContentSparsityPatternTag | AbstractLinearOperator,
     tag: object | None,
     shape: tuple[int, ...] | None = None,
-) -> dict[str, Any]:
+) -> dict[str, ProfileValue]:
     """Build the `shape`/`nse`/`sparsity_hash` inputs a solve profile records for an operation.
 
     Reads the pattern's concrete indices (None under `jit`) for `nse`, and hashes `tag` for
@@ -50,7 +57,7 @@ class OperationRecorder(Protocol):
         carrier: CarrierT,
         operation: str,
         *,
-        inputs: Callable[[], Mapping[str, Any]],
+        inputs: Callable[[], ProfileFields],
         outputs: Mapping[str, str] | None = None,
     ) -> CarrierT: ...
 

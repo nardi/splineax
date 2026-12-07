@@ -1,6 +1,6 @@
 """Inspection and rebinding of the `linear_solve_p` equations in a jaxpr."""
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Sequence
 from typing import Any, cast
 
 import equinox.internal as eqxi
@@ -12,6 +12,8 @@ from lineax import AbstractLinearOperator, AbstractLinearSolver
 from lineax._solution import RESULTS
 from lineax._solve import linear_solve_p
 
+from splineax._typing import SolverOptions, SolveStatistics
+
 SolverFilter = type | Callable[[AbstractLinearSolver], bool]
 """A rule for choosing which solves to thread.
 
@@ -19,25 +21,46 @@ Either a solver class or protocol matched by `isinstance`, or a boolean predicat
 solver.
 """
 
+JaxprValue = Any
+"""A value that a variable of a jaxpr holds while the interpreter evaluates it.
+
+It is an array, a tracer, a Python scalar from a literal, or a `jax.Ref`. The interpreter
+only binds these values and reads them as pytree leaves. JAX has no public type that
+contains all of them, so the type is `Any`.
+"""
+
+JaxprArgs = list[JaxprValue]
+"""The operand values that a handler receives for one equation."""
+
+JaxprReturn = list[JaxprValue]
+"""The output values that a handler returns for one equation."""
+
+SolverState = PyTree
+"""The solver state that a solve threads. It is an arbitrary pytree, so the type is
+`PyTree`."""
+
+RightHandSide = PyTree[Array]
+"""The right-hand side `b` of a solve."""
+
+ThrowFlag = bool
+"""The `throw` argument of `lineax.linear_solve`, which selects whether a failed solve
+raises."""
+
 SolveArguments = tuple[
     AbstractLinearOperator,
-    PyTree,
-    PyTree[Array],
-    Mapping[str, Any],
+    SolverState,
+    RightHandSide,
+    SolverOptions,
     AbstractLinearSolver,
-    bool,
+    ThrowFlag,
 ]
 """The six pytree arguments `lineax.linear_solve` binds.
 
-In order: operator, state, vector, options, solver, and the throw flag. `options` values are
-solver-defined, so they stay `Any`.
+In order: operator, state, vector, options, solver, and the throw flag.
 """
 
-SolveResult = tuple[PyTree[Array], RESULTS, dict[str, Any]]
-"""What binding `linear_solve_p` returns: the solution, the result code, and the stats.
-
-The stats values are solver-defined, so they stay `Any`.
-"""
+SolveResult = tuple[PyTree[Array], RESULTS, SolveStatistics]
+"""What binding `linear_solve_p` returns: the solution, the result code, and the stats."""
 
 
 def matches_solver_filter(
@@ -91,7 +114,9 @@ def find_linear_solve_equation(eqn: JaxprEqn) -> JaxprEqn | None:
     return None
 
 
-def reconstruct_solve_arguments(eqn: JaxprEqn, operands: list[Any]) -> SolveArguments:
+def reconstruct_solve_arguments(
+    eqn: JaxprEqn, operands: list[JaxprValue]
+) -> SolveArguments:
     """Rebuild the arguments `lineax.linear_solve` bound in this equation.
 
     `equinox.internal._primitive.filter_primitive_bind` splits the pytree arguments into
@@ -103,7 +128,7 @@ def reconstruct_solve_arguments(eqn: JaxprEqn, operands: list[Any]) -> SolveArgu
     """
     from equinox.internal._primitive import _combine  # noqa: PLC2701
 
-    static = cast(tuple[Any, ...], eqn.params["static"])
+    static = cast(tuple[object, ...], eqn.params["static"])
     treedef = cast(jax.tree_util.PyTreeDef, eqn.params["treedef"])
     flat = _combine(list(operands), static)
     return cast(SolveArguments, jax.tree_util.tree_unflatten(treedef, flat))
@@ -149,7 +174,7 @@ def is_selected_linear_solve(eqn: JaxprEqn, solver_filter: SolverFilter) -> bool
     return matches_solver_filter(arguments[4], solver_filter)
 
 
-def find_state_substitutions(eqn: JaxprEqn, new_state: PyTree) -> dict[Var, Any]:
+def find_state_substitutions(eqn: JaxprEqn, new_state: PyTree) -> dict[Var, JaxprValue]:
     """Map the invars carrying a solve's own state to the matching leaves of `new_state`.
 
     `lineax.linear_solve` returns the state it bound on the `Solution`, so its outputs read
@@ -169,7 +194,7 @@ def find_state_substitutions(eqn: JaxprEqn, new_state: PyTree) -> dict[Var, Any]
     if marked_treedef != new_treedef:
         return {}
 
-    substitutions: dict[Var, Any] = {}
+    substitutions: dict[Var, JaxprValue] = {}
     for marked, new in zip(marked_leaves, new_leaves):
         index = index_by_marker.get(id(marked))
         if index is None:

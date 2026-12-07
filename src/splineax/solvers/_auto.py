@@ -1,5 +1,5 @@
 from functools import cached_property
-from typing import Any
+from typing import cast
 
 import jax
 from jaxtyping import Array, PyTree
@@ -8,6 +8,7 @@ from lineax._solution import RESULTS
 from lineax._solve import AbstractLinearSolver
 
 from splineax import _devices
+from splineax._typing import SolverOptions, SolveStatistics
 from splineax.operators._sparsity_patterns import SparsityPatternLike
 from splineax.solvers._protocols import SolutionTrackingSolverState, SparseLinearSolver
 
@@ -24,6 +25,7 @@ from .hybrid._settings import (
 )
 
 _State = KLUState | PardisoState | SpsolveState | CuDSSState
+"""The state of each direct solver that the dispatch can select."""
 
 
 class _AutoDispatch(AbstractLinearSolver[_State]):
@@ -65,7 +67,7 @@ class _AutoDispatch(AbstractLinearSolver[_State]):
         del operator
         return self._chosen_solver
 
-    def _solver_for_state(self, state: Any) -> Pardiso | KLU | CuDSS | Spsolve:
+    def _solver_for_state(self, state: _State) -> SparseLinearSolver[_State]:
         """The concrete solver that must handle `state`.
 
         Usually `self._chosen_solver`, except when it is `Pardiso` but `state` is not a
@@ -75,11 +77,14 @@ class _AutoDispatch(AbstractLinearSolver[_State]):
         """
         chosen = self._chosen_solver
         if isinstance(chosen, Pardiso) and not isinstance(state, PardisoState):
-            return KLU()
-        return chosen
+            chosen = KLU()
+        # The chosen solver made `state`, so it accepts it. The state type of each solver
+        # is narrower than `_State`, and the protocol cannot express this, so the type
+        # is cast.
+        return cast(SparseLinearSolver[_State], chosen)
 
     def init(
-        self, operator: AbstractLinearOperator, options: dict[str, Any] = {}
+        self, operator: AbstractLinearOperator, options: SolverOptions = {}
     ) -> _State:
         chosen = self._chosen_solver
         if isinstance(chosen, Pardiso):
@@ -93,7 +98,7 @@ class _AutoDispatch(AbstractLinearSolver[_State]):
         return chosen.init(operator, options)
 
     def init_symbolic(
-        self, sparsity: SparsityPatternLike, options: dict[str, Any] = {}
+        self, sparsity: SparsityPatternLike, options: SolverOptions = {}
     ) -> _State:
         # No complex fallback is possible here, since a bare pattern carries no values.
         # Pardiso's `init_symbolic` is a no-op that only records the pattern, so this is
@@ -102,34 +107,36 @@ class _AutoDispatch(AbstractLinearSolver[_State]):
 
     def update(
         self,
-        state: Any,
+        state: _State,
         operator: AbstractLinearOperator,
-        options: dict[str, Any] = {},
+        options: SolverOptions = {},
     ) -> _State:
         return self._solver_for_state(state).update(state, operator, options)
 
     def update_and_compute(
         self,
-        state: Any,
+        state: _State,
         operator: AbstractLinearOperator,
         vector: PyTree[Array],
-        options: dict[str, Any],
-    ) -> tuple[PyTree[Array], RESULTS, dict[str, Any], _State]:
+        options: SolverOptions,
+    ) -> tuple[PyTree[Array], RESULTS, SolveStatistics, _State]:
         return self._solver_for_state(state).update_and_compute(
             state, operator, vector, options
         )
 
     def compute(
-        self, state: Any, vector: PyTree[Array], options: dict[str, Any]
-    ) -> tuple[PyTree[Array], RESULTS, dict[str, Any]]:
+        self, state: _State, vector: PyTree[Array], options: SolverOptions
+    ) -> tuple[PyTree[Array], RESULTS, SolveStatistics]:
         return self._solver_for_state(state).compute(state, vector, options)
 
     def transpose(
-        self, state: Any, options: dict[str, Any]
-    ) -> tuple[Any, dict[str, Any]]:
+        self, state: _State, options: SolverOptions
+    ) -> tuple[_State, SolverOptions]:
         return self._solver_for_state(state).transpose(state, options)
 
-    def conj(self, state: Any, options: dict[str, Any]) -> tuple[Any, dict[str, Any]]:
+    def conj(
+        self, state: _State, options: SolverOptions
+    ) -> tuple[_State, SolverOptions]:
         return self._solver_for_state(state).conj(state, options)
 
     def assume_full_rank(self) -> bool:
@@ -179,7 +186,7 @@ class AutoSparseLinearSolver(AbstractLinearSolver[SolutionTrackingSolverState]):
     iterative solver and how it should be used."""
 
     @cached_property
-    def _solver(self) -> SparseLinearSolver[Any]:
+    def _solver(self) -> SparseLinearSolver[SolutionTrackingSolverState]:
         """The exact solver `AutoSparseLinearSolver` runs.
 
         The platform dispatch, combined with an iterative solver unless `iterative` is
@@ -189,15 +196,21 @@ class AutoSparseLinearSolver(AbstractLinearSolver[SolutionTrackingSolverState]):
         """
         dispatch = _AutoDispatch(self.platform)
         settings = self.iterative
-        if settings is False:
-            return dispatch
         if settings is True:
             settings = IterativeRefinementSettings()
-        return create_hybrid_from_settings(dispatch, settings)
+        solver = (
+            dispatch
+            if settings is False
+            else create_hybrid_from_settings(dispatch, settings)
+        )
+        # Each state of the dispatch and of the hybrid solver satisfies
+        # `SolutionTrackingSolverState`. A protocol is invariant in its state type, so
+        # the type is cast.
+        return cast(SparseLinearSolver[SolutionTrackingSolverState], solver)
 
     def select_solver(
         self, operator: AbstractLinearOperator
-    ) -> SparseLinearSolver[Any]:
+    ) -> SparseLinearSolver[SolutionTrackingSolverState]:
         """The exact solver `AutoSparseLinearSolver` will run, including any iterative solver.
 
         Mirrors `lineax.AutoLinearSolver.select_solver`. With an iterative solver this is a
@@ -208,12 +221,12 @@ class AutoSparseLinearSolver(AbstractLinearSolver[SolutionTrackingSolverState]):
         return self._solver
 
     def init(
-        self, operator: AbstractLinearOperator, options: dict[str, Any] = {}
+        self, operator: AbstractLinearOperator, options: SolverOptions = {}
     ) -> SolutionTrackingSolverState:
         return self._solver.init(operator, options)
 
     def init_symbolic(
-        self, sparsity: SparsityPatternLike, options: dict[str, Any] = {}
+        self, sparsity: SparsityPatternLike, options: SolverOptions = {}
     ) -> SolutionTrackingSolverState:
         return self._solver.init_symbolic(sparsity, options)
 
@@ -221,7 +234,7 @@ class AutoSparseLinearSolver(AbstractLinearSolver[SolutionTrackingSolverState]):
         self,
         state: SolutionTrackingSolverState,
         operator: AbstractLinearOperator,
-        options: dict[str, Any] = {},
+        options: SolverOptions = {},
     ) -> SolutionTrackingSolverState:
         return self._solver.update(state, operator, options)
 
@@ -230,26 +243,26 @@ class AutoSparseLinearSolver(AbstractLinearSolver[SolutionTrackingSolverState]):
         state: SolutionTrackingSolverState,
         operator: AbstractLinearOperator,
         vector: PyTree[Array],
-        options: dict[str, Any],
-    ) -> tuple[PyTree[Array], RESULTS, dict[str, Any], SolutionTrackingSolverState]:
+        options: SolverOptions,
+    ) -> tuple[PyTree[Array], RESULTS, SolveStatistics, SolutionTrackingSolverState]:
         return self._solver.update_and_compute(state, operator, vector, options)
 
     def compute(
         self,
         state: SolutionTrackingSolverState,
         vector: PyTree[Array],
-        options: dict[str, Any],
-    ) -> tuple[PyTree[Array], RESULTS, dict[str, Any]]:
+        options: SolverOptions,
+    ) -> tuple[PyTree[Array], RESULTS, SolveStatistics]:
         return self._solver.compute(state, vector, options)
 
     def transpose(
-        self, state: SolutionTrackingSolverState, options: dict[str, Any]
-    ) -> tuple[SolutionTrackingSolverState, dict[str, Any]]:
+        self, state: SolutionTrackingSolverState, options: SolverOptions
+    ) -> tuple[SolutionTrackingSolverState, SolverOptions]:
         return self._solver.transpose(state, options)
 
     def conj(
-        self, state: SolutionTrackingSolverState, options: dict[str, Any]
-    ) -> tuple[SolutionTrackingSolverState, dict[str, Any]]:
+        self, state: SolutionTrackingSolverState, options: SolverOptions
+    ) -> tuple[SolutionTrackingSolverState, SolverOptions]:
         return self._solver.conj(state, options)
 
     def assume_full_rank(self) -> bool:

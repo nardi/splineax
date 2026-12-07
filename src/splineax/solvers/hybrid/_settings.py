@@ -5,13 +5,14 @@ of the hybrid solver without a direct solver. `IterativeRefinement` is the hybri
 with Richardson iteration and no factorization reuse.
 """
 
-from typing import Any, assert_never
+from typing import assert_never
 
 import equinox as eqx
 
 from splineax.solvers._protocols import SparseLinearSolver
 from splineax.solvers.hybrid._factorization_reuse import FactorizationReuseOptions
 from splineax.solvers.hybrid._solver import HybridDirectIterative
+from splineax.solvers.hybrid._state import DirectStateT
 from splineax.solvers.iterative._options import (
     GMRESOptions,
     RichardsonOptions,
@@ -45,8 +46,8 @@ class HybridSettings(eqx.Module):
 
 
 def IterativeRefinement(
-    solver: SparseLinearSolver[Any], tol: float = 1e-10, max_steps: int = 10
-) -> HybridDirectIterative:
+    solver: SparseLinearSolver[DirectStateT], tol: float = 1e-10, max_steps: int = 10
+) -> HybridDirectIterative[DirectStateT]:
     """Wrap a stateful solver so that each solve is refined with iterative refinement.
 
     The wrapped `solver` supplies the factorization. Each solve starts from one direct
@@ -69,9 +70,9 @@ def IterativeRefinement(
 
 
 def create_hybrid_from_settings(
-    solver: SparseLinearSolver[Any],
+    solver: SparseLinearSolver[DirectStateT],
     settings: HybridSettings | IterativeRefinementSettings,
-) -> HybridDirectIterative:
+) -> HybridDirectIterative[DirectStateT]:
     """Bind a direct solver to settings."""
     match settings:
         case HybridSettings(iterative, reuse_direct, tol):
