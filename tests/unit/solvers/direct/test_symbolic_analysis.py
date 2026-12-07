@@ -20,8 +20,11 @@ from jax.experimental.sparse import BCOO, BCSR
 
 import splineax as splx
 from splineax import BCOOLinearOperator, BCSRLinearOperator
-from splineax.operators._tags import _ContentPatternTag, find_pattern_tag
-from splineax.solvers._sparse import (
+from splineax.operators._sparsity_pattern_tags import (
+    _ContentPatternTag,
+    find_pattern_tag,
+)
+from splineax.solvers._linear_solve import (
     operator_pattern_tag,
     transposed_entry_order,
     update_for_transposed_pattern,

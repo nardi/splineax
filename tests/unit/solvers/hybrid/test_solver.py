@@ -45,11 +45,11 @@ from splineax import (
     RichardsonOptions,
     Spsolve,
 )
-from splineax.solvers._iterative import HybridState
-from splineax.solvers._pardiso import _pardiso_available
-from splineax.solvers._sparse import SparseLinearSolver
+from splineax.solvers._linear_solve import SparseLinearSolver
+from splineax.solvers.direct._pardiso import _pardiso_available
+from splineax.solvers.hybrid._solver import HybridState
 
-from .conftest import RIGHT_HAND_SIDE, SQUARE_MATRIX, OperatorFactory
+from ..conftest import RIGHT_HAND_SIDE, SQUARE_MATRIX, OperatorFactory
 
 _EXPECTED = jnp.linalg.solve(np.asarray(SQUARE_MATRIX), np.asarray(RIGHT_HAND_SIDE))
 

@@ -20,7 +20,10 @@ from splineax import (
     sparsity_coloring_tag,
     sparsity_pattern_tag,
 )
-from splineax.operators._tags import _ContentPatternTag, find_pattern_tag
+from splineax.operators._sparsity_pattern_tags import (
+    _ContentPatternTag,
+    find_pattern_tag,
+)
 
 
 def elementwise_function(point: jax.Array, args: object) -> jax.Array:

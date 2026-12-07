@@ -22,7 +22,10 @@ from jax.experimental.sparse import BCOO
 import splineax as splx
 from splineax import KLU, CuDSS, Pardiso, SolverDiagnostics, Spsolve
 from splineax.solvers import CuDSSMatrixType
-from splineax.solvers._pardiso import _pardiso_available, upper_triangle_selection
+from splineax.solvers.direct._pardiso import (
+    _pardiso_available,
+    upper_triangle_selection,
+)
 
 from ...fake_cudss import FakeCuDSS
 from .conftest import (

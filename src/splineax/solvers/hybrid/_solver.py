@@ -48,19 +48,19 @@ from lineax._solution import RESULTS
 from lineax._solve import AbstractLinearSolver
 from lineax._solver.misc import preconditioner_and_y0
 
-from splineax._profile import compute_scope, record_operation
+from splineax.profiling._recording import compute_scope, record_operation
+from splineax.solvers._control_flow import (
+    TrackingSolverState,
+    conditional_update,
+    select_pytree,
+)
 from splineax.solvers._diagnostics import SolverDiagnostics
-from splineax.solvers._sparse import (
+from splineax.solvers._linear_solve import (
     SparseLinearSolver,
     _Sparsity,
     operator_pattern_tag,
     sparsity_reuse_block,
     state_operator,
-)
-from splineax.solvers._stateful import (
-    TrackingSolverState,
-    conditional_update,
-    select_pytree,
 )
 
 _StateT = TypeVar("_StateT")

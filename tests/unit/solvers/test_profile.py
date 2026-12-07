@@ -31,11 +31,11 @@ from lineax._solution import RESULTS
 
 import splineax as splx
 from splineax import HybridDirectIterative, IterativeRefinement, ProfileRecord
-from splineax._profile import (
+from splineax.profiling._recording import (
     _active,
     record_operation,
 )
-from splineax.solvers._sparse import SparseLinearSolver, _Sparsity
+from splineax.solvers._linear_solve import SparseLinearSolver, _Sparsity
 
 from ...conftest import SparseSolverCase
 from .conftest import RIGHT_HAND_SIDE, SQUARE_MATRIX, OperatorFactory

@@ -23,13 +23,17 @@ from lineax._solver.misc import (
     unravel_solution,
 )
 
-from splineax._profile import EventRecord, compute_scope, record_event, record_operation
 from splineax.operators._bcoo import BCOOLinearOperator
 from splineax.operators._bcsr import BCSRLinearOperator
-from splineax.operators._tags import _ContentPatternTag
+from splineax.operators._sparsity_pattern_tags import _ContentPatternTag
+from splineax.profiling._recording import (
+    EventRecord,
+    compute_scope,
+    record_event,
+    record_operation,
+)
 from splineax.solvers._diagnostics import SolverDiagnostics
-from splineax.solvers._klu import COMPLEX_DTYPES, _extract_pattern
-from splineax.solvers._sparse import (
+from splineax.solvers._linear_solve import (
     _Sparsity,
     operator_pattern_tag,
     profile_inputs,
@@ -41,6 +45,7 @@ from splineax.solvers._sparse import (
     update_then_compute,
     warn_if_unsorted,
 )
+from splineax.solvers.direct._klu import COMPLEX_DTYPES, _extract_pattern
 
 # `indptr`, `indices`, `values`: the matrix in CSR form.
 _CSR = tuple[Integer[Array, " n+1"], Integer[Array, " nse"], Inexact[Array, " nse"]]

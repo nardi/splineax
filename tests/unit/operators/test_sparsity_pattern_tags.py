@@ -16,7 +16,10 @@ from splineax import (
     sparsity_coloring_tag,
     sparsity_pattern_tag,
 )
-from splineax.operators._tags import _ContentPatternTag, find_pattern_tag
+from splineax.operators._sparsity_pattern_tags import (
+    _ContentPatternTag,
+    find_pattern_tag,
+)
 
 # A non-symmetric square matrix, so the transposed pattern differs from the original.
 SQUARE_MATRIX = jnp.array(

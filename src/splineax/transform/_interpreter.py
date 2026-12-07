@@ -32,16 +32,16 @@ from lineax import AbstractLinearOperator, AbstractLinearSolver, Solution
 from lineax._solution import RESULTS
 from lineax._solve import linear_solve_p
 
-from splineax._profile import profiling_active
-from splineax.solvers._sparse import (
+from splineax.profiling._recording import profiling_active
+from splineax.solvers._control_flow import StatefulSolver
+from splineax.solvers._linear_solve import (
     TrackableState,
     solve_factorization,
     solve_prepared_tangent,
 )
-from splineax.solvers._sparse import (
+from splineax.solvers._linear_solve import (
     linear_solve as splineax_linear_solve,
 )
-from splineax.solvers._stateful import StatefulSolver
 
 _OutputT = TypeVar("_OutputT")
 """The return type of the wrapped function."""

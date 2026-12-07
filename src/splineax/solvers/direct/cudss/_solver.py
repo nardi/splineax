@@ -25,18 +25,17 @@ from lineax._solver.misc import (
     unravel_solution,
 )
 
-from splineax._profile import (
+from splineax.operators._bcoo import BCOOLinearOperator
+from splineax.operators._bcsr import BCSRLinearOperator
+from splineax.profiling._recording import (
     EventRecord,
     compute_scope,
     profiling_active,
     record_event,
     record_operation,
 )
-from splineax.operators._bcoo import BCOOLinearOperator
-from splineax.operators._bcsr import BCSRLinearOperator
 from splineax.solvers._diagnostics import SolverDiagnostics
-from splineax.solvers._klu import _REFACTOR_RCOND_FLOOR, COMPLEX_DTYPES
-from splineax.solvers._sparse import (
+from splineax.solvers._linear_solve import (
     _Sparsity,
     operator_pattern_tag,
     pattern_coordinates,
@@ -46,6 +45,7 @@ from splineax.solvers._sparse import (
     sparsity_reuse_block,
     update_then_compute,
 )
+from splineax.solvers.direct._klu import _REFACTOR_RCOND_FLOOR, COMPLEX_DTYPES
 
 if TYPE_CHECKING:
     # Only for type annotations: the real import stays lazy, see `_spineax_cudss`.

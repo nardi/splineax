@@ -36,7 +36,7 @@ import pytest
 from jax.experimental.sparse import BCOO, BCSR
 
 import splineax as splx
-import splineax.solvers._cudss as _cudss_module
+import splineax.solvers.direct.cudss._solver as _cudss_module
 from splineax import (
     BCOOLinearOperator,
     BCSRLinearOperator,
@@ -44,10 +44,14 @@ from splineax import (
 )
 from splineax.solvers import CuDSSReordering
 from splineax.solvers._auto import _cuda_backend_available
-from splineax.solvers._cudss import _cudss_available, _CuDSSState, _mtype_id
+from splineax.solvers.direct.cudss._solver import (
+    _cudss_available,
+    _CuDSSState,
+    _mtype_id,
+)
 
-from ...fake_cudss import FakeCuDSS
-from .conftest import COMPLEX_MATRIX, RIGHT_HAND_SIDE, SQUARE_MATRIX, OperatorFactory
+from .....fake_cudss import FakeCuDSS
+from ...conftest import COMPLEX_MATRIX, RIGHT_HAND_SIDE, SQUARE_MATRIX, OperatorFactory
 
 
 def _dense_from_token(state: _CuDSSState) -> jax.Array:

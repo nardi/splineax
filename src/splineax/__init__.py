@@ -1,18 +1,3 @@
-from ._profile import (
-    ProfileRecord as ProfileRecord,
-)
-from ._profile import (
-    SolveProfile as SolveProfile,
-)
-from ._profile import (
-    create_solve_profile as create_solve_profile,
-)
-from ._profile import (
-    profile_solves as profile_solves,
-)
-from ._stateful_transform import (
-    stateful_solve_transform as stateful_solve_transform,
-)
 from .operators import (
     BCOOLinearOperator as BCOOLinearOperator,
 )
@@ -27,6 +12,18 @@ from .operators import (
 )
 from .operators import (
     sparsity_coloring_tag as sparsity_coloring_tag,
+)
+from .profiling._recording import (
+    ProfileRecord as ProfileRecord,
+)
+from .profiling._recording import (
+    SolveProfile as SolveProfile,
+)
+from .profiling._recording import (
+    create_solve_profile as create_solve_profile,
+)
+from .profiling._recording import (
+    profile_solves as profile_solves,
 )
 from .solvers import (
     KLU as KLU,
@@ -105,4 +102,7 @@ from .solvers import (
 )
 from .solvers import (
     sparsity_pattern_tag as sparsity_pattern_tag,
+)
+from .transform._interpreter import (
+    stateful_solve_transform as stateful_solve_transform,
 )

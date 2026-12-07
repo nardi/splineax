@@ -29,21 +29,31 @@ from lineax import (
 from lineax import linear_solve as _lx_linear_solve
 from lineax._solution import RESULTS, Solution
 
-from splineax._profile import profiling_active, record_operation, sparsity_hash
 from splineax.operators._bcoo import BCOOLinearOperator
 from splineax.operators._bcsr import BCSRLinearOperator
-from splineax.operators._tagged import materialise_as_bcoo
-from splineax.operators._tags import (
+from splineax.operators._sparsity_pattern_tags import (
     TaggedOperator,
     _ContentPatternTag,
     coloring_index_array,
     find_pattern_tag,
     pattern_indices,
 )
-from splineax.operators._tags import operator_pattern_tag as operator_pattern_tag
-from splineax.operators._tags import sparse_indices_sorted as sparse_indices_sorted
-from splineax.operators._tags import sparsity_pattern_tag as sparsity_pattern_tag
-from splineax.solvers._stateful import StatefulSolver
+from splineax.operators._sparsity_pattern_tags import (
+    operator_pattern_tag as operator_pattern_tag,
+)
+from splineax.operators._sparsity_pattern_tags import (
+    sparse_indices_sorted as sparse_indices_sorted,
+)
+from splineax.operators._sparsity_pattern_tags import (
+    sparsity_pattern_tag as sparsity_pattern_tag,
+)
+from splineax.operators._tagged import materialise_as_bcoo
+from splineax.profiling._recording import (
+    profiling_active,
+    record_operation,
+    sparsity_hash,
+)
+from splineax.solvers._control_flow import StatefulSolver
 
 # Everything `init_symbolic` accepts as a sparsity pattern.
 _Sparsity = (

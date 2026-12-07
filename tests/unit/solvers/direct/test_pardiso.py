@@ -20,10 +20,10 @@ import pytest
 from jax.experimental.sparse import BCOO, BCSR
 
 import splineax as splx
-import splineax.solvers._pardiso as _pardiso_module
+import splineax.solvers.direct._pardiso as _pardiso_module
 from splineax import KLU, BCOOLinearOperator, Pardiso
 
-from .conftest import (
+from ..conftest import (
     RIGHT_HAND_SIDE,
     SQUARE_MATRIX,
     ZERO_DIAGONAL_MATRIX,

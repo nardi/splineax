@@ -1,43 +1,43 @@
 from ._auto import AutoSparseLinearSolver as AutoSparseLinearSolver
-from ._cudss import CuDSS as CuDSS
-from ._cudss import CuDSSMatrixType as CuDSSMatrixType
-from ._cudss import CuDSSMemory as CuDSSMemory
-from ._cudss import CuDSSReordering as CuDSSReordering
+from ._control_flow import StatefulSolver as StatefulSolver
+from ._control_flow import TrackingSolverState as TrackingSolverState
 from ._diagnostics import SolverDiagnostics as SolverDiagnostics
-from ._iterative import BiCGStabOptions as BiCGStabOptions
-from ._iterative import CGOptions as CGOptions
-from ._iterative import GMRESOptions as GMRESOptions
-from ._iterative import HybridDirectIterative as HybridDirectIterative
-from ._iterative import HybridSettings as HybridSettings
-from ._iterative import HybridState as HybridState
-from ._iterative import IterativeOptions as IterativeOptions
-from ._iterative import IterativeRefinement as IterativeRefinement
-from ._iterative import IterativeRefinementSettings as IterativeRefinementSettings
-from ._iterative import ReuseOptions as ReuseOptions
-from ._iterative import Richardson as Richardson
-from ._iterative import RichardsonOptions as RichardsonOptions
-from ._iterative import SupportedIterativeOptions as SupportedIterativeOptions
-from ._klu import KLU as KLU
-from ._pardiso import Pardiso as Pardiso
-from ._sparse import (
+from ._linear_solve import (
     PerformanceWarning as PerformanceWarning,
 )
-from ._sparse import (
+from ._linear_solve import (
     SparseLinearSolver as SparseLinearSolver,
 )
-from ._sparse import (
+from ._linear_solve import (
     linear_solve as linear_solve,
 )
-from ._sparse import (
+from ._linear_solve import (
     operator_pattern_tag as operator_pattern_tag,
 )
-from ._sparse import (
+from ._linear_solve import (
     sparse_indices_sorted as sparse_indices_sorted,
 )
-from ._sparse import (
+from ._linear_solve import (
     sparsity_pattern_tag as sparsity_pattern_tag,
 )
-from ._spsolve import ReorderingScheme as ReorderingScheme
-from ._spsolve import Spsolve as Spsolve
-from ._stateful import StatefulSolver as StatefulSolver
-from ._stateful import TrackingSolverState as TrackingSolverState
+from .direct._klu import KLU as KLU
+from .direct._pardiso import Pardiso as Pardiso
+from .direct._spsolve import ReorderingScheme as ReorderingScheme
+from .direct._spsolve import Spsolve as Spsolve
+from .direct.cudss._solver import CuDSS as CuDSS
+from .direct.cudss._solver import CuDSSMatrixType as CuDSSMatrixType
+from .direct.cudss._solver import CuDSSMemory as CuDSSMemory
+from .direct.cudss._solver import CuDSSReordering as CuDSSReordering
+from .hybrid._solver import BiCGStabOptions as BiCGStabOptions
+from .hybrid._solver import CGOptions as CGOptions
+from .hybrid._solver import GMRESOptions as GMRESOptions
+from .hybrid._solver import HybridDirectIterative as HybridDirectIterative
+from .hybrid._solver import HybridSettings as HybridSettings
+from .hybrid._solver import HybridState as HybridState
+from .hybrid._solver import IterativeOptions as IterativeOptions
+from .hybrid._solver import IterativeRefinement as IterativeRefinement
+from .hybrid._solver import IterativeRefinementSettings as IterativeRefinementSettings
+from .hybrid._solver import ReuseOptions as ReuseOptions
+from .hybrid._solver import Richardson as Richardson
+from .hybrid._solver import RichardsonOptions as RichardsonOptions
+from .hybrid._solver import SupportedIterativeOptions as SupportedIterativeOptions
