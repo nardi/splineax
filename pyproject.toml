@@ -55,11 +55,15 @@ allowed-unresolved-imports = ["spineax", "spineax.**"]
 exclude = ["notebooks"]
 
 [tool.ruff.lint]
+# jaxtyping writes shapes in string annotations such as `Float[Array, "n n"]`, which
+# ruff reads as a syntax error in a forward annotation.
 ignore = ["F722"]
+# E4: import placement. E7: statement style. E9: syntax and runtime errors. F: Pyflakes,
+# which finds undefined or unused names. I: import sorting.
 select = ["E4", "E7", "E9", "F", "I"]
 
-# The `TYPE_CHECKING` blocks of the deprecated names import a name under another
-# name, which ruff reads as an unused import.
+# The `TYPE_CHECKING` blocks for the deprecated names alias a renamed object back to its
+# old name (`from . import New as Old`), which ruff reads as an unused import.
 [tool.ruff.lint.per-file-ignores]
 "src/splineax/**/__init__.py" = ["F401"]
 "src/splineax/__init__.py" = ["F401"]

@@ -64,5 +64,7 @@ show_signature_annotations = true
 anchor_linenums = true
 [project.markdown_extensions.pymdownx.superfences]
 [project.markdown_extensions.pymdownx.inlinehilite]
+[project.markdown_extensions.pymdownx.arithmatex]
+generic = true
 [project.markdown_extensions.toc]
 permalink = true

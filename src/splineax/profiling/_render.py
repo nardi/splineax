@@ -1,22 +1,27 @@
-"""The text rendering of a solve profile, with optional ANSI colors."""
+"""Contains the code that renders a solve profile as text, with optional ANSI colors.
+
+`SolveProfile` calls `render_profile` when it is converted to a string. The layout and
+the colors are in this module, so that `_solve_profile.py` contains only the log and its
+context manager.
+"""
 
 import os
 import sys
 
 from splineax.profiling._record import ProfileFields, ProfileRecord, ProfileValue
 
-# ANSI colors for the pretty tree. Kept tiny and dependency-free.
+# ANSI colors for the pretty tree.
 _RESET = "\033[0m"
 _DIM = "\033[2m"
-# Yellow: a factorization built anew.
+# Yellow: a new analysis or factorization.
 _CREATED = "\033[33m"
-# Green: an existing factorization reused.
+# Green: an existing analysis or factorization is reused.
 _REUSED = "\033[32m"
 _BOLD = "\033[1m"
 
-# Solver-specific operations colored as building a factorization anew.
+# The solver-specific operations that create a new analysis or factorization.
 _CREATED_OPS = frozenset({"analyze", "reanalyze", "spsolve", "factorize"})
-# Solver-specific operations colored as reusing an existing factorization.
+# The solver-specific operations that reuse an existing factorization.
 _REUSED_OPS = frozenset(
     {
         "solve_with_numeric",
@@ -29,11 +34,11 @@ _REUSED_OPS = frozenset(
 _SCI_FIELDS = frozenset({"rcond", "residual_norm", "threshold"})
 
 # Free-text output fields, quoted so a space-joined line stays readable. The solvers
-# record `rebuild` as the name of a rebuild reason.
+# record `rebuild` as a rebuild reason name.
 _TEXT_FIELDS = frozenset({"reason", "note", "rebuild"})
 
-# A canonical display order for fields, so a line reads the same regardless of dict order
-# (the runtime `dynamic` values come back from the callback in JAX's sorted-key order).
+# A fixed display order for fields, so that a line is the same for any dict order. The
+# callback receives the runtime `dynamic` values in the sorted-key order that JAX uses.
 _FIELD_ORDER = {
     field: index
     for index, field in enumerate(
@@ -60,7 +65,8 @@ _FIELD_ORDER = {
 
 
 def select_record_color(record: ProfileRecord) -> str:
-    """The color for a record, by whether it builds a factorization or reuses one."""
+    """Return the color in which to render a record, by whether it creates a
+    factorization or reuses one."""
     operation = record.operation
     if record.solver is None:
         if operation == "update":
@@ -82,6 +88,11 @@ def select_record_color(record: ProfileRecord) -> str:
 
 
 def _format_value(field: str, value: ProfileValue) -> str:
+    """Format one field as `field=value`.
+
+    The fields in `_SCI_FIELDS` use scientific notation, and the fields in
+    `_TEXT_FIELDS` have quoted values.
+    """
     if field in _SCI_FIELDS and isinstance(value, (int, float)):
         return f"{field}={value:.3e}"
     if field in _TEXT_FIELDS:
@@ -90,12 +101,19 @@ def _format_value(field: str, value: ProfileValue) -> str:
 
 
 def _format_fields(fields: ProfileFields) -> str:
+    """Format the fields that are not None as a comma-separated list, in the order that
+    `_FIELD_ORDER` defines."""
     present = [(key, value) for key, value in fields.items() if value is not None]
     present.sort(key=lambda kv: _FIELD_ORDER.get(kv[0], len(_FIELD_ORDER)))
     return ", ".join(_format_value(key, value) for key, value in present)
 
 
 def format_record(record: ProfileRecord) -> str:
+    """Format a record as `solver.operation[inputs] => (outputs)`.
+
+    The solver is left out for a generic operation, and empty inputs or outputs are left
+    out as well.
+    """
     name = (
         f"{record.solver}.{record.operation}"
         if record.solver is not None
@@ -112,6 +130,8 @@ def format_record(record: ProfileRecord) -> str:
 
 
 def _should_use_color(color: bool | None) -> bool:
+    """Return `color` if it is set. With None, return whether the standard output is a
+    terminal and `NO_COLOR` is not set."""
     if color is not None:
         return color
     if os.environ.get("NO_COLOR") is not None:
@@ -120,7 +140,7 @@ def _should_use_color(color: bool | None) -> bool:
 
 
 def render_profile(sequences: list[list[ProfileRecord]], color: bool | None) -> str:
-    """Render the records of each state sequence as an indented tree.
+    """Render the records in each sequence as an indented tree.
 
     `color` forces ANSI colors on or off. With None, colors are used when the standard
     output is a terminal and `NO_COLOR` is not set.

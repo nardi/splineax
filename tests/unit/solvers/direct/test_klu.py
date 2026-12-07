@@ -1,6 +1,6 @@
 """KLU-specific tests for factorization reuse and token lifecycle.
 
-These check behaviour unique to `KLU`: `init` analyzes and factorizes so `compute` reuses
+These check behavior unique to `KLU`: `init` analyzes and factorizes so `compute` reuses
 the numeric factorization through `solve_with_numeric_with_status`, `update` on a matching
 pattern reuses the symbolic token and refactors, `transpose` reuses the factorization
 through `tsolve_with_numeric_with_status`, `conj` reuses the symbolic token, and `release`
@@ -111,7 +111,7 @@ def _square_jacobian_function(x: jax.Array, args: object) -> jax.Array:
 @pytest.mark.cpu_only
 def test_update_across_jacobian_points_reuses_analysis() -> None:
     """Jacobian operators that share a tag reuse the analysis across evaluation points,
-    and a BCOO materialised from such an operator does too, so `analyze` runs once."""
+    and a BCOO materialized from such an operator does too, so `analyze` runs once."""
     point = jnp.linspace(0.5, 1.5, 5)
     tag = splx.create_sparsity_coloring_tag(_square_jacobian_function, point)
     first = lx.JacobianLinearOperator(_square_jacobian_function, point, tags=tag)
@@ -120,10 +120,10 @@ def test_update_across_jacobian_points_reuses_analysis() -> None:
     with _spy("analyze") as analyze_calls:
         state = solver.init(first, {})
         across_points = solver.update(state, second)
-        across_materialised = solver.update(state, splx.materialise_as_bcoo(second))
+        across_materialized = solver.update(state, splx.materialise_as_bcoo(second))
     assert across_points.symbol is state.symbol, "update re-analyzed another point"
-    assert across_materialised.symbol is state.symbol, (
-        "update re-analyzed a materialised operator"
+    assert across_materialized.symbol is state.symbol, (
+        "update re-analyzed a materialized operator"
     )
     assert len(analyze_calls) == 1, (
         "the shared Jacobian pattern was analyzed more than once"

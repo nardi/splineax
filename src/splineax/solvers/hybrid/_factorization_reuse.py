@@ -1,9 +1,9 @@
-"""The decisions of `HybridDirectIterative` about the reuse of a stale factorization.
+"""Contains rules on reuse of stale factorizations for `HybridDirectIterative`.
 
-A solve with a new operator can first try the factorization of an earlier operator. This
-module decides when to try it, and how the reuse counters of the state change after the
-solve. The decisions are separate from the solver, so that they can be tested without an
-iterative solve.
+A solve with a new operator can first try the factorization for an earlier operator,
+which is a stale factorization. The functions in this module decide when a solve tries
+it, and how the reuse counters in the solver state change after the solve. The functions
+do not call a solver, so they can be tested without an iterative solve.
 """
 
 import dataclasses
@@ -23,24 +23,27 @@ from splineax.solvers.hybrid._state import DirectStateT, HybridState
 
 
 class FactorizationReuseOptions(eqx.Module):
-    """Options for when `HybridDirectIterative` keeps a factorization for a new operator."""
+    """The options that control when `HybridDirectIterative` keeps a factorization for a
+    new operator."""
 
     max_reuses: int | None = eqx.field(default=None, static=True)
-    """How many solves in a row may use the same factorization before it is made again.
+    """The maximum number of consecutive solves with the same stale factorization.
     `None` sets no limit."""
     slow_fraction: float | None = eqx.field(default=0.5, static=True)
-    """The fraction of `max_steps_stale` that a solve with an old factorization may use
-    before the next solve makes a new one. `None` never makes one for this reason."""
+    """If a solve with a stale factorization uses more than this fraction of
+    `max_steps_stale`, the next solve makes a new factorization. With `None`, the number
+    of steps does not cause a new factorization."""
 
 
 class FactorizationReuseDisabled(Singleton):
-    """The reuse setting of a hybrid solver that factorizes every new operator."""
+    """The reuse setting for a `HybridDirectIterative` that factorizes each new
+    operator."""
 
 
 def select_reuse_options(
     reuse_direct: bool | FactorizationReuseOptions,
 ) -> FactorizationReuseDisabled | FactorizationReuseOptions:
-    """Read the `reuse_direct` field of `HybridDirectIterative`."""
+    """Return the reuse setting for `HybridDirectIterative.reuse_direct`."""
     match reuse_direct:
         case True:
             return FactorizationReuseOptions()
@@ -59,10 +62,11 @@ def is_factorization_reusable(
     previous: AbstractLinearOperator | None,
     operator: AbstractLinearOperator,
 ) -> bool:
-    """Check if the factorization of `previous` can be tried for `operator`.
+    """Return whether a solve with `operator` can try the factorization for `previous`.
 
-    This is true when reuse is on, and the two operators have the same sparsity pattern
-    tag. A symbolic-only state has no `previous` operator and no factorization.
+    This is true if reuse is enabled and the two operators have the same sparsity
+    pattern tag. A state without matrix values has no `previous` operator and no
+    factorization.
     """
     if reuse_options == FactorizationReuseDisabled() or previous is None:
         return False
@@ -75,10 +79,10 @@ def is_factorization_reusable(
 def should_try_stale_factorization(
     state: HybridState[DirectStateT], reuse_options: FactorizationReuseOptions
 ) -> Bool[Array, ""]:
-    """Check if a solve tries the stale factorization of `state` first.
+    """Return whether a solve tries the stale factorization that `state` contains first.
 
-    The attempt is skipped when the factorization is current, when the previous solve
-    asked for a new factorization, or when `max_reuses` solves have used it already.
+    The solve does not try it if the factorization is for the current operator, if the
+    previous solve set `refactor_next`, or if `max_reuses` solves have used it already.
     """
     attempt = state.stale & ~state.refactor_next
     if reuse_options.max_reuses is not None:
@@ -95,12 +99,12 @@ def update_reuse_counters(
     reuse_options: FactorizationReuseOptions,
     max_steps_stale: int,
 ) -> HybridState[DirectStateT]:
-    """Return `state` with `inner_state` and the reuse counters after a solve.
+    """Return `state` with `inner_state` and the reuse counters for after a solve.
 
     `refactorized` is true when the solve made a new factorization. `accepted_stale` is
-    true when the stale factorization reached the tolerance in `steps_stale` steps. A
-    stale solve that used more than `slow_fraction` of `max_steps_stale` steps asks for
-    a new factorization in the next solve.
+    true if the solve with the stale factorization reached the tolerance in
+    `steps_stale` steps. If that solve used more than `slow_fraction` of
+    `max_steps_stale` steps, `refactor_next` is set.
     """
     slow_steps = (
         jnp.inf

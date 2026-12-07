@@ -1,8 +1,10 @@
-"""The profiles that are entered on each thread, and the lookup of the active profile.
+"""Contains the profiles that are entered on each thread, and the lookup that finds the
+active profile.
 
-A record callback looks up its profile when it fires, and a solver checks if a profile is
-active when it traces. Both read the state in this module. `SolveProfile` changes it when
-it is entered and exited.
+A record callback looks up its profile when it fires, and a solver checks if a profile
+is active when it traces. Both read the state in this module. `SolveProfile` changes the
+state when it is entered and exited. The state is in a module of its own, because
+`_recording.py` and `_solve_profile.py` both use it.
 """
 
 import threading
@@ -12,10 +14,11 @@ if TYPE_CHECKING:
     from splineax.profiling._solve_profile import SolveProfile
 
 _LOCAL = threading.local()
-"""The state of each thread: the stack of profiles that the thread entered."""
+"""The state that each thread has: the stack of profiles that the thread entered."""
 
 _OPEN_PROFILES: list["SolveProfile"] = []
-"""Every profile that is entered on any thread right now, in the order they were entered."""
+"""Every profile that is entered on any thread right now, in the order they were
+entered."""
 
 _OPEN_PROFILES_LOCK = threading.Lock()
 """Guards `_OPEN_PROFILES`, which every thread that enters or exits a profile changes."""
@@ -38,7 +41,7 @@ def push_profile(profile: "SolveProfile") -> None:
 
 
 def pop_profile(profile: "SolveProfile") -> None:
-    """Remove the active profile of this thread, and mark `profile` as closed."""
+    """Remove the profile that is active on this thread, and mark `profile` as closed."""
     _read_profile_stack().pop()
     with _OPEN_PROFILES_LOCK:
         _OPEN_PROFILES.remove(profile)
@@ -51,14 +54,15 @@ def find_active_profile() -> "SolveProfile | None":
 
 
 def find_callback_profile() -> "SolveProfile | None":
-    """The profile a firing callback appends into, or None when no profile is open.
+    """Return the profile that a firing callback appends to, or None when no profile is
+    open.
 
-    A callback fires on the thread that runs the compiled program. That is the thread that
-    entered the profile for a small program, but XLA can run a larger one on a thread of
-    its own, where no profile is entered. This prefers the profile entered on the current
-    thread and otherwise falls back to the most recently entered one that is still open.
-    With several threads holding profiles at once, a callback on an XLA thread cannot tell
-    which of them it belongs to, so it picks the latest.
+    A callback fires on the thread that runs the compiled program. That is the thread
+    that entered the profile for a small program, but XLA can run a larger one on a
+    thread of its own, where no profile is entered. The function returns the profile
+    entered on the current thread, and otherwise the most recently entered profile that
+    is still open. If several threads have entered profiles at the same time, a callback
+    on an XLA thread cannot tell which of them it belongs to, so it uses the latest.
     """
     profile = find_active_profile()
     if profile is not None:
@@ -68,5 +72,5 @@ def find_callback_profile() -> "SolveProfile | None":
 
 
 def profiling_active() -> bool:
-    """Whether a `SolveProfile` is currently entered on this thread."""
+    """Return whether a `SolveProfile` is active on this thread."""
     return bool(_read_profile_stack())

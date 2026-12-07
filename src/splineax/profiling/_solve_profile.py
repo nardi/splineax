@@ -1,4 +1,10 @@
-"""The public `SolveProfile` log, and the functions that create and enter one."""
+"""Defines `SolveProfile`, the log that contains the solver operations, and the
+functions that create one.
+
+A `SolveProfile` collects the solver operation records while it is active.
+`profile_solves` returns a function that collects the records that each call creates
+into a new profile.
+"""
 
 import functools
 from collections.abc import Callable
@@ -16,18 +22,20 @@ _SEQUENCE_STARTS = frozenset({"init", "init_symbolic"})
 
 
 class SolveProfile:
-    """A log of the operations taken across one or more state-sequences.
+    """A log containing the solver operations that run while the profile is active.
 
-    Create one with `create_solve_profile`. `SolveProfile` is itself a context manager: entering
-    it (`with profile:`) makes it the active profile on this thread, so every operation recorded
-    while it is entered lands in it, and nothing recorded outside any `with` block, or while a
-    different profile is entered, does. A profile can be entered more than once, accumulating
-    further records each time.
+    Create one with `create_solve_profile`. `SolveProfile` is a context manager.
+    Entering it (`with profile:`) makes it the active profile on this thread, so every
+    operation that is recorded while it is active is appended to it. An operation that
+    is recorded outside any `with` block, or while another profile is active, is not
+    appended. A profile can be entered more than once, and each time it collects more
+    records.
 
-    `records` is the log in the order in which the operations ran, and `sequences` slices it into one list per
-    state-sequence (each generic `init`/`init_symbolic` starts a new one). Printing a
-    `SolveProfile` renders the indented tree, with factorizations built anew and
-    factorizations reused shown in different colors.
+    `records` is the log in the order in which the operations ran. `sequences` splits
+    the log at each generic `init` or `init_symbolic`, so each list contains the
+    operations on one solver state and on the states that `update` created from it.
+    Printing a `SolveProfile` renders an indented tree, in which the expensive
+    operations, such as a new analysis or factorization, have a different color.
     """
 
     def __init__(self) -> None:
@@ -45,8 +53,8 @@ class SolveProfile:
         exc: BaseException | None,
         traceback: TracebackType | None,
     ) -> None:
-        # Flush callbacks dispatched during this block before popping, so a solve issued
-        # just before the block closes still lands here rather than after the pop.
+        # Wait for the callbacks that this block started before the pop. Thus a solve
+        # that started at the end of the block adds its records to this profile.
         jax.effects_barrier()
         pop_profile(self)
 
@@ -66,7 +74,11 @@ class SolveProfile:
 
     @property
     def sequences(self) -> list[list[ProfileRecord]]:
-        """The records grouped into state-sequences, split at each generic init."""
+        """The records split at each generic `init` or `init_symbolic`.
+
+        Each list contains the operations on one solver state and on the states that
+        `update` created from it.
+        """
         groups: list[list[ProfileRecord]] = []
         current: list[ProfileRecord] | None = None
         for record in self.records:
@@ -78,7 +90,11 @@ class SolveProfile:
         return groups
 
     def render(self, color: bool | None = None) -> str:
-        """Render the tree. `color` forces ANSI on/off, and None auto-detects a TTY."""
+        """Render the records as an indented tree.
+
+        `color` forces ANSI colors on or off. With None, colors are used when the
+        standard output is a terminal.
+        """
         return render_profile(self.sequences, color)
 
     def __str__(self) -> str:
@@ -137,20 +153,22 @@ def profile_solves(
         [Callable[_P, _ReturnT]], Callable[_P, tuple[_ReturnT, SolveProfile | None]]
     ]
 ):
-    """Wrap `fn` so every call profiles its solves into a fresh `SolveProfile`.
+    """Return a function that calls `fn` and records the solves that each call runs in a
+    new `SolveProfile`.
 
     The wrapped function returns `(result, profile)` instead of `fn`'s own return value.
-    Use it bare as `@profile_solves`, or with arguments as `@profile_solves(enabled=False)`.
-    With `enabled=False`, every call runs `fn` directly and returns `(result, None)`. This
-    lets you switch profiling off in one place without changing the call sites.
+    Use it bare as `@profile_solves`, or with arguments as
+    `@profile_solves(enabled=False)`. With `enabled=False`, every call runs `fn`
+    directly and returns `(result, None)`. This lets you switch profiling off in one
+    place without changing the call sites.
 
-    Apply this directly to a `jax.jit`/`equinox.filter_jit`-decorated function, and always
-    call it through the decorated name. Used this way, the very first call for a given
-    input shape happens through this wrapper with a profile active, so that shape's
-    compiled executable is guaranteed to carry its profiling hooks. The hooks are only
-    built in at compile time. Calling the undecorated jit function separately, or through
-    a second wrapper with `enabled=False`, will forfeit profiling for any shape it compiles
-    first.
+    Apply this directly to a `jax.jit`/`equinox.filter_jit`-decorated function, and
+    always call it through the decorated name. Then the first call for an input shape
+    runs through this wrapper with a profile active, so the executable that is compiled
+    for that shape contains the profiling hooks. The hooks are only added at compile
+    time. If you call the undecorated jit function, or call it through a second wrapper
+    with `enabled=False`, a shape that it compiles first has no profiling hooks, and
+    later calls for that shape record nothing.
 
     ```{.python notest}
     @splineax.profile_solves
@@ -167,7 +185,8 @@ def profile_solves(
     def decorate(
         fn: Callable[_P, _ReturnT],
     ) -> Callable[_P, tuple[_ReturnT, SolveProfile | None]]:
-        """Wrap one function according to the `enabled` flag of the enclosing call."""
+        """Wrap one function according to the `enabled` flag that the enclosing call
+        received."""
 
         @functools.wraps(fn)
         def wrapper(

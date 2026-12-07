@@ -1,3 +1,11 @@
+"""Contains the functions that order a factorization release after its solves.
+
+A native factorization must stay in memory until each solve that reads it has run. The
+`KLU`, `Pardiso` and `CuDSS` solver states have a `track` method that calls
+`add_solution_dependency`. This function makes the factorization token depend on the
+solution. The `release` method reads the token, so it runs after the tracked solves.
+"""
+
 from collections.abc import Callable
 from typing import Protocol, TypeVar
 
@@ -27,10 +35,11 @@ def create_solution_witness(
     solution: Solution | PyTree[Array],
     record: Callable[[PyTree[Array], str], PyTree[Array]] = record_operation,
 ) -> PyTree[Array]:
-    """Return the values of `solution` as a witness for an execution order.
+    """Return the solution values, with their gradient stopped, for
+    `add_solution_dependency`.
 
-    `solution` is a Lineax `Solution` or a bare value pytree. The witness has no
-    gradient, so a tracked state stays usable inside `jax.grad` of the solve. `record`
+    `solution` is a Lineax `Solution` or a pytree of solution values. The gradient is
+    stopped, so that a tracked solver state has no tangent inside `jax.grad`. `record`
     records the `track` operation in an active profile.
     """
     value = solution.value if isinstance(solution, Solution) else solution
@@ -41,10 +50,11 @@ def create_solution_witness(
 def add_solution_dependency(
     token: CountedTokenT, witness: PyTree[Array]
 ) -> CountedTokenT:
-    """Return `token` with one more dependent solution, ordered after `witness`.
+    """Return `token` with one more dependent solution, and with a data dependency on
+    `witness`.
 
-    An operation that uses the returned token, such as a release, runs after the
-    computation of `witness`.
+    An operation that reads the returned token, such as a release, runs after `witness`
+    is computed.
     """
     counted = token.n_dependent_solutions + jnp.int32(1)
     token = eqx.tree_at(lambda token: token.n_dependent_solutions, token, counted)

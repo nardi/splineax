@@ -1,7 +1,8 @@
-"""A predicate on JAX and NumPy dtypes that the operators and the solvers share.
+"""Contains `is_complex_dtype`, which the operators and the solvers both use.
 
-The sparse operators read it for their symmetry checks, and the direct solvers read it
-for their dtype policies. It is not in `operators/` or `solvers/` because both import it.
+The sparse operators use it for their symmetry checks, and the direct solvers use it for
+their dtype policies. The module is separate from `operators` and `solvers`, because
+both packages import it.
 """
 
 import jax.numpy as jnp
