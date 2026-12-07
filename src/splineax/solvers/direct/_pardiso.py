@@ -1,5 +1,6 @@
+import dataclasses
 import importlib.util
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import Any
 
 import equinox as eqx
@@ -7,10 +8,9 @@ import equinox.internal as eqxi
 import jax
 import jax.numpy as jnp
 import lineax as lx
-from entangle_jax import entangle
 from jaxtyping import Array, Inexact, Integer, PyTree
 from lineax import AbstractLinearOperator
-from lineax._solution import RESULTS, Solution
+from lineax._solution import RESULTS
 from lineax._solve import AbstractLinearSolver
 from lineax._solver.misc import (
     PackedStructures,
@@ -21,6 +21,7 @@ from lineax._solver.misc import (
 )
 
 from splineax._devices import ensure_device_platform
+from splineax._dtypes import is_complex_dtype
 from splineax.operators._coercion import convert_to_sparse_operator
 from splineax.operators._sparse_formats import (
     extract_csr_arrays,
@@ -45,11 +46,24 @@ from splineax.profiling._recording import (
 )
 from splineax.solvers._diagnostics import SolverDiagnostics
 from splineax.solvers._prepared_solve import update_then_compute
-from splineax.solvers.direct._klu import COMPLEX_DTYPES
-from splineax.solvers.direct._operation_records import collect_profile_inputs
+from splineax.solvers.direct._factorization_tokens import (
+    add_solution_dependency,
+    create_solution_witness,
+)
+from splineax.solvers.direct._operation_records import (
+    collect_profile_inputs,
+    record_init,
+    record_rebuilt_update,
+    record_reused_update,
+    record_unchanged_update,
+)
 from splineax.solvers.direct._symbolic_analysis import (
     check_symbolic_analysis_reuse,
     update_state_for_transposed_operator,
+)
+from splineax.solvers.direct._validation import (
+    check_square_operator,
+    check_square_sparsity_pattern,
 )
 
 # `indptr`, `indices`, `values`: the matrix in CSR form.
@@ -77,9 +91,29 @@ def import_pardiso_mkl_jax():
     return pardiso_mkl_jax
 
 
+def _name_rebuild_reason(fields: Mapping[str, Any]) -> Mapping[str, Any]:
+    """Return the `rebuild` field of a record with the name of its `RebuildReason`.
+
+    A code that is not in the map below stays an integer in the profile.
+    """
+    reason = import_pardiso_mkl_jax().RebuildReason
+    names: Mapping[int, str] = {
+        reason.NONE: "none",
+        reason.EVICTED: "evicted",
+        reason.FREED: "freed",
+        reason.SUPERSEDED: "superseded",
+        reason.DTYPE: "dtype",
+        reason.UNKNOWN: "unknown",
+        reason.STALE: "stale",
+    }
+    code = fields["rebuild"]
+    assert isinstance(code, int)
+    return {"rebuild": names.get(code, code)}
+
+
 def _reject_complex(dtype: jnp.dtype) -> None:
     """Raise if `dtype` is complex, since `pardiso_mkl_jax` is real-only."""
-    if dtype in COMPLEX_DTYPES:
+    if is_complex_dtype(dtype):
         raise TypeError(
             "`Pardiso` only supports real-valued matrices; `pardiso_mkl_jax` does "
             f"not support complex matrix types yet. Got dtype {dtype}."
@@ -199,7 +233,7 @@ def _reanalyze_if_unstable(
     """
     primitive = pmj.primitive
     # Reduced across a `vmap` batch so the `cond` below stays a branch (see
-    # `_reuse_or_refresh_numeric`).
+    # `refactorize_or_factorize`).
     unstable = eqxi.unvmap_any((iparm[13] > 0) | (iparm[29] != 0))
 
     def refresh() -> tuple[Any, Array]:
@@ -260,26 +294,8 @@ class PardisoState(eqx.Module):
         """
         if self.token is None:
             return self
-        value = solution.value if isinstance(solution, Solution) else solution
-        value = record_operation(value, "track")
-        # The witness only establishes an execution-order dependency, so stop its
-        # gradient: a tracked state must stay usable inside `grad` of the solve.
-        witness = jax.lax.stop_gradient(value)
-        counted = self.token.n_dependent_solutions + jnp.int32(1)
-        token = eqx.tree_at(
-            lambda token: token.n_dependent_solutions, self.token, counted
-        )
-        return PardisoState(
-            self.operator,
-            self.csr,
-            entangle(token, witness),
-            self.packed_structures,
-            self.shape,
-            self.transposed,
-            self.sparsity_tag,
-            self.symmetric,
-            self.diagnostics,
-        )
+        token = add_solution_dependency(self.token, create_solution_witness(solution))
+        return dataclasses.replace(self, token=token)
 
     def release(self) -> None:
         """Free the native factorization, ordered after any tracked solves."""
@@ -374,22 +390,11 @@ class Pardiso(AbstractLinearSolver[PardisoState]):
         self, operator: AbstractLinearOperator, options: dict[str, Any] = {}
     ) -> PardisoState:
         del options
-        if operator.in_size() != operator.out_size():
-            raise ValueError(
-                "`Pardiso` may only be used for linear solves with square matrices"
-            )
+        check_square_operator(operator, "Pardiso")
         return self._analyze_and_factor(
             operator,
             operator_pattern_tag(operator),
-            lambda csr: record_operation(
-                csr,
-                "init",
-                inputs=lambda: collect_profile_inputs(
-                    operator,
-                    operator_pattern_tag(operator),
-                    (operator.out_size(), operator.in_size()),
-                ),
-            ),
+            lambda csr: record_init(csr, operator),
         )
 
     def init_symbolic(
@@ -404,10 +409,7 @@ class Pardiso(AbstractLinearSolver[PardisoState]):
         """
         del options
         shape = read_sparsity_pattern(sparsity, "Pardiso").shape
-        if shape[0] != shape[1]:
-            raise ValueError(
-                f"`Pardiso.init_symbolic` requires a square matrix; got shape {shape}."
-            )
+        check_square_sparsity_pattern(shape, "Pardiso")
         # Deferred: no analyze runs here (see the docstring). The state contains no JAX
         # arrays for `record_operation` to entangle with, so the record is an event.
         record_event(
@@ -453,14 +455,7 @@ class Pardiso(AbstractLinearSolver[PardisoState]):
         """
         if operator is state.operator:
             # Nothing changed, so this is a no-op.
-            return record_operation(
-                state,
-                "update",
-                inputs=lambda: collect_profile_inputs(
-                    operator, operator_pattern_tag(operator), state.shape
-                ),
-                outputs={"outcome": "noop", "reason": "Same operator"},
-            )
+            return record_unchanged_update(state, operator, state.shape)
         tag = operator_pattern_tag(operator)
         if state.token is None:
             # A symbolic-only state from `init_symbolic` deferred the analysis, so the first
@@ -476,23 +471,15 @@ class Pardiso(AbstractLinearSolver[PardisoState]):
                 return transposed_state
         if reuse_block is None:
             # Same pattern, new values. Refactor against the stored analysis.
-            state = record_operation(
-                state,
-                "update",
-                inputs=lambda: collect_profile_inputs(operator, tag, state.shape),
-                outputs={"outcome": "reused", "reason": "Identical sparsity tag"},
-            )
+            state = record_reused_update(state, operator, tag, state.shape)
             return self._refactor(state, operator, tag)
         # Cannot reuse the analysis, so analyze from scratch. Recorded as a rebuild, with the
         # reason, so the analyze below is attributed to it rather than read as a first init.
         return self._analyze_and_factor(
             operator,
             tag,
-            lambda csr: record_operation(
-                csr,
-                "update",
-                inputs=lambda: collect_profile_inputs(operator, tag, state.shape),
-                outputs={"outcome": "rebuilt", "reason": reuse_block},
+            lambda csr: record_rebuilt_update(
+                csr, operator, tag, state.shape, reuse_block
             ),
         )
 
@@ -601,6 +588,7 @@ class Pardiso(AbstractLinearSolver[PardisoState]):
                 "Pardiso",
                 inputs={"transposed": state.transposed} if state.transposed else None,
                 dynamic={"rebuild": rebuild},
+                outputs=_name_rebuild_reason,
             )
             solution = unravel_solution(solution[0], state.packed_structures)
             return solution, RESULTS.successful, {"diagnostics": state.diagnostics}

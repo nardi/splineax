@@ -1,5 +1,6 @@
 """The state of the `CuDSS` solver and the diagnostics that a factorization reports."""
 
+import dataclasses
 from typing import TYPE_CHECKING, Any
 
 import equinox as eqx
@@ -8,12 +9,12 @@ import jax.core
 import jax.tree_util as jtu
 from entangle_jax import entangle
 from lineax import AbstractLinearOperator
-from lineax._solution import Solution
 from lineax._solver.misc import PackedStructures
 
+from splineax._dtypes import is_complex_dtype
 from splineax.profiling._recording import EventRecord, record_event
 from splineax.solvers._diagnostics import SolverDiagnostics
-from splineax.solvers.direct._klu import COMPLEX_DTYPES
+from splineax.solvers.direct._factorization_tokens import create_solution_witness
 from splineax.solvers.direct.cudss import _binding
 from splineax.solvers.direct.cudss._ordering import (
     create_ordering_witness,
@@ -40,7 +41,7 @@ def read_diagnostics(
       counts and hides a perturbed pivot, and the inertia of a complex symmetric matrix
       is not defined.
     """
-    if mtype_id != 1 or token.dtype in COMPLEX_DTYPES:
+    if mtype_id != 1 or is_complex_dtype(token.dtype):
         return SolverDiagnostics()
     data = cudss.query(token)
     positive, negative = data["inertia"][0], data["inertia"][1]
@@ -94,30 +95,28 @@ class CuDSSState(eqx.Module):
         on the solution values, so that further operations on it, like the `factorize`
         in a later `update`, will be ordered after this call.
         """
-        value = solution.value if isinstance(solution, Solution) else solution
-        value = record_operation_keeping_structure(value, "track")
-        # The witness only establishes an execution-order dependency, so stop its
-        # gradient: a tracked state must stay usable inside `grad` of the solve. It is
-        # also a scalar that `jax.vmap` does not batch, see `create_ordering_witness`.
-        witness = jtu.tree_map(create_ordering_witness, jax.lax.stop_gradient(value))
+        value = create_solution_witness(solution, record_operation_keeping_structure)
+        # Each leaf of the witness becomes a scalar that `jax.vmap` does not batch, see
+        # `create_ordering_witness`.
+        witness = jtu.tree_map(create_ordering_witness, value)
         # The structure arrays keep their buffers, see `select_ordered_leaves`.
         ordered, structure = eqx.partition(
             self.token, select_ordered_leaves(self.token)
         )
-        return CuDSSState(
-            self.operator,
-            eqx.combine(entangle(ordered, witness), structure),
-            self.packed_structures,
-            self.shape,
-            self.conjugate_solve,
-            self.sparsity_tag,
-            self.diagnostics,
+        return dataclasses.replace(
+            self, token=eqx.combine(entangle(ordered, witness), structure)
         )
 
     def release(self) -> None:
-        """Release the state's cache entry, unless traced (see `release_unless_traced`)."""
-        # Under `jit` the release does not run, so the records are events that state this.
-        # Outside `jit` they follow the token like the records of any other operation.
+        """Release the state's cache entry, unless the token id is traced."""
+        # `spineax.cudss.release` calls `jax.device_get` on the token id, so it cannot
+        # run under `jit`. cuDSS has no traced release primitive, unlike the handles of
+        # klujax and Pardiso. A skipped release does not give wrong results. The cache
+        # has a size limit and removes old factorizations. If a solve needs a
+        # factorization that was removed, cuDSS computes it again, which
+        # `spineax.cudss.rebuild_count()` counts. Under `jit` the records are events
+        # that state this. Outside `jit` they follow the token like the records of any
+        # other operation.
         if isinstance(self.token.id, jax.core.Tracer):
             record_event(
                 EventRecord("release"),
@@ -126,4 +125,4 @@ class CuDSSState(eqx.Module):
             return
         token = record_operation_keeping_structure(self.token, "release")
         token = record_operation_keeping_structure(token, "release", "CuDSS")
-        _binding.release_unless_traced(_binding.import_spineax_cudss(), token)
+        _binding.import_spineax_cudss().release(token)

@@ -4,10 +4,14 @@ Each direct solver records its `init`, `update` and factorization steps with the
 inputs. They are collected here, so that a profile shows the same fields for each solver.
 """
 
-from typing import Any
+from collections.abc import Callable, Mapping
+from typing import Any, Protocol, TypeVar
 
+from lineax import AbstractLinearOperator
+
+from splineax.operators._sparsity_pattern_tags import operator_pattern_tag
 from splineax.operators._sparsity_patterns import read_concrete_sparsity_pattern
-from splineax.profiling._recording import sparsity_hash
+from splineax.profiling._recording import record_operation, sparsity_hash
 
 
 def collect_profile_inputs(
@@ -28,3 +32,95 @@ def collect_profile_inputs(
         "nse": nse,
         "sparsity_hash": sparsity_hash(tag),
     }
+
+
+CarrierT = TypeVar("CarrierT")
+"""The pytree that a record function returns, in the type that the caller passed."""
+
+
+class OperationRecorder(Protocol):
+    """A function that records a generic operation, such as `record_operation`.
+
+    CuDSS passes its own function, which does not order the structure arrays of its
+    token. The other direct solvers pass `record_operation`.
+    """
+
+    def __call__(
+        self,
+        carrier: CarrierT,
+        operation: str,
+        *,
+        inputs: Callable[[], Mapping[str, Any]],
+        outputs: Mapping[str, str] | None = None,
+    ) -> CarrierT: ...
+
+
+def record_init(
+    carrier: CarrierT,
+    operator: AbstractLinearOperator,
+    record: OperationRecorder = record_operation,
+) -> CarrierT:
+    """Record the `init` of a direct solver for `operator`."""
+    return record(
+        carrier,
+        "init",
+        inputs=lambda: collect_profile_inputs(
+            operator,
+            operator_pattern_tag(operator),
+            (operator.out_size(), operator.in_size()),
+        ),
+    )
+
+
+def record_unchanged_update(
+    carrier: CarrierT,
+    operator: AbstractLinearOperator,
+    shape: tuple[int, ...] | None,
+    record: OperationRecorder = record_operation,
+) -> CarrierT:
+    """Record an `update` that received the operator of the state, and so does nothing."""
+    return record(
+        carrier,
+        "update",
+        inputs=lambda: collect_profile_inputs(
+            operator, operator_pattern_tag(operator), shape
+        ),
+        outputs={"outcome": "noop", "reason": "Same operator"},
+    )
+
+
+def record_reused_update(
+    carrier: CarrierT,
+    operator: AbstractLinearOperator,
+    tag: object | None,
+    shape: tuple[int, ...] | None,
+    record: OperationRecorder = record_operation,
+) -> CarrierT:
+    """Record an `update` that reuses the symbolic analysis of the state."""
+    return record(
+        carrier,
+        "update",
+        inputs=lambda: collect_profile_inputs(operator, tag, shape),
+        outputs={"outcome": "reused", "reason": "Identical sparsity tag"},
+    )
+
+
+def record_rebuilt_update(
+    carrier: CarrierT,
+    operator: AbstractLinearOperator,
+    tag: object | None,
+    shape: tuple[int, ...] | None,
+    reason: str,
+    record: OperationRecorder = record_operation,
+) -> CarrierT:
+    """Record an `update` that analyzes `operator` again, for the given reason.
+
+    The record is an `update` and not an `init`, so the profile attributes the analysis
+    that follows to the update.
+    """
+    return record(
+        carrier,
+        "update",
+        inputs=lambda: collect_profile_inputs(operator, tag, shape),
+        outputs={"outcome": "rebuilt", "reason": reason},
+    )
