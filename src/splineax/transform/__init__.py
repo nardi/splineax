@@ -1,2 +1,3 @@
-"""Contains `stateful_solve_transform`, which threads a solver state through a
-function's `lineax.linear_solve` calls."""
+"""Threading of a solver state through code that calls `lineax.linear_solve`."""
+
+from ._transform import stateful_solve_transform as stateful_solve_transform

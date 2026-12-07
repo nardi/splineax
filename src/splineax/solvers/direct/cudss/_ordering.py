@@ -13,7 +13,8 @@ import jax.numpy as jnp
 import jax.tree_util as jtu
 from jaxtyping import Array, Integer, PyTree
 
-from splineax.profiling._recording import profiling_active, record_operation
+from splineax.profiling._context import profiling_active
+from splineax.profiling._recording import record_operation
 
 
 @runtime_checkable

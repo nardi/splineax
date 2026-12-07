@@ -1,8 +1,9 @@
-"""Helpers for the tangents in the custom JVP rule of `linear_solve`.
+"""Helpers for the symbolic zero tangents in custom JVP rules.
 
-The JVP rule receives `SymbolicZero` leaves for the inputs without a tangent. These
-helpers create such zeros, test for them and replace them, so that the rule can skip a
-tangent solve when no input has a tangent.
+A custom JVP rule with `symbolic_zeros=True` receives `SymbolicZero` leaves for the inputs
+without a tangent. These helpers create such zeros, test for them and replace them. The
+rule of `linear_solve` uses them to skip a tangent solve when no input has a tangent. The
+transform uses them to rebuild a `custom_jvp` rule that expects arrays.
 """
 
 from typing import Any
@@ -11,7 +12,9 @@ import equinox as eqx
 import jax
 import jax.numpy as jnp
 import jax.tree_util as jtu
+import numpy as np
 from jax._src.ad_util import SymbolicZero  # noqa: PLC2701
+from jaxtyping import Array
 
 
 def create_symbolic_zero_tangents(primal: Any) -> Any:
@@ -55,12 +58,21 @@ def check_zero_tangent(tangent: Any, name: str) -> None:
         )
 
 
+def create_zero_tangent_array(zero: SymbolicZero) -> Array | np.ndarray:
+    """Return the array of zeros that a symbolic zero tangent stands for.
+
+    The tangent of an integer or boolean value has the dtype `float0`, which only NumPy
+    can create.
+    """
+    if zero.dtype == jax.dtypes.float0:
+        return np.zeros(zero.shape, dtype=jax.dtypes.float0)
+    return jnp.zeros(zero.shape, zero.dtype)
+
+
 def instantiate_tangent(primal: Any, tangent: Any) -> Any:
     """Replace symbolic-zero leaves with concrete zero arrays, keeping real tangents."""
     return jtu.tree_map(
-        lambda _, t: (
-            jnp.zeros(t.aval.shape, t.aval.dtype) if type(t) is SymbolicZero else t
-        ),
+        lambda _, t: create_zero_tangent_array(t) if type(t) is SymbolicZero else t,
         primal,
         tangent,
     )

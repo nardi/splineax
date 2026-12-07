@@ -13,16 +13,16 @@ from .operators import (
 from .operators import (
     sparsity_coloring_tag as sparsity_coloring_tag,
 )
-from .profiling._recording import (
+from .profiling import (
     ProfileRecord as ProfileRecord,
 )
-from .profiling._recording import (
+from .profiling import (
     SolveProfile as SolveProfile,
 )
-from .profiling._recording import (
+from .profiling import (
     create_solve_profile as create_solve_profile,
 )
-from .profiling._recording import (
+from .profiling import (
     profile_solves as profile_solves,
 )
 from .solvers import (
@@ -103,6 +103,6 @@ from .solvers import (
 from .solvers import (
     sparsity_pattern_tag as sparsity_pattern_tag,
 )
-from .transform._interpreter import (
+from .transform import (
     stateful_solve_transform as stateful_solve_transform,
 )

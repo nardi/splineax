@@ -11,7 +11,7 @@ from lineax import AbstractLinearOperator
 
 from splineax.operators._sparsity_pattern_tags import operator_pattern_tag
 from splineax.operators._sparsity_patterns import read_concrete_sparsity_pattern
-from splineax.profiling._recording import record_operation, sparsity_hash
+from splineax.profiling._recording import hash_sparsity_pattern, record_operation
 
 
 def collect_profile_inputs(
@@ -30,7 +30,7 @@ def collect_profile_inputs(
     return {
         "shape": shape if shape is not None else index_shape,
         "nse": nse,
-        "sparsity_hash": sparsity_hash(tag),
+        "sparsity_hash": hash_sparsity_pattern(tag),
     }
 
 

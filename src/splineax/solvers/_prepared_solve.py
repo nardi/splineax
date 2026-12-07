@@ -12,7 +12,7 @@ from lineax import AbstractLinearOperator, AbstractLinearSolver
 from lineax import linear_solve as _lx_linear_solve
 from lineax._solution import RESULTS, Solution
 
-from splineax.profiling._recording import profiling_active
+from splineax.profiling._context import profiling_active
 
 
 class _ProfiledSolver(AbstractLinearSolver):

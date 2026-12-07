@@ -32,10 +32,8 @@ from lineax._solution import RESULTS
 import splineax as splx
 from splineax import HybridDirectIterative, IterativeRefinement, ProfileRecord
 from splineax.operators._sparsity_patterns import SparsityPatternLike
-from splineax.profiling._recording import (
-    _active,
-    record_operation,
-)
+from splineax.profiling._context import find_active_profile
+from splineax.profiling._recording import record_operation
 from splineax.solvers._protocols import SparseLinearSolver
 
 from ...conftest import SparseSolverCase
@@ -66,10 +64,10 @@ def _by_op(
 
 def test_no_active_profile_outside_context() -> None:
     """With no `SolveProfile` entered there is no active profile, so nothing is ever recorded."""
-    assert _active() is None
+    assert find_active_profile() is None
     with splx.create_solve_profile():
-        assert _active() is not None
-    assert _active() is None
+        assert find_active_profile() is not None
+    assert find_active_profile() is None
 
 
 def _compile_probe_under(profile: splx.SolveProfile) -> Callable[[Array], Array]:
