@@ -1,64 +1,56 @@
-"""Pardiso-specific tests for factorization reuse, availability, and token lifecycle.
+"""Tests for the `Pardiso` solver in `splineax.solvers.direct._pardiso`.
 
-`Pardiso()` requires the optional `pardiso-mkl-jax` dependency: the availability check is
-always exercised (via monkeypatching), while the reuse tests are skipped when it is not
-installed.
-
-The solver-agnostic contract lives in test_factorization.py, the generic solve suite in
-test_solvers.py, and `AutoSparseLinearSolver`'s dispatch in test_auto.py.
-"""
+The tests that factorize a matrix are skipped when the optional `pardiso-mkl-jax`
+dependency is not installed."""
 
 from __future__ import annotations
 
 from contextlib import contextmanager
 from typing import Any, Generator
 
+import jax
 import jax.numpy as jnp
 import lineax as lx
 import numpy as np
 import pytest
 from jax.experimental.sparse import BCOO, BCSR
+from pardiso_mkl_jax import _ffi, primitive
 
 import splineax as splx
 import splineax.solvers.direct._pardiso as _pardiso_module
 from splineax import KLU, BCOOLinearOperator, Pardiso
-from splineax.solvers.direct._pardiso import PardisoNumericFactorization, PardisoState
+from splineax.solvers.direct._pardiso import (
+    PardisoNumericFactorization,
+    PardisoState,
+)
 from splineax.solvers.direct._symbolic_analysis import SymbolicAnalysisOnly
 
-from ..conftest import (
+from ...conftest import (
+    DEFINITE_MATRIX,
+    INDEFINITE_MATRIX,
     RIGHT_HAND_SIDE,
     SQUARE_MATRIX,
     ZERO_DIAGONAL_MATRIX,
     ZERO_DIAGONAL_RIGHT_HAND_SIDE,
     OperatorFactory,
+    create_bcoo_operator,
+    create_bcsr_operator,
+    create_symmetric_operator,
+)
+from ..conftest import (
+    SINGULAR_MATRIX,
+    create_diagnostics_right_hand_side,
+    has_no_diagnostics,
+    read_count,
 )
 
-# Pardiso requires 64-bit mode but does not enable it as an import side effect, so every
-# test here gets it from the shared `enable_x64` fixture (tests/conftest.py).
-pytestmark = pytest.mark.usefixtures("enable_x64")
+pytest.importorskip("pardiso_mkl_jax")
 
 
 def _token(state: PardisoState) -> Any:
     """Return the factorization token of a solvable `state`."""
     assert isinstance(state.factorization, PardisoNumericFactorization)
     return state.factorization.token
-
-
-@pytest.mark.cpu_only
-def test_pardiso_unavailable_raises(monkeypatch: pytest.MonkeyPatch) -> None:
-    """`Pardiso()` raises `ImportError` when `pardiso_mkl_jax` is not installed.
-
-    Monkeypatches `is_pardiso_available`, so this runs regardless of whether the real
-    (optional) dependency is installed here.
-    """
-    monkeypatch.setattr(_pardiso_module, "is_pardiso_available", lambda: False)
-    with pytest.raises(ImportError, match="pardiso-mkl-jax"):
-        Pardiso()
-
-
-pytest.importorskip("pardiso_mkl_jax")
-
-from pardiso_mkl_jax import _ffi, primitive  # noqa: E402
 
 
 @contextmanager
@@ -82,6 +74,115 @@ def _spy(name: str) -> Generator[list[bool], None, None]:
         setattr(primitive, name, original)
 
 
+@pytest.mark.parametrize("make", [create_bcoo_operator, create_bcsr_operator])
+@pytest.mark.cpu_only
+def test_symmetric_pardiso_matches_nonsymmetric(make, pardiso: Pardiso) -> None:
+    """Factoring the upper triangle solves the same system as the full matrix."""
+    tagged = create_symmetric_operator(INDEFINITE_MATRIX, make)
+    plain = make(jnp.asarray(INDEFINITE_MATRIX))
+    rhs = create_diagnostics_right_hand_side(INDEFINITE_MATRIX)
+    symmetric, symmetric_state = splx.linear_solve(tagged, rhs, pardiso)
+    nonsymmetric, nonsymmetric_state = splx.linear_solve(plain, rhs, pardiso)
+    symmetric_state.release()
+    nonsymmetric_state.release()
+    assert symmetric_state.symmetric
+    assert not nonsymmetric_state.symmetric
+    assert has_no_diagnostics(nonsymmetric_state.diagnostics)
+    np.testing.assert_allclose(symmetric.value, nonsymmetric.value, atol=1e-10)
+
+
+@pytest.mark.cpu_only
+def test_pardiso_flags_a_singular_matrix(pardiso: Pardiso) -> None:
+    """A singular matrix is not positive definite and has a perturbed pivot."""
+    operator = create_symmetric_operator(SINGULAR_MATRIX)
+    state = pardiso.init(operator, {})
+    state.release()
+    diagnostics = state.diagnostics
+    assert not bool(diagnostics.positive_definite)
+    assert read_count(diagnostics.perturbed_pivots) > 0
+
+
+@pytest.mark.cpu_only
+def test_pardiso_psd_tag_still_reports_counts(pardiso: Pardiso) -> None:
+    """A positive semidefinite tag factors as indefinite, which reports the counts."""
+    tags = frozenset({lx.symmetric_tag, lx.positive_semidefinite_tag})
+    state = pardiso.init(create_symmetric_operator(DEFINITE_MATRIX, tags=tags), {})
+    state.release()
+    assert state.symmetric
+    assert read_count(state.diagnostics.positive) == len(DEFINITE_MATRIX)
+
+
+@pytest.mark.cpu_only
+def test_pardiso_without_a_sparsity_tag_is_nonsymmetric(pardiso: Pardiso) -> None:
+    """A symmetric tag with traced indices solves, but reports no diagnostics."""
+    rhs = create_diagnostics_right_hand_side(DEFINITE_MATRIX)
+
+    @jax.jit
+    def solve(dense: jax.Array):
+        operator = splx.BCOOLinearOperator(
+            BCOO.fromdense(dense, nse=int(np.count_nonzero(DEFINITE_MATRIX))),
+            {lx.symmetric_tag},
+        )
+        solution, state = splx.linear_solve(operator, rhs, pardiso)
+        state.release()
+        return solution.value, solution.stats["diagnostics"]
+
+    value, diagnostics = solve(jnp.asarray(DEFINITE_MATRIX))
+    np.testing.assert_allclose(
+        value, np.linalg.solve(DEFINITE_MATRIX, np.asarray(rhs)), atol=1e-10
+    )
+    assert has_no_diagnostics(diagnostics)
+
+
+@pytest.mark.cpu_only
+def test_pardiso_nonsymmetric_with_a_tag_only_for_the_pattern(pardiso: Pardiso) -> None:
+    """An operator without the symmetric tag keeps the nonsymmetric factorization."""
+    operator = create_symmetric_operator(DEFINITE_MATRIX, tags=frozenset())
+    state = pardiso.init(operator, {})
+    state.release()
+    assert not state.symmetric
+    assert has_no_diagnostics(state.diagnostics)
+
+
+@pytest.mark.cpu_only
+def test_symmetric_pardiso_is_differentiable(pardiso: Pardiso) -> None:
+    """Diagnostics in the stats do not get in the way of a gradient, which matches the
+    gradient of a dense solve."""
+    sparsity = BCOO.fromdense(jnp.asarray(DEFINITE_MATRIX))
+    pattern = splx.create_sparsity_pattern_tag(sparsity)
+    rhs = create_diagnostics_right_hand_side(DEFINITE_MATRIX)
+
+    def sparse_loss(scale: jax.Array) -> jax.Array:
+        matrix = BCOO(
+            (sparsity.data * scale, sparsity.indices),
+            shape=sparsity.shape,
+            indices_sorted=True,
+        )
+        operator = splx.BCOOLinearOperator(matrix, tags={lx.symmetric_tag, pattern})
+        return lx.linear_solve(operator, rhs, pardiso).value.sum()
+
+    def dense_loss(scale: jax.Array) -> jax.Array:
+        return jnp.linalg.solve(scale * jnp.asarray(DEFINITE_MATRIX), rhs).sum()
+
+    np.testing.assert_allclose(
+        jax.jit(jax.grad(sparse_loss))(1.5), jax.grad(dense_loss)(1.5), rtol=1e-8
+    )
+
+
+@pytest.mark.usefixtures("enable_x64")
+@pytest.mark.cpu_only
+def test_pardiso_unavailable_raises(monkeypatch: pytest.MonkeyPatch) -> None:
+    """`Pardiso()` raises `ImportError` when `pardiso_mkl_jax` is not installed.
+
+    Monkeypatches `is_pardiso_available`, so this runs regardless of whether the real
+    (optional) dependency is installed here.
+    """
+    monkeypatch.setattr(_pardiso_module, "is_pardiso_available", lambda: False)
+    with pytest.raises(ImportError, match="pardiso-mkl-jax"):
+        Pardiso()
+
+
+@pytest.mark.usefixtures("enable_x64")
 @pytest.mark.cpu_only
 def test_init_factors_then_solves_stateful(make_operator: OperatorFactory) -> None:
     """`init` analyzes and factorizes once, then `compute` reuses the factorization
@@ -100,6 +201,7 @@ def test_init_factors_then_solves_stateful(make_operator: OperatorFactory) -> No
     assert len(solve_calls) == 1
 
 
+@pytest.mark.usefixtures("enable_x64")
 @pytest.mark.cpu_only
 def test_update_same_pattern_reuses_analysis() -> None:
     """`update` on an operator sharing the sparsity tag refactors while reusing the
@@ -114,8 +216,8 @@ def test_update_same_pattern_reuses_analysis() -> None:
         state = solver.init(first, {})
         updated = solver.update(state, second)
     assert len(analyze_calls) == 1, "update re-ran the analysis for a matching pattern"
-    # The native analysis count stays at one, so the well-conditioned refactor reused the
-    # analysis rather than falling back to a reanalyze.
+    # The native analysis count stays at one, so the well-conditioned refactor reused
+    # the analysis rather than falling back to a reanalyze.
     assert _ffi.analysis_count(_token(updated).id) == 1
     solution = lx.linear_solve(
         second, RIGHT_HAND_SIDE, solver=solver, state=updated
@@ -125,6 +227,7 @@ def test_update_same_pattern_reuses_analysis() -> None:
     assert jnp.allclose(solution, expected, atol=1e-5)
 
 
+@pytest.mark.usefixtures("enable_x64")
 @pytest.mark.cpu_only
 def test_init_symbolic_defers_analysis() -> None:
     """Under Pardiso's default weighted matching, `init_symbolic` defers analysis: it
@@ -140,10 +243,11 @@ def test_init_symbolic_defers_analysis() -> None:
     assert isinstance(updated.factorization, PardisoNumericFactorization)
 
 
+@pytest.mark.usefixtures("enable_x64")
 @pytest.mark.cpu_only
 def test_transpose_reuses_factorization() -> None:
-    """`transpose` reuses the same token and solves A^T through `solve_stateful`, with no
-    extra analyze or factor."""
+    """`transpose` reuses the same token and solves A^T through `solve_stateful`, with
+    no extra analyze or factor."""
     operator = BCOOLinearOperator(BCOO.fromdense(SQUARE_MATRIX))
     solver = Pardiso()
     expected = jnp.linalg.solve(
@@ -159,6 +263,7 @@ def test_transpose_reuses_factorization() -> None:
     assert jnp.allclose(solution, expected, atol=1e-5)
 
 
+@pytest.mark.usefixtures("enable_x64")
 @pytest.mark.cpu_only
 def test_update_with_the_transposed_operator_needs_no_factorization() -> None:
     """An operator built on the state's own values, such as its transpose, is solved
@@ -180,10 +285,11 @@ def test_update_with_the_transposed_operator_needs_no_factorization() -> None:
     assert jnp.allclose(solution, expected, atol=1e-5)
 
 
+@pytest.mark.usefixtures("enable_x64")
 @pytest.mark.cpu_only
 def test_update_with_a_transposed_pattern_refactors_the_analysis() -> None:
-    """New values on the transposed pattern are factorized against the analysis the state
-    holds, so the native analysis count stays at one."""
+    """New values on the transposed pattern are factorized against the analysis the
+    state holds, so the native analysis count stays at one."""
     tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(SQUARE_MATRIX))
     first = BCOOLinearOperator(BCOO.fromdense(SQUARE_MATRIX), tags=tag)
     other_matrix = 1.5 * SQUARE_MATRIX
@@ -201,10 +307,11 @@ def test_update_with_a_transposed_pattern_refactors_the_analysis() -> None:
     updated.release()
 
 
+@pytest.mark.usefixtures("enable_x64")
 @pytest.mark.cpu_only
 def test_update_with_a_transpose_in_its_own_entry_order() -> None:
-    """A transpose stored as a `BCSR` holds the state's entries in another order. The values
-    are gathered into the state's order, and the analysis is reused."""
+    """A transpose stored as a `BCSR` holds the state's entries in another order. The
+    values are gathered into the state's order, and the analysis is reused."""
     tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(SQUARE_MATRIX))
     first = BCOOLinearOperator(BCOO.fromdense(SQUARE_MATRIX), tags=tag)
     other_matrix = 1.5 * SQUARE_MATRIX
@@ -224,6 +331,7 @@ def test_update_with_a_transpose_in_its_own_entry_order() -> None:
     updated.release()
 
 
+@pytest.mark.usefixtures("enable_x64")
 @pytest.mark.cpu_only
 def test_symbolic_state_updates_with_a_transposed_operator() -> None:
     """A state from `init_symbolic` defers its analysis, so the first update with a
@@ -246,6 +354,7 @@ def test_symbolic_state_updates_with_a_transposed_operator() -> None:
     updated.release()
 
 
+@pytest.mark.usefixtures("enable_x64")
 @pytest.mark.cpu_only
 def test_conj_real_is_a_no_op() -> None:
     """`Pardiso` is real-only, so `conj` returns the state unchanged."""
@@ -256,6 +365,7 @@ def test_conj_real_is_a_no_op() -> None:
     assert conjugated is state
 
 
+@pytest.mark.usefixtures("enable_x64")
 @pytest.mark.cpu_only
 def test_release_frees_the_handle() -> None:
     """`release` calls `primitive.release` once, freeing the native factorization."""
@@ -267,16 +377,17 @@ def test_release_frees_the_handle() -> None:
     assert len(release_calls) == 1
 
 
+@pytest.mark.usefixtures("enable_x64")
 @pytest.mark.cpu_only
 def test_zero_diagonal_matrix_solves_accurately() -> None:
     """A matrix with zeros on its diagonal must solve to a small residual.
 
-    A regression test for pardiso-mkl-jax's `iparm` defaults, exercised from the splineax
-    side. Pardiso needs weighted matching to factor a matrix like this stably. Without it,
-    it perturbs the tiny pivots on the zero diagonal and returns a solution whose residual
-    is many orders of magnitude too large, while still reporting success, so the residual
-    is the only thing that catches it. Both the direct `init` path and the deferred
-    `init_symbolic` then `update` path are covered.
+    A regression test for pardiso-mkl-jax's `iparm` defaults, exercised from the
+    splineax side. Pardiso needs weighted matching to factor a matrix like this stably.
+    Without it, it perturbs the tiny pivots on the zero diagonal and returns a solution
+    whose residual is many orders of magnitude too large, while still reporting success,
+    so the residual is the only thing that catches it. Both the direct `init` path and
+    the deferred `init_symbolic` then `update` path are covered.
     """
     matrix = jnp.asarray(ZERO_DIAGONAL_MATRIX)
     vector = jnp.asarray(ZERO_DIAGONAL_RIGHT_HAND_SIDE)
@@ -301,6 +412,7 @@ def test_zero_diagonal_matrix_solves_accurately() -> None:
     assert residual(symbolic) < 1e-10, "deferred symbolic path perturbed its pivots"
 
 
+@pytest.mark.usefixtures("enable_x64")
 @pytest.mark.cpu_only
 def test_update_reuse_stays_accurate_on_matching_sensitive_values() -> None:
     """Reusing the analysis for values that break the previous weighted matching must

@@ -1,3 +1,9 @@
+"""Markers and fixtures for all tests.
+
+The `cpu_only` and `cudss_gpu` markers skip a test on a machine that cannot run it.
+The `fake_cudss` fixture is imported here, so that each test can request it.
+"""
+
 from collections.abc import Callable
 from typing import Any
 
@@ -13,6 +19,7 @@ from .fake_cudss import fake_cudss as fake_cudss
 
 
 def pytest_configure(config: pytest.Config) -> None:
+    """Register the `cpu_only` and `cudss_gpu` markers."""
     config.addinivalue_line(
         "markers",
         "cpu_only: skip unless JAX's default backend is CPU, for tests that solve "
@@ -28,10 +35,10 @@ def pytest_configure(config: pytest.Config) -> None:
 def pytest_runtest_setup(item: pytest.Item) -> None:
     """Skip a `cpu_only` or `cudss_gpu` test on a machine that cannot run it.
 
-    `KLU`/`Pardiso` wrap CPU-only libraries and fail at trace time on any other platform,
-    so on a GPU machine their tests skip. Nothing in the suite pins arrays to a device, so
-    the default backend decides. `CuDSS` needs its optional dependency and a CUDA device,
-    so its tests skip everywhere else.
+    `KLU`/`Pardiso` wrap CPU-only libraries and fail at trace time on any other
+    platform, so on a GPU machine their tests skip. Nothing in the suite pins arrays to
+    a device, so the default backend decides. `CuDSS` needs its optional dependency and
+    a CUDA device, so its tests skip everywhere else.
     """
     if item.get_closest_marker("cpu_only") and jax.default_backend() != "cpu":
         pytest.skip("`KLU`/`Pardiso` are CPU-only and JAX's default backend is not CPU")
@@ -72,7 +79,8 @@ class SparseSolverCase:
         A rebuild is the cost of a use of a factorization that was freed or evicted. The
         total counts since the library loaded, so a test compares two readings.
         """
-        # Each library is optional, so a solver imports its own library when a test asks.
+        # Each library is optional, so a solver imports its own library when a test
+        # asks.
         counter: Callable[[], dict[Any, int]]
         match self.solver_name:
             case "KLU":
