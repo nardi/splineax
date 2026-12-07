@@ -1,22 +1,13 @@
-"""Shared test suite for the sparse direct solvers.
+"""Tests for `linear_solve` in `splineax.solvers._linear_solve`.
 
-`Spsolve` (wrapping `jax.experimental.sparse.linalg.spsolve`), `KLU` (wrapping
-`klujax`), `Pardiso` (wrapping `pardiso_mkl_jax`, skipped if not installed), and
-`AutoSparseLinearSolver` must behave identically against either sparse operator format,
-modulo `Pardiso`'s documented real-only limitation (see `test_complex_solve`). The
-`solver` fixture is parametrized over all four and the `make_operator` fixture over
-`["bcoo", "bcsr"]` (both in [conftest.py](conftest.py)), so every test below runs for the full
-solver x format cross-product, with the dense reference matrix as the source of truth.
+Most tests run for each solver of the `solver` fixture and each operator format of the
+`make_operator` fixture. A dense solve is the reference."""
 
-The solver-agnostic factorization-reuse contract lives in
-[test_factorization.py](test_factorization.py), solver-specific
-factorization/handle-lifecycle behavior in [test_klu.py](test_klu.py) and
-[test_pardiso.py](test_pardiso.py), and `AutoSparseLinearSolver`'s dispatch logic in
-[test_auto.py](test_auto.py).
-"""
+from __future__ import annotations
 
 import warnings
 
+import equinox as eqx
 import jax
 import jax.numpy as jnp
 import lineax as lx
@@ -24,16 +15,53 @@ import numpy as np
 import pytest
 from jax.experimental.sparse import BCOO, BCSR
 
-from splineax import BCOOLinearOperator, BCSRLinearOperator, Pardiso, PerformanceWarning
+import splineax as splx
+from splineax import (
+    BCOOLinearOperator,
+    BCSRLinearOperator,
+    Pardiso,
+    PerformanceWarning,
+    create_sparsity_coloring_tag,
+)
 
-from .conftest import (
+from ..conftest import (
     COMPLEX_MATRIX,
     COMPLEX_RIGHT_HAND_SIDE,
+    JACOBIAN_RIGHT_HAND_SIDE,
     RIGHT_HAND_SIDE,
     SQUARE_MATRIX,
+    SQUARE_POINT,
     WIDE_MATRIX,
     OperatorFactory,
+    solve_jacobian_densely,
+    square_function,
 )
+from .conftest import EXPECTED_SOLUTION
+
+
+def _unsorted_bcoo(dense_matrix: jax.Array) -> BCOO:
+    """A coalesced `BCOO` whose stored entries are deliberately *not* in sorted order,
+    by reversing the entry order of the canonical (sorted) representation."""
+    canonical = BCOO.fromdense(dense_matrix)
+    reversed_bcoo = BCOO(
+        (canonical.data[::-1], canonical.indices[::-1]), shape=canonical.shape
+    )
+    assert not reversed_bcoo.indices_sorted
+    return reversed_bcoo
+
+
+def jvp_operator(point: jax.Array, tag: object) -> lx.FunctionLinearOperator:
+    """A `lineax.FunctionLinearOperator` of the JVP of `square_function` at `point`."""
+
+    def jvp_of_function(tangent: jax.Array) -> jax.Array:
+        _, output_tangent = jax.jvp(
+            lambda input_point: square_function(input_point, None), (point,), (tangent,)
+        )
+        return output_tangent
+
+    return lx.FunctionLinearOperator(
+        jvp_of_function, jax.ShapeDtypeStruct(point.shape, point.dtype), tags=tag
+    )
 
 
 def test_solve_matches_numpy(
@@ -50,8 +78,8 @@ def test_solve_matches_numpy(
 def test_solve_matches_dense_lu(
     make_operator: OperatorFactory, solver: lx.AbstractLinearSolver
 ) -> None:
-    """Cross-check against Lineax's own dense `LU` path on the same operator, so that any
-    discrepancy is attributable to the solver rather than to the reference."""
+    """Cross-check against Lineax's own dense `LU` path on the same operator, so that
+    any discrepancy is attributable to the solver rather than to the reference."""
     operator = make_operator(SQUARE_MATRIX)
     sparse_solution = lx.linear_solve(operator, RIGHT_HAND_SIDE, solver=solver).value
     lu_solution = lx.linear_solve(operator, RIGHT_HAND_SIDE, solver=lx.LU()).value
@@ -71,13 +99,13 @@ def test_result_is_successful(
 def test_reuses_state_across_vectors(
     make_operator: OperatorFactory, solver: lx.AbstractLinearSolver
 ) -> None:
-    """`init` computes on just the operator; `compute` then solves for a given vector.
-    Re-using a single `state` across multiple right-hand sides must give correct
-    solutions, exercising that init/compute separation."""
+    """`init` reads only the operator, and `compute` solves for a vector. One `state`
+    gives correct solutions for more than one right-hand side."""
     operator = make_operator(SQUARE_MATRIX)
     state = solver.init(operator, options={})
-    # Match the operator dtype: a `KLU` solve enables x64 globally, after which a freshly
-    # created array would default to float64 and mismatch the (float32) operator.
+    # Match the operator dtype: a `KLU` solve enables x64 globally, after which a
+    # freshly created array would default to float64 and mismatch the (float32)
+    # operator.
     second_rhs = jnp.array([4.0, 3.0, 2.0, 1.0]).astype(RIGHT_HAND_SIDE.dtype)
     for rhs in (RIGHT_HAND_SIDE, second_rhs):
         solution = lx.linear_solve(operator, rhs, solver=solver, state=state).value
@@ -88,13 +116,14 @@ def test_reuses_state_across_vectors(
 def test_complex_solve(
     make_operator: OperatorFactory, solver: lx.AbstractLinearSolver
 ) -> None:
-    """Solving a complex system must match `numpy.linalg.solve`, exercising the
-    `complex128` path of each backend."""
+    """The solution of a complex system matches `numpy.linalg.solve`.
+
+    The test runs the `complex128` path of each backend."""
     if isinstance(solver, Pardiso):
         pytest.skip(
             "`pardiso_mkl_jax` does not support complex matrices yet. "
-            "`AutoSparseLinearSolver` falls back to `KLU` for this case "
-            "(see test_auto.py::test_auto_falls_back_to_klu_for_complex_when_pardiso_chosen)."
+            "`AutoSparseLinearSolver` selects `KLU` for this case, see "
+            "`test_auto_falls_back_to_klu_for_complex_when_pardiso_chosen`."
         )
     operator = make_operator(COMPLEX_MATRIX)
     solution = lx.linear_solve(operator, COMPLEX_RIGHT_HAND_SIDE, solver=solver).value
@@ -114,21 +143,11 @@ def test_non_square_raises(
         solver.init(operator, options={})
 
 
-def _unsorted_bcoo(dense_matrix: jax.Array) -> BCOO:
-    """A coalesced `BCOO` whose stored entries are deliberately *not* in sorted order,
-    by reversing the entry order of the canonical (sorted) representation."""
-    canonical = BCOO.fromdense(dense_matrix)
-    reversed_bcoo = BCOO(
-        (canonical.data[::-1], canonical.indices[::-1]), shape=canonical.shape
-    )
-    assert not reversed_bcoo.indices_sorted
-    return reversed_bcoo
-
-
 @pytest.mark.parametrize("fmt", ["bcoo", "bcsr"])
 def test_solve_with_unsorted_indices(fmt: str, solver: lx.AbstractLinearSolver) -> None:
-    """A coalesced but *unsorted* operator (in either format) must still solve correctly:
-    `Spsolve` canonicalizes the index order in `init`, while `KLU` is order-agnostic."""
+    """A coalesced but *unsorted* operator (in either format) must still solve
+    correctly: `Spsolve` canonicalizes the index order in `init`, while `KLU` is
+    order-agnostic."""
     unsorted_bcoo = _unsorted_bcoo(SQUARE_MATRIX)
     if fmt == "bcoo":
         operator = BCOOLinearOperator(unsorted_bcoo)
@@ -163,8 +182,8 @@ def test_solve_with_unsorted_indices(fmt: str, solver: lx.AbstractLinearSolver) 
 def test_solve_under_jit(
     make_operator: OperatorFactory, solver: lx.AbstractLinearSolver
 ) -> None:
-    """The solve must be traceable: wrapping it in `jax.jit` (so the backend runs inside a
-    compiled computation) must still give the right answer."""
+    """The solve must be traceable: wrapping it in `jax.jit` (so the backend runs inside
+    a compiled computation) must still give the right answer."""
     operator = make_operator(SQUARE_MATRIX)
 
     @jax.jit
@@ -178,8 +197,10 @@ def test_solve_under_jit(
 def test_solve_under_vmap(
     make_operator: OperatorFactory, solver: lx.AbstractLinearSolver
 ) -> None:
-    """`jax.vmap` over a stack of right-hand sides must solve each one, exercising each
-    backend's batching rule (`Spsolve`'s custom sequential rule; `klujax`'s native one)."""
+    """`jax.vmap` over a stack of right-hand sides solves each one.
+
+    The test runs the batching rule of each backend, for example the sequential rule of
+    `Spsolve` and the native rule of `klujax`."""
     operator = make_operator(SQUARE_MATRIX)
     right_hand_sides = jnp.stack([RIGHT_HAND_SIDE, RIGHT_HAND_SIDE[::-1]])
 
@@ -218,10 +239,12 @@ def test_differentiable_wrt_vector(
 
 @pytest.mark.parametrize("fmt", ["bcoo", "bcsr"])
 def test_differentiable_wrt_matrix(fmt: str, solver: lx.AbstractLinearSolver) -> None:
-    """AD w.r.t. the matrix entries must match Lineax's own dense `LU` path differentiated
-    the same way. The operator is rebuilt from a differentiable `data` vector (with fixed
-    sparsity), so the Jacobian flows through the sparse solve; both `jax.jacfwd` and
-    `jax.jacrev` are checked against the dense reference."""
+    """The derivative with respect to the matrix entries matches the dense `lx.LU`
+    solve.
+
+    The operator is built from a `data` vector with a fixed sparsity pattern, so the
+    Jacobian goes through the sparse solve. The test checks `jax.jacfwd` and
+    `jax.jacrev`."""
     canonical = BCOO.fromdense(SQUARE_MATRIX)
     data0, indices, shape = canonical.data, canonical.indices, canonical.shape
 
@@ -241,3 +264,267 @@ def test_differentiable_wrt_matrix(fmt: str, solver: lx.AbstractLinearSolver) ->
     reference_jacobian = jax.jacrev(solve_dense)(data0)
     assert jnp.allclose(jax.jacfwd(solve_sparse)(data0), reference_jacobian, atol=1e-5)
     assert jnp.allclose(jax.jacrev(solve_sparse)(data0), reference_jacobian, atol=1e-5)
+
+
+def test_linear_solve_returns_solution_and_state(
+    make_operator: OperatorFactory, solver: splx.SparseLinearSolver
+) -> None:
+    """`splineax.linear_solve` returns a `(solution, state)` tuple that solves
+    correctly, building a fresh state through `init` when none is passed."""
+    operator = make_operator(SQUARE_MATRIX)
+    solution, state = splx.linear_solve(operator, RIGHT_HAND_SIDE, solver)
+    state.release()
+    assert jnp.allclose(solution.value, EXPECTED_SOLUTION, atol=1e-5)
+
+
+def test_reuse_across_vectors_via_update(
+    make_operator: OperatorFactory, solver: splx.SparseLinearSolver
+) -> None:
+    """Threading the returned state back into `splineax.linear_solve` reuses the
+    factorization across right-hand sides, and every solve is correct."""
+    operator = make_operator(SQUARE_MATRIX)
+    second_rhs = jnp.array([4.0, 3.0, 2.0, 1.0]).astype(RIGHT_HAND_SIDE.dtype)
+    solution, state = splx.linear_solve(operator, RIGHT_HAND_SIDE, solver)
+    for rhs in (RIGHT_HAND_SIDE, second_rhs):
+        solution, state = splx.linear_solve(operator, rhs, solver, state=state)
+        expected = jnp.linalg.solve(np.asarray(SQUARE_MATRIX), np.asarray(rhs))
+        assert jnp.allclose(solution.value, expected, atol=1e-5)
+    state.release()
+
+
+def test_linear_solve_state_type_is_stable(
+    make_operator: OperatorFactory, solver: splx.SparseLinearSolver
+) -> None:
+    """The state passed into `splineax.linear_solve` comes back as the same type, so it
+    can be threaded straight into the next call (asserted at type-check time by a
+    `TypeVar`)."""
+    operator = make_operator(SQUARE_MATRIX)
+    _, state = splx.linear_solve(operator, RIGHT_HAND_SIDE, solver)
+    first_type = type(state)
+    _, state = splx.linear_solve(operator, RIGHT_HAND_SIDE, solver, state=state)
+    assert type(state) is first_type
+    state.release()
+
+
+def test_init_update_solve(
+    make_operator: OperatorFactory, solver: splx.SparseLinearSolver
+) -> None:
+    """A state from `init_symbolic` and `update` solves in `lineax.linear_solve`."""
+    operator = make_operator(SQUARE_MATRIX)
+    state = solver.init(operator, {})
+    state = solver.update(state, operator)
+    solution = lx.linear_solve(
+        operator, RIGHT_HAND_SIDE, solver=solver, state=state
+    ).value
+    state.release()
+    assert jnp.allclose(solution, EXPECTED_SOLUTION, atol=1e-5)
+
+
+def test_init_symbolic_then_update_solves(
+    make_operator: OperatorFactory, solver: splx.SparseLinearSolver
+) -> None:
+    """`init_symbolic` makes a state from only a sparsity pattern. After `update` with
+    the values of the operator, the solve is correct."""
+    operator = make_operator(SQUARE_MATRIX)
+    state = solver.init_symbolic(BCOO.fromdense(SQUARE_MATRIX))
+    state = solver.update(state, operator)
+    solution = lx.linear_solve(
+        operator, RIGHT_HAND_SIDE, solver=solver, state=state
+    ).value
+    state.release()
+    assert jnp.allclose(solution, EXPECTED_SOLUTION, atol=1e-5)
+
+
+def test_transpose_of_state_solves_transposed(
+    make_operator: OperatorFactory, solver: splx.SparseLinearSolver
+) -> None:
+    """Transposing a state and solving must recover the A^T solution, reusing the
+    factorization."""
+    operator = make_operator(SQUARE_MATRIX)
+    expected = jnp.linalg.solve(
+        np.asarray(SQUARE_MATRIX).T, np.asarray(RIGHT_HAND_SIDE)
+    )
+    state = solver.init(operator, {})
+    transposed_state, _ = solver.transpose(state, {})
+    solution = np.asarray(solver.compute(transposed_state, RIGHT_HAND_SIDE, {})[0])
+    state.release()
+    assert jnp.allclose(solution, expected, atol=1e-5)
+
+
+def test_repeated_update_is_a_no_op(
+    make_operator: OperatorFactory, solver: splx.SparseLinearSolver
+) -> None:
+    """`update` with the same operator object is a no-op: it returns the same state,
+    so repeated calls pay nothing and build no new factorization."""
+    operator = make_operator(SQUARE_MATRIX)
+    state = solver.init(operator, {})
+    again = solver.update(state, operator)
+    twice = solver.update(again, operator)
+    assert again is state
+    assert twice is state
+    state.release()
+
+
+def test_state_solve_under_jit(
+    make_operator: OperatorFactory, solver: splx.SparseLinearSolver
+) -> None:
+    """A state passes into a jitted function that solves and returns the result, so any
+    tier survives tracing."""
+    operator = make_operator(SQUARE_MATRIX)
+
+    @eqx.filter_jit
+    def run(state, b):
+        return lx.linear_solve(operator, b, solver=solver, state=state).value
+
+    state = solver.init(operator, {})
+    solution = np.asarray(run(state, RIGHT_HAND_SIDE))
+    state.release()
+    assert jnp.allclose(solution, EXPECTED_SOLUTION, atol=1e-5)
+
+
+def test_release_ordered_under_jit(solver: splx.SparseLinearSolver) -> None:
+    """Opening a state, solving, tracking, and releasing all inside one jitted function
+    must give the right answer, so the native release is ordered after the solve."""
+    sparsity = BCOO.fromdense(SQUARE_MATRIX)
+    indices, shape = sparsity.indices, sparsity.shape
+
+    @eqx.filter_jit
+    def run(data, b):
+        operator = BCOOLinearOperator(
+            BCOO((data, indices), shape=shape, indices_sorted=True)
+        )
+        solution, state = splx.linear_solve(operator, b, solver)
+        state.release()
+        return solution.value
+
+    solution = np.asarray(run(sparsity.data, RIGHT_HAND_SIDE))
+    assert jnp.allclose(solution, EXPECTED_SOLUTION, atol=1e-5)
+
+
+def test_release_ordered_in_while_loop(solver: splx.SparseLinearSolver) -> None:
+    """Solving repeatedly against one state inside a `lax.fori_loop`, then releasing
+    after the loop, must give the right accumulated answer, so the release is ordered
+    after every iteration's solve."""
+    sparsity = BCOO.fromdense(SQUARE_MATRIX)
+    indices, shape = sparsity.indices, sparsity.shape
+    iterations = 3
+
+    @eqx.filter_jit
+    def run(data, b):
+        operator = BCOOLinearOperator(
+            BCOO((data, indices), shape=shape, indices_sorted=True)
+        )
+        state = solver.init(operator, {})
+
+        def body(_, carry):
+            state, total = carry
+            solution, state = splx.linear_solve(operator, b, solver, state=state)
+            return state, total + solution.value
+
+        state, total = jax.lax.fori_loop(
+            0, iterations, body, (state, jnp.zeros_like(b))
+        )
+        state.release()
+        return total
+
+    total = np.asarray(run(sparsity.data, RIGHT_HAND_SIDE))
+    assert jnp.allclose(total, iterations * EXPECTED_SOLUTION, atol=1e-5)
+
+
+def test_sparsity_tag_reuse_solves_new_values(
+    solver: splx.SparseLinearSolver,
+) -> None:
+    """Two operators sharing a tag from `create_sparsity_pattern_tag` let `update` reuse
+    the analysis for a matrix with the same pattern but new values, and the solve stays
+    correct."""
+    sparsity = BCOO.fromdense(SQUARE_MATRIX)
+    tag = splx.create_sparsity_pattern_tag(sparsity)
+    first = BCOOLinearOperator(sparsity, tags=tag)
+    second_matrix = 2.0 * SQUARE_MATRIX
+    second = BCOOLinearOperator(BCOO.fromdense(second_matrix), tags=tag)
+
+    state = solver.init(first, {})
+    state = solver.update(state, second)
+    solution = lx.linear_solve(
+        second, RIGHT_HAND_SIDE, solver=solver, state=state
+    ).value
+    state.release()
+
+    expected = jnp.linalg.solve(np.asarray(second_matrix), np.asarray(RIGHT_HAND_SIDE))
+    assert jnp.allclose(solution, expected, atol=1e-5)
+
+
+def test_jacobian_operator_solve_matches_numpy(solver) -> None:
+    """A solve of a tagged `JacobianLinearOperator` matches a dense NumPy solve."""
+    tag = create_sparsity_coloring_tag(square_function, SQUARE_POINT)
+    point = SQUARE_POINT.astype(jnp.float64)
+    operator = lx.JacobianLinearOperator(square_function, point, tags=tag)
+    solution, _ = splx.linear_solve(
+        operator, JACOBIAN_RIGHT_HAND_SIDE.astype(jnp.float64), solver
+    )
+    np.testing.assert_allclose(solution.value, solve_jacobian_densely(point), atol=1e-6)
+
+
+def test_function_operator_solve_matches_numpy(solver) -> None:
+    """A solve of a tagged `FunctionLinearOperator` of a JVP matches a NumPy solve."""
+    tag = create_sparsity_coloring_tag(square_function, SQUARE_POINT)
+    point = SQUARE_POINT.astype(jnp.float64)
+    solution, _ = splx.linear_solve(
+        jvp_operator(point, tag), JACOBIAN_RIGHT_HAND_SIDE.astype(jnp.float64), solver
+    )
+    np.testing.assert_allclose(solution.value, solve_jacobian_densely(point), atol=1e-6)
+
+
+def test_transposed_operator_solve_matches_numpy(solver) -> None:
+    """The transpose carries the transposed tag, so it solves with `A^T`."""
+    tag = create_sparsity_coloring_tag(square_function, SQUARE_POINT)
+    point = SQUARE_POINT.astype(jnp.float64)
+    operator = lx.JacobianLinearOperator(square_function, point, tags=tag)
+    solution, _ = splx.linear_solve(
+        operator.transpose(), JACOBIAN_RIGHT_HAND_SIDE.astype(jnp.float64), solver
+    )
+    np.testing.assert_allclose(
+        solution.value, solve_jacobian_densely(point, transpose=True), atol=1e-6
+    )
+
+
+@pytest.mark.parametrize("source", ["tag", "operator"])
+def test_init_symbolic_then_update_across_points(solver, source: str) -> None:
+    """`init_symbolic` reads the pattern from a tag or a tagged operator, and `update`
+    folds in operators at new points."""
+    tag = create_sparsity_coloring_tag(square_function, SQUARE_POINT)
+    first_point = SQUARE_POINT.astype(jnp.float64)
+    first = lx.JacobianLinearOperator(square_function, first_point, tags=tag)
+    state = solver.init_symbolic(tag if source == "tag" else first)
+    for point in (first_point, first_point + 0.25):
+        operator = lx.JacobianLinearOperator(square_function, point, tags=tag)
+        solution, state = splx.linear_solve(
+            operator, JACOBIAN_RIGHT_HAND_SIDE.astype(jnp.float64), solver, state=state
+        )
+        np.testing.assert_allclose(
+            solution.value, solve_jacobian_densely(point), atol=1e-6
+        )
+    if hasattr(state, "release"):
+        state.release()
+
+
+def test_gradient_through_a_tagged_jacobian_solve(solver) -> None:
+    """The custom JVP of `splineax.linear_solve` carries the function inside a stored
+    `lineax.JacobianLinearOperator` through `jax.grad` and `jax.jit`."""
+    tag = create_sparsity_coloring_tag(square_function, SQUARE_POINT)
+    right_hand_side = JACOBIAN_RIGHT_HAND_SIDE.astype(jnp.float64)
+
+    def loss(point: jax.Array, tagged_solver) -> jax.Array:
+        operator = lx.JacobianLinearOperator(square_function, point, tags=tag)
+        solution, _ = splx.linear_solve(operator, right_hand_side, tagged_solver)
+        return jnp.sum(solution.value**2)
+
+    def dense_loss(point: jax.Array) -> jax.Array:
+        jacobian = jax.jacfwd(lambda input_point: square_function(input_point, None))(
+            point
+        )
+        return jnp.sum(jnp.linalg.solve(jacobian, right_hand_side) ** 2)
+
+    point = SQUARE_POINT.astype(jnp.float64)
+    gradient = jax.jit(jax.grad(loss), static_argnums=1)(point, solver)
+    np.testing.assert_allclose(gradient, jax.grad(dense_loss)(point), rtol=1e-6)

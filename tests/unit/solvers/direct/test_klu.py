@@ -1,14 +1,4 @@
-"""KLU-specific tests for factorization reuse and token lifecycle.
-
-These check behavior unique to `KLU`: `init` analyzes and factorizes so `compute` reuses
-the numeric factorization through `solve_with_numeric_with_status`, `update` on a matching
-pattern reuses the symbolic token and refactors, `transpose` reuses the factorization
-through `tsolve_with_numeric_with_status`, `conj` reuses the symbolic token, and `release`
-frees both handles.
-
-The solver-agnostic contract lives in [test_factorization.py](test_factorization.py) and
-the basic solve suite in [test_solvers.py](test_solvers.py).
-"""
+"""Tests for the `KLU` solver in `splineax.solvers.direct._klu`."""
 
 from __future__ import annotations
 
@@ -23,24 +13,36 @@ import pytest
 from jax.experimental.sparse import BCOO, BCSR
 
 import splineax as splx
-from splineax import KLU, BCOOLinearOperator
+from splineax import (
+    KLU,
+    BCOOLinearOperator,
+    create_sparsity_coloring_tag,
+)
 from splineax.solvers.direct._klu import KLUNumericFactorization, KLUState
 from splineax.solvers.direct._symbolic_analysis import SymbolicAnalysisOnly
 
-from ..conftest import COMPLEX_MATRIX, RIGHT_HAND_SIDE, SQUARE_MATRIX, OperatorFactory
-
-# KLU requires 64-bit mode but no longer enables it as an import side effect, so every
-# test here gets it from the shared `enable_x64` fixture (tests/conftest.py).
-pytestmark = pytest.mark.usefixtures("enable_x64")
+from ...conftest import (
+    COMPLEX_MATRIX,
+    JACOBIAN_RIGHT_HAND_SIDE,
+    RIGHT_HAND_SIDE,
+    SQUARE_MATRIX,
+    SQUARE_POINT,
+    OperatorFactory,
+    list_operations,
+    select_records,
+    solve_jacobian_densely,
+    square_function,
+)
 
 
 @contextmanager
 def _spy(function_name: str) -> Generator[list[bool], None, None]:
     """Record every call to a named function on the `klujax` module.
 
-    `KLU` reaches its klujax functions through `import_klujax()` (the module) at call time, so
-    replacing a module attribute intercepts both eager and profiled paths. A `list[bool]`
-    keeps the log truthful under jit, where each trace-time call appends one entry.
+    `KLU` reaches its klujax functions through `import_klujax()` (the module) at call
+    time, so replacing a module attribute intercepts both eager and profiled paths. A
+    `list[bool]` keeps the log truthful under jit, where each trace-time call appends
+    one entry.
     """
     import klujax as klu
 
@@ -64,6 +66,41 @@ def _numeric_factorization(state: KLUState) -> KLUNumericFactorization:
     return state.factorization
 
 
+def _square_jacobian_function(x: jax.Array, args: object) -> jax.Array:
+    """A square nonlinear map with an invertible banded Jacobian."""
+    del args
+    return 3.0 * x + x**2 + 0.5 * jnp.roll(x, 1) * x
+
+
+def _transposed_solution(matrix: jax.Array) -> jax.Array:
+    """The solution of `matrix^T x = RIGHT_HAND_SIDE`, computed densely."""
+    return jnp.linalg.solve(np.asarray(matrix).T, np.asarray(RIGHT_HAND_SIDE))
+
+
+@pytest.mark.cpu_only
+def test_klu_nests_native_operations_in_order(
+    make_operator: OperatorFactory, enable_x64: None
+) -> None:
+    """`KLU`'s analyze, factor, and triangular solve are recorded as `KLU.*` operations,
+    in that order."""
+    operator = make_operator(SQUARE_MATRIX)
+    profile = splx.create_solve_profile()
+    with profile:
+        _, state = splx.linear_solve(operator, RIGHT_HAND_SIDE, splx.KLU())
+        state.release()
+    ops = list_operations(profile)
+    assert ops.index("analyze") < ops.index("factor") < ops.index("solve_with_numeric")
+    assert select_records(profile, "analyze")[0].solver == "KLU"
+    # The solve reports the rebuild reason: the resident factorization was a cache hit.
+    solves = select_records(profile, "solve_with_numeric", "KLU")
+    assert solves[0].outputs["rebuild"] == "none"
+    # The native free operations nest under `release`.
+    assert select_records(profile, "free_numeric", "KLU") and select_records(
+        profile, "free_symbolic", "KLU"
+    )
+
+
+@pytest.mark.usefixtures("enable_x64")
 @pytest.mark.cpu_only
 def test_init_computes_with_solve_with_numeric(
     make_operator: OperatorFactory,
@@ -82,6 +119,7 @@ def test_init_computes_with_solve_with_numeric(
     assert not solve_calls, "compute used the one-shot klujax.solve"
 
 
+@pytest.mark.usefixtures("enable_x64")
 @pytest.mark.cpu_only
 def test_update_same_pattern_reuses_symbol_and_refactors() -> None:
     """`update` on an operator sharing the sparsity tag reuses the symbolic token and
@@ -102,12 +140,7 @@ def test_update_same_pattern_reuses_symbol_and_refactors() -> None:
     assert refactor_calls, "update did not attempt a pivot-reusing refactor"
 
 
-def _square_jacobian_function(x: jax.Array, args: object) -> jax.Array:
-    """A square nonlinear map with an invertible banded Jacobian."""
-    del args
-    return 3.0 * x + x**2 + 0.5 * jnp.roll(x, 1) * x
-
-
+@pytest.mark.usefixtures("enable_x64")
 @pytest.mark.cpu_only
 def test_update_across_jacobian_points_reuses_analysis() -> None:
     """Jacobian operators that share a tag reuse the analysis across evaluation points,
@@ -130,6 +163,7 @@ def test_update_across_jacobian_points_reuses_analysis() -> None:
     )
 
 
+@pytest.mark.usefixtures("enable_x64")
 @pytest.mark.cpu_only
 def test_update_falls_back_when_reused_pivots_go_bad() -> None:
     """When new values leave the reused pivots badly scaled, the guarded refactor falls
@@ -152,6 +186,7 @@ def test_update_falls_back_when_reused_pivots_go_bad() -> None:
     assert jnp.allclose(solution, expected, atol=1e-6)
 
 
+@pytest.mark.usefixtures("enable_x64")
 @pytest.mark.cpu_only
 def test_transpose_reuses_factorization_via_tsolve() -> None:
     """`transpose` reuses the same tokens and solves A^T through
@@ -178,6 +213,7 @@ def test_transpose_reuses_factorization_via_tsolve() -> None:
     assert jnp.allclose(solution, expected, atol=1e-5)
 
 
+@pytest.mark.usefixtures("enable_x64")
 @pytest.mark.cpu_only
 def test_conj_real_is_a_no_op() -> None:
     """For a real matrix, `conj` returns the same state unchanged."""
@@ -188,10 +224,11 @@ def test_conj_real_is_a_no_op() -> None:
     assert conjugated is state
 
 
+@pytest.mark.usefixtures("enable_x64")
 @pytest.mark.cpu_only
 def test_conj_complex_reuses_symbol_creates_new_numeric() -> None:
-    """For a complex matrix, `conj` reuses the symbolic token (same sparsity) and builds a
-    fresh numeric token for conj(A)."""
+    """For a complex matrix, `conj` reuses the symbolic token (same sparsity) and builds
+    a fresh numeric token for conj(A)."""
     operator = BCOOLinearOperator(BCOO.fromdense(COMPLEX_MATRIX))
     solver = KLU()
     state = solver.init(operator, {})
@@ -206,6 +243,7 @@ def test_conj_complex_reuses_symbol_creates_new_numeric() -> None:
     assert jnp.allclose(conjugated_factorization.coo[2], factorization.coo[2].conj())
 
 
+@pytest.mark.usefixtures("enable_x64")
 @pytest.mark.cpu_only
 def test_release_frees_both_handles() -> None:
     """`release` frees the symbolic and the numeric cache slot once each."""
@@ -218,10 +256,11 @@ def test_release_frees_both_handles() -> None:
     assert len(numeric_frees) == 1
 
 
+@pytest.mark.usefixtures("enable_x64")
 @pytest.mark.cpu_only
 def test_init_symbolic_defers_numeric() -> None:
-    """`init_symbolic` analyzes only, so the state carries a symbolic token but no numeric
-    one until `update` folds in an operator."""
+    """`init_symbolic` analyzes only, so the state carries a symbolic token but no
+    numeric one until `update` folds in an operator."""
     solver = KLU()
     state = solver.init_symbolic(BCOO.fromdense(SQUARE_MATRIX))
     assert state.factorization == SymbolicAnalysisOnly()
@@ -230,11 +269,7 @@ def test_init_symbolic_defers_numeric() -> None:
     assert isinstance(updated.factorization, KLUNumericFactorization)
 
 
-def _transposed_solution(matrix: jax.Array) -> jax.Array:
-    """The solution of `matrix^T x = RIGHT_HAND_SIDE`, computed densely."""
-    return jnp.linalg.solve(np.asarray(matrix).T, np.asarray(RIGHT_HAND_SIDE))
-
-
+@pytest.mark.usefixtures("enable_x64")
 @pytest.mark.cpu_only
 def test_update_with_the_transposed_operator_needs_no_factorization() -> None:
     """An operator built on the state's own values, such as its transpose, is solved
@@ -261,6 +296,7 @@ def test_update_with_the_transposed_operator_needs_no_factorization() -> None:
     assert jnp.allclose(solution.value, _transposed_solution(SQUARE_MATRIX), atol=1e-5)
 
 
+@pytest.mark.usefixtures("enable_x64")
 @pytest.mark.cpu_only
 def test_update_with_a_transposed_pattern_refactors_the_analysis() -> None:
     """New values on the transposed pattern reuse the symbolic analysis and the pivot
@@ -284,6 +320,7 @@ def test_update_with_a_transposed_pattern_refactors_the_analysis() -> None:
     assert jnp.allclose(solution.value, _transposed_solution(other_matrix), atol=1e-5)
 
 
+@pytest.mark.usefixtures("enable_x64")
 @pytest.mark.cpu_only
 def test_state_follows_an_operator_between_a_pattern_and_its_transpose() -> None:
     """A state that is already transposed accepts the transposed pattern again and the
@@ -313,6 +350,7 @@ def test_state_follows_an_operator_between_a_pattern_and_its_transpose() -> None
     assert len(analyze_calls) == 1
 
 
+@pytest.mark.usefixtures("enable_x64")
 @pytest.mark.cpu_only
 def test_symbolic_state_updates_with_a_transposed_operator() -> None:
     """A state that holds only an analysis factorizes the transposed operator once."""
@@ -332,6 +370,7 @@ def test_symbolic_state_updates_with_a_transposed_operator() -> None:
     assert jnp.allclose(solution.value, _transposed_solution(SQUARE_MATRIX), atol=1e-5)
 
 
+@pytest.mark.usefixtures("enable_x64")
 @pytest.mark.cpu_only
 def test_transposed_update_composes_with_jit_and_grad() -> None:
     """The transposed update traces under `jit`, and its gradient with respect to the
@@ -361,14 +400,15 @@ def test_transposed_update_composes_with_jit_and_grad() -> None:
     )
 
 
+@pytest.mark.usefixtures("enable_x64")
 @pytest.mark.cpu_only
 @pytest.mark.parametrize("storage", ["bcsr", "bcoo_from_dense"])
 def test_transposed_operator_with_its_own_entry_order_reuses_the_analysis(
     storage: str,
 ) -> None:
     """A transpose stored in its own order, as a `BCSR` or a freshly built `BCOO`, holds
-    the state's entries in another order. The values are gathered into the state's order,
-    and the analysis is reused."""
+    the state's entries in another order. The values are gathered into the state's
+    order, and the analysis is reused."""
     tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(SQUARE_MATRIX))
     first = BCOOLinearOperator(BCOO.fromdense(SQUARE_MATRIX), tags=tag)
     other_matrix = 1.5 * SQUARE_MATRIX
@@ -392,3 +432,32 @@ def test_transposed_operator_with_its_own_entry_order_reuses_the_analysis(
     assert updated.transposed
     assert len(analyze_calls) == 1
     assert jnp.allclose(solution.value, _transposed_solution(other_matrix), atol=1e-5)
+
+
+@pytest.mark.cpu_only
+def test_klu_reuses_the_analysis_across_points(
+    enable_x64: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Operators that share a tag reuse one symbolic analysis."""
+    import klujax
+
+    tag = create_sparsity_coloring_tag(square_function, SQUARE_POINT)
+    analyze_calls: list[bool] = []
+    original_analyze = klujax.analyze
+
+    def spy_analyze(*args, **kwargs):
+        analyze_calls.append(True)
+        return original_analyze(*args, **kwargs)
+
+    monkeypatch.setattr(klujax, "analyze", spy_analyze)
+    state = None
+    for shift in (0.0, 0.25, 0.5):
+        point = SQUARE_POINT.astype(jnp.float64) + shift
+        operator = lx.JacobianLinearOperator(square_function, point, tags=tag)
+        solution, state = splx.linear_solve(
+            operator, JACOBIAN_RIGHT_HAND_SIDE.astype(jnp.float64), KLU(), state=state
+        )
+        np.testing.assert_allclose(
+            solution.value, solve_jacobian_densely(point), atol=1e-6
+        )
+    assert len(analyze_calls) == 1

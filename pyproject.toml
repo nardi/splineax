@@ -43,7 +43,7 @@ dev = [
 # Execute the code examples in the markdown docs (and README) as tests via
 # pytest-markdown-docs. The superfences syntax lets dependent code blocks share state
 # with a `{.python continuation}` fence, which also renders under Zensical.
-addopts = "--markdown-docs --markdown-docs-syntax superfences"
+addopts = "--markdown-docs --markdown-docs-syntax superfences --import-mode=importlib"
 testpaths = ["tests", "docs", "README.md"]
 
 [tool.ty.analysis]
