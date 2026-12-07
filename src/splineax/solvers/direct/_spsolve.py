@@ -1,6 +1,7 @@
+import dataclasses
 from collections.abc import Callable
 from enum import IntEnum
-from typing import Any
+from typing import Any, assert_never
 
 import equinox as eqx
 from jax import custom_batching
@@ -35,25 +36,38 @@ from splineax.solvers.direct._operation_records import (
     record_rebuilt_update,
     record_unchanged_update,
 )
-from splineax.solvers.direct._validation import check_square_operator
+from splineax.solvers.direct._symbolic_analysis import (
+    SymbolicAnalysisOnly,
+    is_factorized_operator,
+)
+from splineax.solvers.direct._validation import (
+    check_numeric_factorization,
+    check_square_operator,
+)
+
+
+class SpsolveMatrix(eqx.Module):
+    """The matrix of a solvable Spsolve state."""
+
+    operator: AbstractLinearOperator
+    """The sparse operator of the state, so that the state holds only arrays. A tagged
+    lineax operator is stored as the sparse matrix it materialises to."""
+    matrix: BCSR
+    """The sorted CSR matrix to solve."""
+    packed_structures: PackedStructures
+    """The lineax structure for ravel and unravel."""
 
 
 class SpsolveState(eqx.Module):
     """A Spsolve state.
 
     `spsolve` has no separate factorization phase, so the stateful API is a set of
-    no-ops. A state straight from `init_symbolic` carries no matrix and is not solvable
-    until `update` gives it an operator.
+    no-ops. A state from `init_symbolic` has no matrix, so it is not solvable until
+    `update` gives it an operator.
     """
 
-    operator: AbstractLinearOperator | None
-    """The sparse operator this state was built on, so that the state holds only arrays. A
-    tagged lineax operator is stored as the sparse matrix it materialises to. Compared by
-    identity in `update`."""
-    matrix: BCSR | None
-    """The sorted CSR matrix to solve, or None for a symbolic-only state."""
-    packed_structures: PackedStructures | None
-    """The lineax structure for ravel and unravel, None for a symbolic-only state."""
+    factorization: SymbolicAnalysisOnly | SpsolveMatrix
+    """The matrix to solve, or `SymbolicAnalysisOnly` before any values are known."""
     diagnostics: SolverDiagnostics = eqx.field(default_factory=SolverDiagnostics)
     """Always empty, since `spsolve` reports nothing about its factorization."""
 
@@ -153,7 +167,9 @@ class Spsolve(AbstractLinearSolver[SpsolveState]):
         matrix_bcsr = sort_to_bcsr(sparse, "Spsolve")
 
         return SpsolveState(
-            sparse, record_boundary(matrix_bcsr), pack_structures(operator)
+            SpsolveMatrix(
+                sparse, record_boundary(matrix_bcsr), pack_structures(operator)
+            )
         )
 
     def init_symbolic(
@@ -166,7 +182,7 @@ class Spsolve(AbstractLinearSolver[SpsolveState]):
         """
         del sparsity, options
         record_event(EventRecord("init_symbolic", outputs={"note": "no-op"}))
-        return SpsolveState(None, None, None)
+        return SpsolveState(SymbolicAnalysisOnly())
 
     def update(
         self,
@@ -178,8 +194,14 @@ class Spsolve(AbstractLinearSolver[SpsolveState]):
 
         Repeated calls with the same operator object are a no-op.
         """
-        shape = state.matrix.shape if state.matrix is not None else None
-        if operator is state.operator:
+        match state.factorization:
+            case SymbolicAnalysisOnly():
+                shape = None
+            case SpsolveMatrix(matrix=matrix):
+                shape = matrix.shape
+            case _:
+                assert_never(state.factorization)
+        if is_factorized_operator(state.factorization, operator):
             return record_unchanged_update(state, operator, shape)
         # `Spsolve` reuses nothing, so every changed operator is a full rebuild.
         return self._build(
@@ -208,14 +230,10 @@ class Spsolve(AbstractLinearSolver[SpsolveState]):
         self, state: SpsolveState, vector: PyTree[Array], options: dict[str, Any]
     ) -> tuple[PyTree[Array], RESULTS, dict[str, Any]]:
         del options
-        if state.matrix is None or state.packed_structures is None:
-            raise ValueError(
-                "`Spsolve` cannot solve with a symbolic-only state; call `update` with "
-                "an operator first."
-            )
+        factorization = check_numeric_factorization(state.factorization, "Spsolve")
         with compute_scope(vector, after=state) as vector:
-            matrix = state.matrix
-            packed_structures = state.packed_structures
+            matrix = factorization.matrix
+            packed_structures = factorization.packed_structures
             vector = ravel_vector(vector, packed_structures)
             # `spsolve` requires the right-hand side to share the matrix dtype.
             vector = vector.astype(matrix.dtype)
@@ -241,26 +259,25 @@ class Spsolve(AbstractLinearSolver[SpsolveState]):
         self, state: SpsolveState, options: dict[str, Any]
     ) -> tuple[SpsolveState, dict[str, Any]]:
         del options
-        matrix = state.matrix
-        assert matrix is not None and state.packed_structures is not None
-        matrix_T = transpose_bcsr(matrix)
-        transpose_state = SpsolveState(
-            state.operator,
-            matrix_T,
-            transpose_packed_structures(state.packed_structures),
+        factorization = check_numeric_factorization(state.factorization, "Spsolve")
+        transposed_matrix = SpsolveMatrix(
+            factorization.operator,
+            transpose_bcsr(factorization.matrix),
+            transpose_packed_structures(factorization.packed_structures),
         )
-        return transpose_state, {}
+        return SpsolveState(transposed_matrix), {}
 
     def conj(
         self, state: SpsolveState, options: dict[str, Any]
     ) -> tuple[SpsolveState, dict[str, Any]]:
         del options
-        matrix = state.matrix
-        assert matrix is not None
+        factorization = check_numeric_factorization(state.factorization, "Spsolve")
+        matrix = factorization.matrix
         matrix_conj = BCSR(
             (matrix.data.conj(), matrix.indices, matrix.indptr), shape=matrix.shape
         )
-        return SpsolveState(state.operator, matrix_conj, state.packed_structures), {}
+        conjugated_matrix = dataclasses.replace(factorization, matrix=matrix_conj)
+        return SpsolveState(conjugated_matrix), {}
 
     def assume_full_rank(self) -> bool:
         return True

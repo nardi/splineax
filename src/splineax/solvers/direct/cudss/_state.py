@@ -15,6 +15,7 @@ from splineax._dtypes import is_complex_dtype
 from splineax.profiling._recording import EventRecord, record_event
 from splineax.solvers._diagnostics import SolverDiagnostics
 from splineax.solvers.direct._factorization_tokens import create_solution_witness
+from splineax.solvers.direct._symbolic_analysis import SymbolicAnalysisOnly
 from splineax.solvers.direct.cudss import _binding
 from splineax.solvers.direct.cudss._ordering import (
     create_ordering_witness,
@@ -56,13 +57,22 @@ def read_diagnostics(
     )
 
 
+class CuDSSNumericFactorization(eqx.Module):
+    """The operator and structures of a solvable cuDSS state."""
+
+    operator: AbstractLinearOperator
+    """The sparse operator of the factorization, so that the state holds only arrays. A
+    tagged lineax operator is stored as the sparse matrix it materialises to."""
+    packed_structures: PackedStructures
+    """The lineax structure for ravel and unravel."""
+
+
 class CuDSSState(eqx.Module):
     """A cuDSS solver state, carrying its factorization token.
 
-    The state has two shapes. Straight from `init_symbolic` it holds an analyzed-only
-    token and no `packed_structures`, so it is not solvable until `update` folds in an
-    operator. After `init` or `update` it holds a factorized token and the structures a
-    solve needs.
+    A state from `init_symbolic` holds an analyzed-only token, so it is not solvable
+    until `update` folds in an operator. After `init` or `update` it holds a factorized
+    token and a `CuDSSNumericFactorization`.
 
     Unlike `KLU`, there is no separate symbolic handle to keep alive. cuDSS's numeric
     phases thread the analysis forward through one token: `factorize` renames the
@@ -72,15 +82,12 @@ class CuDSSState(eqx.Module):
     that renames it, or the solve rebuilds the factorization from the token's arrays.
     """
 
-    operator: AbstractLinearOperator | None
-    """The sparse operator this state was built on, so that the state holds only arrays. A
-    tagged lineax operator is stored as the sparse matrix it materialises to. Compared by
-    identity in `update`."""
+    factorization: SymbolicAnalysisOnly | CuDSSNumericFactorization
+    """The operator of the factorization, or `SymbolicAnalysisOnly` before any values are
+    known."""
     token: "FactorToken"
     """The cuDSS token, analyzed-only or factorized. Also carries the CSR arrays and the
     analyze parameters, which `transpose` reads back."""
-    packed_structures: PackedStructures | None
-    """The lineax structure for ravel and unravel, None for a symbolic-only state."""
     shape: tuple[int, ...] = eqx.field(static=True)
     conjugate_solve: bool = eqx.field(static=True, default=False)
     sparsity_tag: object | None = eqx.field(static=True, default=None)

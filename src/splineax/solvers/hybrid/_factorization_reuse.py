@@ -14,8 +14,12 @@ import jax.numpy as jnp
 from jaxtyping import Array, Bool, Int
 from lineax import AbstractLinearOperator
 
+from splineax._singleton import Singleton
 from splineax.operators._sparsity_pattern_tags import operator_pattern_tag
-from splineax.solvers.direct._symbolic_analysis import check_symbolic_analysis_reuse
+from splineax.solvers.direct._symbolic_analysis import (
+    SymbolicAnalysisReusable,
+    check_symbolic_analysis_reuse,
+)
 from splineax.solvers.hybrid._state import HybridState
 
 
@@ -30,7 +34,7 @@ class ReuseOptions(eqx.Module):
     before the next solve makes a new one. `None` never makes one for this reason."""
 
 
-class FactorizationReuseDisabled(eqx.Module):
+class FactorizationReuseDisabled(Singleton):
     """The reuse setting of a hybrid solver that factorizes every new operator."""
 
 
@@ -59,12 +63,12 @@ def is_factorization_reusable(
     This is true when reuse is on, and the two operators have the same sparsity pattern
     tag. A symbolic-only state has no `previous` operator and no factorization.
     """
-    if isinstance(reuse_options, FactorizationReuseDisabled) or previous is None:
+    if reuse_options == FactorizationReuseDisabled() or previous is None:
         return False
-    reuse_block = check_symbolic_analysis_reuse(
+    reuse = check_symbolic_analysis_reuse(
         operator_pattern_tag(previous), operator_pattern_tag(operator)
     )
-    return reuse_block is None
+    return isinstance(reuse, SymbolicAnalysisReusable)
 
 
 def should_try_stale_factorization(

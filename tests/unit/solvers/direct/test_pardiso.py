@@ -11,7 +11,7 @@ test_solvers.py, and `AutoSparseLinearSolver`'s dispatch in test_auto.py.
 from __future__ import annotations
 
 from contextlib import contextmanager
-from typing import Generator
+from typing import Any, Generator
 
 import jax.numpy as jnp
 import lineax as lx
@@ -22,6 +22,8 @@ from jax.experimental.sparse import BCOO, BCSR
 import splineax as splx
 import splineax.solvers.direct._pardiso as _pardiso_module
 from splineax import KLU, BCOOLinearOperator, Pardiso
+from splineax.solvers.direct._pardiso import PardisoNumericFactorization, PardisoState
+from splineax.solvers.direct._symbolic_analysis import SymbolicAnalysisOnly
 
 from ..conftest import (
     RIGHT_HAND_SIDE,
@@ -34,6 +36,12 @@ from ..conftest import (
 # Pardiso requires 64-bit mode but does not enable it as an import side effect, so every
 # test here gets it from the shared `enable_x64` fixture (tests/conftest.py).
 pytestmark = pytest.mark.usefixtures("enable_x64")
+
+
+def _token(state: PardisoState) -> Any:
+    """Return the factorization token of a solvable `state`."""
+    assert isinstance(state.factorization, PardisoNumericFactorization)
+    return state.factorization.token
 
 
 @pytest.mark.cpu_only
@@ -108,7 +116,7 @@ def test_update_same_pattern_reuses_analysis() -> None:
     assert len(analyze_calls) == 1, "update re-ran the analysis for a matching pattern"
     # The native analysis count stays at one, so the well-conditioned refactor reused the
     # analysis rather than falling back to a reanalyze.
-    assert _ffi.analysis_count(updated.token.id) == 1
+    assert _ffi.analysis_count(_token(updated).id) == 1
     solution = lx.linear_solve(
         second, RIGHT_HAND_SIDE, solver=solver, state=updated
     ).value
@@ -123,13 +131,13 @@ def test_init_symbolic_defers_analysis() -> None:
     carries no token, and the first `update` runs analyze and factor."""
     solver = Pardiso()
     state = solver.init_symbolic(BCOO.fromdense(SQUARE_MATRIX))
-    assert state.token is None
+    assert state.factorization == SymbolicAnalysisOnly()
     operator = BCOOLinearOperator(BCOO.fromdense(SQUARE_MATRIX))
     with _spy("analyze") as analyze_calls, _spy("factor") as factor_calls:
         updated = solver.update(state, operator)
     assert len(analyze_calls) == 1
     assert len(factor_calls) == 1
-    assert updated.token is not None
+    assert isinstance(updated.factorization, PardisoNumericFactorization)
 
 
 @pytest.mark.cpu_only
@@ -144,7 +152,7 @@ def test_transpose_reuses_factorization() -> None:
     state = solver.init(operator, {})
     with _spy("analyze") as analyze_calls, _spy("factor") as factor_calls:
         transposed, _ = solver.transpose(state, {})
-        assert transposed.token is state.token
+        assert _token(transposed) is _token(state)
         solution = solver.compute(transposed, RIGHT_HAND_SIDE, {})[0]
     assert not analyze_calls, "transpose re-analyzed the pattern"
     assert not factor_calls, "transpose re-factored the matrix"
@@ -163,7 +171,7 @@ def test_update_with_the_transposed_operator_needs_no_factorization() -> None:
         updated = solver.update(state, operator.transpose())
         solution = solver.compute(updated, RIGHT_HAND_SIDE, {})[0]
     assert updated.transposed
-    assert updated.token is state.token
+    assert _token(updated) is _token(state)
     assert not analyze_calls
     assert not factor_calls
     expected = jnp.linalg.solve(
@@ -187,7 +195,7 @@ def test_update_with_a_transposed_pattern_refactors_the_analysis() -> None:
     solution = solver.compute(updated, RIGHT_HAND_SIDE, {})[0]
     assert updated.transposed
     assert len(analyze_calls) == 1
-    assert _ffi.analysis_count(updated.token.id) == 1
+    assert _ffi.analysis_count(_token(updated).id) == 1
     expected = jnp.linalg.solve(np.asarray(other_matrix).T, np.asarray(RIGHT_HAND_SIDE))
     assert jnp.allclose(solution, expected, atol=1e-5)
     updated.release()

@@ -20,6 +20,8 @@ from asdex import ColoredPattern, SparsityPattern
 from jax.experimental.sparse import BCOO, BCSR
 from jaxtyping import Array, Inexact, Integer
 
+from splineax._singleton import Singleton
+
 from ._coloring import read_coloring_indices
 from ._protocols import SparseLinearOperator
 from ._sparsity_pattern_tags import (
@@ -308,30 +310,54 @@ def _match_transposed_entries(
     return ascending_order[matching_position]
 
 
+class NotTransposed(Singleton):
+    """The operator's pattern is not the transpose of the pattern a state analyzed."""
+
+
+class AlignedTranspose(Singleton):
+    """The operator's pattern is the transpose of the state's pattern, entry by entry.
+
+    This holds for a tag and its own transpose. Entry `k` of the operator is the
+    transpose of entry `k` of the state's matrix.
+    """
+
+
+class ReorderedTranspose(eqx.Module):
+    """The operator's pattern is the transpose of the state's pattern, in another order.
+
+    This holds for a transpose that was sorted again, such as one stored as a `BCSR`.
+    """
+
+    entry_order: Integer[np.ndarray, " nse"]
+    """The order with which `operator_values[entry_order]` lists the operator's values in
+    the state's entry order."""
+
+
+TransposeComparison = NotTransposed | AlignedTranspose | ReorderedTranspose
+"""The result of `compare_transposed_patterns`."""
+
+
 @functools.lru_cache(maxsize=32)
 def compare_transposed_patterns(
     state_tag: object | None, operator_tag: object | None
-) -> tuple[bool, Integer[np.ndarray, " nse"] | None]:
-    """Whether the operator's pattern is the transpose of the pattern a state analyzed.
+) -> TransposeComparison:
+    """Compare the operator's pattern with the transpose of the pattern a state analyzed.
 
-    Returns `(is_transpose, entry_order)`. When `entry_order` is None the entries are
-    aligned, which holds for a tag and its own transpose. Otherwise
-    `operator_values[entry_order]` lists the operator's values in the state's entry order,
-    which happens for a transpose that was sorted again, such as one stored as a `BCSR`.
-    A factorization of the state's matrix then solves the operator through a transposed
-    solve.
+    For a transpose, a factorization of the state's matrix solves the operator through a
+    transposed solve. Only a pattern with indices can match in another order.
     """
     if state_tag is None or operator_tag is None or state_tag == operator_tag:
-        return False, None
+        return NotTransposed()
     if not isinstance(
         state_tag, (ContentSparsityPatternTag, IdentitySparsityPatternTag)
     ):
-        return False, None
+        return NotTransposed()
     if state_tag.transpose() == operator_tag:
-        return True, None
+        return AlignedTranspose()
     if isinstance(state_tag, ContentSparsityPatternTag) and isinstance(
         operator_tag, ContentSparsityPatternTag
     ):
         entry_order = _match_transposed_entries(state_tag, operator_tag)
-        return entry_order is not None, entry_order
-    return False, None
+        if entry_order is not None:
+            return ReorderedTranspose(entry_order)
+    return NotTransposed()

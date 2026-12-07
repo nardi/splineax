@@ -1,7 +1,7 @@
 import dataclasses
 import importlib.util
 from collections.abc import Callable, Mapping
-from typing import Any
+from typing import Any, assert_never
 
 import equinox as eqx
 import equinox.internal as eqxi
@@ -22,6 +22,7 @@ from lineax._solver.misc import (
 
 from splineax._devices import ensure_device_platform
 from splineax._dtypes import is_complex_dtype
+from splineax._singleton import Singleton
 from splineax.operators._coercion import convert_to_sparse_operator
 from splineax.operators._sparse_formats import (
     extract_csr_arrays,
@@ -33,7 +34,11 @@ from splineax.operators._sparsity_pattern_tags import (
     operator_pattern_tag,
 )
 from splineax.operators._sparsity_patterns import (
+    AlignedTranspose,
+    NotTransposed,
+    ReorderedTranspose,
     SparsityPatternLike,
+    compare_transposed_patterns,
     read_sparsity_pattern,
     select_upper_triangle,
     sparsity_pattern_tag,
@@ -58,10 +63,15 @@ from splineax.solvers.direct._operation_records import (
     record_unchanged_update,
 )
 from splineax.solvers.direct._symbolic_analysis import (
+    SymbolicAnalysisNotReusable,
+    SymbolicAnalysisOnly,
+    SymbolicAnalysisReusable,
     check_symbolic_analysis_reuse,
+    is_factorized_operator,
     update_state_for_transposed_operator,
 )
 from splineax.solvers.direct._validation import (
+    check_numeric_factorization,
     check_square_operator,
     check_square_sparsity_pattern,
 )
@@ -136,26 +146,41 @@ def _extract_csr(
     return indptr, indices, values.astype(jnp.float64), matrix_bcsr.shape
 
 
-def _symmetric_tag(
+class _FullMatrix(Singleton):
+    """Factor all entries of the matrix as a nonsymmetric matrix."""
+
+
+class _UpperTriangle(eqx.Module):
+    """Factor the upper triangle of the matrix as a symmetric matrix."""
+
+    tag: ContentSparsityPatternTag
+    """The tag of the full matrix, which selects the entries of the upper triangle."""
+
+
+class _InferSymmetryFromTags(Singleton):
+    """Select the factored triangle from the tags of the operator."""
+
+
+def _select_factored_triangle(
     operator: AbstractLinearOperator, tag: object | None, nse: int
-) -> ContentSparsityPatternTag | None:
-    """The tag to select the upper triangle with, or None if `operator` is factored as is.
+) -> _FullMatrix | _UpperTriangle:
+    """Select the part of `operator` to factor.
 
     The symmetric matrix types need the pattern on the host. An operator that is tagged
     symmetric but has no tag with concrete indices, or whose tag does not describe a matrix
     with `nse` stored entries, is factored as a nonsymmetric matrix instead.
     """
     if not lx.is_symmetric(operator):
-        return None
+        return _FullMatrix()
     if not isinstance(tag, ContentSparsityPatternTag) or tag.indices.shape[0] != nse:
-        return None
+        return _FullMatrix()
     if tag.shape[0] != tag.shape[1]:
-        return None
-    return tag
+        return _FullMatrix()
+    return _UpperTriangle(tag)
 
 
-def _matrix_type(pmj: Any, symmetric: bool) -> Any:
-    """The Pardiso matrix type for a state, indefinite for every symmetric matrix.
+def _select_matrix_type(pmj: Any, symmetric: bool) -> Any:
+    """Select the Pardiso matrix type for a state, indefinite for every symmetric matrix.
 
     The indefinite type is also used for a positive semidefinite matrix, since only it
     reports the eigenvalue counts.
@@ -165,32 +190,40 @@ def _matrix_type(pmj: Any, symmetric: bool) -> Any:
     return pmj.MatrixType.REAL_NONSYMMETRIC
 
 
-def _factorization_inputs(
+def _read_factorization_inputs(
     operator: AbstractLinearOperator,
     tag: object | None,
-    symmetric: bool | None,
+    symmetry: bool | _InferSymmetryFromTags,
 ) -> tuple[AbstractLinearOperator, _CSR, tuple[int, ...], bool]:
     """Read `operator` as the CSR matrix to factor.
 
     Returns the sparse operator, the CSR triple, the shape and whether the matrix is
-    symmetric. A symmetric matrix is reduced to its upper triangle. Pass `symmetric` to
-    follow an existing state, and None to decide from the operator's tags.
+    symmetric. A symmetric matrix is reduced to its upper triangle. Pass the `symmetric`
+    field of an existing state as `symmetry` to factor the same triangle as that state.
     """
     sparse = convert_to_sparse_operator(operator, "Pardiso")
     indptr, indices, values, shape = _extract_csr(sparse)
     csr = (indptr, indices, values)
-    pattern_tag = tag if symmetric else None
-    if symmetric is None:
-        pattern_tag = _symmetric_tag(operator, tag, values.shape[0])
-    if pattern_tag is None:
-        return sparse, csr, shape, False
-    assert isinstance(pattern_tag, ContentSparsityPatternTag)
-    return (
-        sparse,
-        gather_upper_triangle(csr, select_upper_triangle(pattern_tag)),
-        shape,
-        True,
-    )
+    match symmetry:
+        case _InferSymmetryFromTags():
+            triangle = _select_factored_triangle(operator, tag, values.shape[0])
+        case True:
+            # A symmetric state was analyzed with a tag that has indices, and the operator
+            # has the same tag.
+            assert isinstance(tag, ContentSparsityPatternTag)
+            triangle = _UpperTriangle(tag)
+        case False:
+            triangle = _FullMatrix()
+        case _:
+            assert_never(symmetry)
+    match triangle:
+        case _FullMatrix():
+            return sparse, csr, shape, False
+        case _UpperTriangle(tag=pattern_tag):
+            upper_triangle = select_upper_triangle(pattern_tag)
+            return sparse, gather_upper_triangle(csr, upper_triangle), shape, True
+        case _:
+            assert_never(triangle)
 
 
 def _read_diagnostics(iparm: Array, size: int, symmetric: bool) -> SolverDiagnostics:
@@ -258,24 +291,30 @@ def _reanalyze_if_unstable(
     return jax.lax.cond(unstable, refresh, lambda: (token, iparm))
 
 
+class PardisoNumericFactorization(eqx.Module):
+    """The matrix values and factorization token of a solvable Pardiso state."""
+
+    operator: AbstractLinearOperator
+    """The sparse operator of the factorization, so that the state holds only arrays. A
+    tagged lineax operator is stored as the sparse matrix it materialises to."""
+    csr: _CSR
+    """The sorted CSR triple."""
+    token: Any
+    """The `pardiso_mkl_jax` FactorizationToken."""
+    packed_structures: PackedStructures
+    """The lineax structure for ravel and unravel."""
+
+
 class PardisoState(eqx.Module):
     """A Pardiso solver state, carrying its factorization token.
 
-    A state from `init_symbolic` holds only the shape and tag, with `token` None, since
-    Pardiso defers analysis under weighted matching (see `Pardiso.init_symbolic`). After
-    `init` or `update` it holds the CSR matrix and a factorized token, ready to solve.
+    A state from `init_symbolic` holds only the shape and tag, because Pardiso defers the
+    analysis under weighted matching (see `Pardiso.init_symbolic`). After `init` or
+    `update` it holds a `PardisoNumericFactorization`, ready to solve.
     """
 
-    operator: AbstractLinearOperator | None
-    """The sparse operator this state was built on, so that the state holds only arrays. A
-    tagged lineax operator is stored as the sparse matrix it materialises to. Compared by
-    identity in `update`."""
-    csr: _CSR | None
-    """The sorted CSR triple, or None for a symbolic-only state."""
-    token: Any
-    """The `pardiso_mkl_jax` FactorizationToken, or None before any analysis."""
-    packed_structures: PackedStructures | None
-    """The lineax structure for ravel and unravel, None for a symbolic-only state."""
+    factorization: SymbolicAnalysisOnly | PardisoNumericFactorization
+    """The factorization, or `SymbolicAnalysisOnly` before any analysis."""
     shape: tuple[int, ...] = eqx.field(static=True)
     transposed: bool = eqx.field(static=True, default=False)
     sparsity_tag: object | None = eqx.field(static=True, default=None)
@@ -292,16 +331,28 @@ class PardisoState(eqx.Module):
         has run yet. The state becomes dependent on the solution values, so that further
         operations on it will be ordered after this call.
         """
-        if self.token is None:
-            return self
-        token = add_solution_dependency(self.token, create_solution_witness(solution))
-        return dataclasses.replace(self, token=token)
+        match self.factorization:
+            case SymbolicAnalysisOnly():
+                return self
+            case PardisoNumericFactorization(token=token):
+                token = add_solution_dependency(
+                    token, create_solution_witness(solution)
+                )
+                factorization = dataclasses.replace(self.factorization, token=token)
+                return dataclasses.replace(self, factorization=factorization)
+            case _:
+                assert_never(self.factorization)
 
     def release(self) -> None:
         """Free the native factorization, ordered after any tracked solves."""
-        if self.token is None:
-            return
-        token = record_operation(self.token, "release")
+        match self.factorization:
+            case SymbolicAnalysisOnly():
+                return
+            case PardisoNumericFactorization(token=token):
+                pass
+            case _:
+                assert_never(self.factorization)
+        token = record_operation(token, "release")
         token = record_operation(token, "release", "Pardiso")
         import_pardiso_mkl_jax().primitive.release(token)
 
@@ -356,12 +407,14 @@ class Pardiso(AbstractLinearSolver[PardisoState]):
         Shared by `init` and by `update`'s rebuild path. Each of them passes the function
         that records its own generic operation, so a rebuild does not record an `init`.
         """
-        sparse, csr, shape, symmetric = _factorization_inputs(operator, tag, None)
+        sparse, csr, shape, symmetric = _read_factorization_inputs(
+            operator, tag, _InferSymmetryFromTags()
+        )
         csr = record_boundary(csr)
         indptr, indices, values = csr
         pmj = import_pardiso_mkl_jax()
         primitive = pmj.primitive
-        matrix_type = _matrix_type(pmj, symmetric)
+        matrix_type = _select_matrix_type(pmj, symmetric)
         # `analyze` and `factor` return `(token, final_iparm)`. The iparm of `factor` holds
         # the diagnostics.
         indptr, indices, values = record_operation(
@@ -375,10 +428,7 @@ class Pardiso(AbstractLinearSolver[PardisoState]):
             token, indptr, indices, values, matrix_type=matrix_type
         )
         return PardisoState(
-            sparse,
-            csr,
-            token,
-            pack_structures(operator),
+            PardisoNumericFactorization(sparse, csr, token, pack_structures(operator)),
             shape,
             False,
             tag,
@@ -422,10 +472,7 @@ class Pardiso(AbstractLinearSolver[PardisoState]):
             )
         )
         return PardisoState(
-            None,
-            None,
-            None,
-            None,
+            SymbolicAnalysisOnly(),
             shape,
             False,
             sparsity_pattern_tag(sparsity),
@@ -453,34 +500,46 @@ class Pardiso(AbstractLinearSolver[PardisoState]):
         the state's pattern and an analysis already exists, only the numeric factorization
         is redone. Otherwise the operator is analyzed from scratch.
         """
-        if operator is state.operator:
+        if is_factorized_operator(state.factorization, operator):
             # Nothing changed, so this is a no-op.
             return record_unchanged_update(state, operator, state.shape)
         tag = operator_pattern_tag(operator)
-        if state.token is None:
-            # A symbolic-only state from `init_symbolic` deferred the analysis, so the first
-            # update must analyze from scratch regardless of the tag.
-            reuse_block: str | None = "Symbolic-only state"
-        else:
-            reuse_block = check_symbolic_analysis_reuse(state.sparsity_tag, tag)
-        if reuse_block is not None:
-            transposed_state = update_state_for_transposed_operator(
-                self, state, operator, tag, options, "Pardiso"
-            )
-            if transposed_state is not None:
-                return transposed_state
-        if reuse_block is None:
-            # Same pattern, new values. Refactor against the stored analysis.
-            state = record_reused_update(state, operator, tag, state.shape)
-            return self._refactor(state, operator, tag)
-        # Cannot reuse the analysis, so analyze from scratch. Recorded as a rebuild, with the
-        # reason, so the analyze below is attributed to it rather than read as a first init.
+        match state.factorization:
+            case SymbolicAnalysisOnly():
+                # A symbolic-only state from `init_symbolic` deferred the analysis, so the
+                # first update must analyze from scratch regardless of the tag.
+                reuse: SymbolicAnalysisReusable | SymbolicAnalysisNotReusable = (
+                    SymbolicAnalysisNotReusable("Symbolic-only state")
+                )
+            case PardisoNumericFactorization():
+                reuse = check_symbolic_analysis_reuse(state.sparsity_tag, tag)
+            case _:
+                assert_never(state.factorization)
+        match reuse:
+            case SymbolicAnalysisReusable():
+                # Same pattern, new values. Refactor against the stored analysis.
+                state = record_reused_update(state, operator, tag, state.shape)
+                return self._refactor(state, operator, tag)
+            case SymbolicAnalysisNotReusable(reason=reason):
+                pass
+            case _:
+                assert_never(reuse)
+        match compare_transposed_patterns(state.sparsity_tag, tag):
+            case AlignedTranspose() | ReorderedTranspose() as transpose:
+                return update_state_for_transposed_operator(
+                    self, state, operator, tag, transpose, options, "Pardiso"
+                )
+            case NotTransposed():
+                pass
+            case unmatched:
+                assert_never(unmatched)
+        # Cannot reuse the analysis, so analyze from scratch. Recorded as a rebuild,
+        # with the reason, so the analyze below is attributed to it rather than read as
+        # a first init.
         return self._analyze_and_factor(
             operator,
             tag,
-            lambda csr: record_rebuilt_update(
-                csr, operator, tag, state.shape, reuse_block
-            ),
+            lambda csr: record_rebuilt_update(csr, operator, tag, state.shape, reason),
         )
 
     def _refactor(
@@ -489,17 +548,18 @@ class Pardiso(AbstractLinearSolver[PardisoState]):
         operator: AbstractLinearOperator,
         tag: object,
     ) -> PardisoState:
-        sparse, csr, shape, symmetric = _factorization_inputs(
+        factorization = check_numeric_factorization(state.factorization, "Pardiso")
+        sparse, csr, shape, symmetric = _read_factorization_inputs(
             operator, tag, state.symmetric
         )
         indptr, indices, values = csr
         pmj = import_pardiso_mkl_jax()
-        matrix_type = _matrix_type(pmj, symmetric)
+        matrix_type = _select_matrix_type(pmj, symmetric)
         # `factor` reuses the analysis stored under the token's id, including the weighted
         # matching, and returns a fresh token for the new values. That matching was tuned
         # for the previous values, so it can be a poor fit for these ones.
         token, iparm = pmj.primitive.factor(
-            state.token, indptr, indices, values, matrix_type=matrix_type
+            factorization.token, indptr, indices, values, matrix_type=matrix_type
         )
         # `perturbed_pivots`/`zero_pivot` (iparm[13]/iparm[29]) are used to decide whether
         # the factorization is still usable, or whether it needs to be rebuilt. `reused` is True
@@ -531,10 +591,7 @@ class Pardiso(AbstractLinearSolver[PardisoState]):
                 pmj, token, iparm, indptr, indices, values
             )
         return PardisoState(
-            sparse,
-            csr,
-            token,
-            pack_structures(operator),
+            PardisoNumericFactorization(sparse, csr, token, pack_structures(operator)),
             shape,
             False,
             tag,
@@ -549,13 +606,9 @@ class Pardiso(AbstractLinearSolver[PardisoState]):
         options: dict[str, Any],
     ) -> tuple[PyTree[Array], RESULTS, dict[str, Any]]:
         del options
-        if state.csr is None or state.token is None or state.packed_structures is None:
-            raise ValueError(
-                "`Pardiso` cannot solve with a symbolic-only state; call `update` with "
-                "an operator first."
-            )
+        factorization = check_numeric_factorization(state.factorization, "Pardiso")
         with compute_scope(vector, after=state) as vector:
-            b = ravel_vector(vector, state.packed_structures)
+            b = ravel_vector(vector, factorization.packed_structures)
             b = ensure_device_platform(
                 b,
                 "cpu",
@@ -565,7 +618,7 @@ class Pardiso(AbstractLinearSolver[PardisoState]):
             b = b.astype(jnp.float64)
             pmj = import_pardiso_mkl_jax()
             primitive = pmj.primitive
-            indptr, indices, values = state.csr
+            indptr, indices, values = factorization.csr
             # `solve_stateful` reuses the stored factorization, solving A^T when transposed.
             # The third return value is the RebuildReason: whether the factorization was a
             # cache hit or rebuilt from the token's carried arrays. A rebuild is still
@@ -573,12 +626,12 @@ class Pardiso(AbstractLinearSolver[PardisoState]):
             # on it. The middle value is the final iparm, already decoded into the
             # `perturbed_pivots`/`zero_pivot` flags the refactor path records.
             solution, _, rebuild = primitive.solve_stateful(
-                state.token,
+                factorization.token,
                 indptr,
                 indices,
                 values,
                 b[None, :],
-                matrix_type=_matrix_type(pmj, state.symmetric),
+                matrix_type=_select_matrix_type(pmj, state.symmetric),
                 # A symmetric matrix is its own transpose.
                 transpose=state.transposed and not state.symmetric,
             )
@@ -590,7 +643,7 @@ class Pardiso(AbstractLinearSolver[PardisoState]):
                 dynamic={"rebuild": rebuild},
                 outputs=_name_rebuild_reason,
             )
-            solution = unravel_solution(solution[0], state.packed_structures)
+            solution = unravel_solution(solution[0], factorization.packed_structures)
             return solution, RESULTS.successful, {"diagnostics": state.diagnostics}
 
     def transposes_cheaply(self, state: PardisoState) -> bool:
@@ -605,18 +658,24 @@ class Pardiso(AbstractLinearSolver[PardisoState]):
         # `pardiso_mkl_jax` solves against A^T natively with the same factorization, so
         # transposing is pure metadata: flip `transposed`, transpose the packed
         # structures, and swap `shape`. The token carries over unchanged.
-        transposed_state = PardisoState(
-            state.operator,
-            state.csr,
-            state.token,
-            transpose_packed_structures(state.packed_structures)
-            if state.packed_structures is not None
-            else None,
-            state.shape[::-1],
-            not state.transposed,
-            state.sparsity_tag,
-            state.symmetric,
-            state.diagnostics,
+        factorization = state.factorization
+        match factorization:
+            case SymbolicAnalysisOnly():
+                pass
+            case PardisoNumericFactorization():
+                factorization = dataclasses.replace(
+                    factorization,
+                    packed_structures=transpose_packed_structures(
+                        factorization.packed_structures
+                    ),
+                )
+            case _:
+                assert_never(factorization)
+        transposed_state = dataclasses.replace(
+            state,
+            factorization=factorization,
+            shape=state.shape[::-1],
+            transposed=not state.transposed,
         )
         return transposed_state, {}
 

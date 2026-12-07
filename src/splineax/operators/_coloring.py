@@ -6,7 +6,7 @@ coloring to a new entry order or to the transposed pattern. It does not import t
 classes, so that the tag classes can import it.
 """
 
-from typing import Literal
+from typing import Literal, assert_never
 
 import numpy as np
 from asdex import ColoredPattern, SparsityPattern
@@ -32,6 +32,8 @@ def convert_direction_to_asdex_mode(
             return "rev"
         case "fwd" | None:
             return jac
+        case _:
+            assert_never(jac)
 
 
 def convert_asdex_mode_to_direction(mode: str) -> JacobianDirection:
@@ -56,6 +58,8 @@ def transpose_direction(jac: JacobianDirection | None) -> JacobianDirection | No
             return "fwd"
         case None:
             return None
+        case _:
+            assert_never(jac)
 
 
 def read_coloring_indices(
