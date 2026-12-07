@@ -21,7 +21,7 @@ from jax.experimental.sparse import BCOO
 
 import splineax as splx
 
-from ..conftest import SparseSolverCase
+from ...conftest import SparseSolverCase
 
 pytestmark = pytest.mark.usefixtures("enable_x64")
 
@@ -263,7 +263,7 @@ def test_filter_primitive_round_trip() -> None:
     change in equinox's private encoding is caught here."""
     from lineax._solve import linear_solve_p
 
-    from splineax._stateful_transform import (
+    from splineax.transform._interpreter import (
         _reconstruct_solve_arguments,
         _StateThreadingInterpreter,
     )

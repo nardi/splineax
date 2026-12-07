@@ -19,7 +19,7 @@ from jax.flatten_util import ravel_pytree
 from jaxtyping import Array, ArrayLike, Inexact, PyTree
 from lineax._operator import inexact_asarray
 
-from ._sparse import SparseLinearOperator
+from ._protocols import SparseLinearOperator
 
 JacobianDirection = Literal["fwd", "bwd"]
 """The direction a Jacobian is computed in, named as in `lineax.JacobianLinearOperator`.

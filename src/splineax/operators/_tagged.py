@@ -23,7 +23,7 @@ from lineax._operator import _NoAuxIn
 
 from ._bcoo import BCOOLinearOperator
 from ._bcsr import BCSRLinearOperator
-from ._tags import (
+from ._sparsity_pattern_tags import (
     JacobianDirection,
     _ContentPatternTag,
     example_point,

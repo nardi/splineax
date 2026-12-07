@@ -24,9 +24,9 @@ from jax.experimental.sparse import BCOO, BCSR
 
 import splineax as splx
 from splineax import KLU, BCOOLinearOperator
-from splineax.solvers._klu import _KLUState
+from splineax.solvers.direct._klu import _KLUState
 
-from .conftest import COMPLEX_MATRIX, RIGHT_HAND_SIDE, SQUARE_MATRIX, OperatorFactory
+from ..conftest import COMPLEX_MATRIX, RIGHT_HAND_SIDE, SQUARE_MATRIX, OperatorFactory
 
 # KLU requires 64-bit mode but no longer enables it as an import side effect, so every
 # test here gets it from the shared `enable_x64` fixture (tests/conftest.py).

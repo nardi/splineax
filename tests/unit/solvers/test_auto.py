@@ -24,8 +24,8 @@ from jax.experimental.sparse import BCOO
 
 import splineax as splx
 import splineax.solvers._auto as _auto_module
-import splineax.solvers._cudss as _cudss_module
-import splineax.solvers._pardiso as _pardiso_module
+import splineax.solvers.direct._pardiso as _pardiso_module
+import splineax.solvers.direct.cudss._solver as _cudss_module
 from splineax import (
     KLU,
     AutoSparseLinearSolver,
@@ -37,10 +37,10 @@ from splineax import (
 )
 from splineax.solvers import SparseLinearSolver
 from splineax.solvers._auto import _AutoDispatch, _cuda_backend_available
-from splineax.solvers._cudss import _cudss_available
-from splineax.solvers._iterative import HybridState
-from splineax.solvers._klu import _KLUState
-from splineax.solvers._pardiso import _pardiso_available
+from splineax.solvers.direct._klu import _KLUState
+from splineax.solvers.direct._pardiso import _pardiso_available
+from splineax.solvers.direct.cudss._solver import _cudss_available
+from splineax.solvers.hybrid._solver import HybridState
 
 from .conftest import RIGHT_HAND_SIDE, SQUARE_MATRIX, OperatorFactory
 

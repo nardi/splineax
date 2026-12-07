@@ -7,17 +7,17 @@ from lineax import AbstractLinearOperator
 from lineax._solution import RESULTS
 from lineax._solve import AbstractLinearSolver
 
-from ._cudss import CuDSS, _cudss_available, _CuDSSState
-from ._iterative import (
+from ._control_flow import TrackingSolverState
+from ._linear_solve import SparseLinearSolver, _Sparsity
+from .direct._klu import KLU, _KLUState
+from .direct._pardiso import Pardiso, _pardiso_available, _PardisoState
+from .direct._spsolve import Spsolve, _SpsolveState
+from .direct.cudss._solver import CuDSS, _cudss_available, _CuDSSState
+from .hybrid._solver import (
     HybridSettings,
     IterativeRefinementSettings,
     _hybrid_from_settings,
 )
-from ._klu import KLU, _KLUState
-from ._pardiso import Pardiso, _pardiso_available, _PardisoState
-from ._sparse import SparseLinearSolver, _Sparsity
-from ._spsolve import Spsolve, _SpsolveState
-from ._stateful import TrackingSolverState
 
 _State = _KLUState | _PardisoState | _SpsolveState | _CuDSSState
 

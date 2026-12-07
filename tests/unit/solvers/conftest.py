@@ -25,7 +25,7 @@ from splineax import (
     Pardiso,
     Spsolve,
 )
-from splineax.solvers._pardiso import _pardiso_available
+from splineax.solvers.direct._pardiso import _pardiso_available
 
 
 class OperatorFactory(Protocol):

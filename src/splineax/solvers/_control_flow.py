@@ -21,7 +21,7 @@ from jaxtyping import Array, Bool, PyTree
 from lineax import AbstractLinearOperator
 from lineax._solution import RESULTS
 
-from splineax._profile import record_operation
+from splineax.profiling._recording import record_operation
 from splineax.solvers._diagnostics import SolverDiagnostics
 
 _StateT = TypeVar("_StateT")
