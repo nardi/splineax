@@ -17,8 +17,8 @@ from splineax import (
     sparsity_pattern_tag,
 )
 from splineax.operators._sparsity_pattern_tags import (
-    _ContentPatternTag,
-    find_pattern_tag,
+    ContentSparsityPatternTag,
+    select_sparsity_pattern_tag,
 )
 
 # A non-symmetric square matrix, so the transposed pattern differs from the original.
@@ -59,10 +59,12 @@ def test_bcoo_transpose_carries_the_transposed_tag() -> None:
     matrix = BCOO.fromdense(WIDE_MATRIX)
     operator = BCOOLinearOperator(matrix, sparsity_pattern_tag(matrix))
     transposed = operator.transpose()
-    assert find_pattern_tag(transposed.tags) == sparsity_pattern_tag(transposed.matrix)
-    assert find_pattern_tag(transposed.transpose().tags) == find_pattern_tag(
-        operator.tags
+    assert select_sparsity_pattern_tag(transposed.tags) == sparsity_pattern_tag(
+        transposed.matrix
     )
+    assert select_sparsity_pattern_tag(
+        transposed.transpose().tags
+    ) == select_sparsity_pattern_tag(operator.tags)
 
 
 def test_bcsr_transpose_carries_a_row_major_tag() -> None:
@@ -71,10 +73,12 @@ def test_bcsr_transpose_carries_a_row_major_tag() -> None:
     matrix = BCSR.fromdense(SQUARE_MATRIX)
     operator = BCSRLinearOperator(matrix, sparsity_pattern_tag(matrix))
     transposed = operator.transpose()
-    assert find_pattern_tag(transposed.tags) == sparsity_pattern_tag(transposed.matrix)
-    assert find_pattern_tag(transposed.transpose().tags) == find_pattern_tag(
-        operator.tags
+    assert select_sparsity_pattern_tag(transposed.tags) == sparsity_pattern_tag(
+        transposed.matrix
     )
+    assert select_sparsity_pattern_tag(
+        transposed.transpose().tags
+    ) == select_sparsity_pattern_tag(operator.tags)
 
 
 def test_symmetric_operator_keeps_its_tag() -> None:
@@ -95,9 +99,9 @@ def test_lineax_operators_carry_the_transposed_tag() -> None:
         jax.ShapeDtypeStruct((3,), jnp.float32),
         tags=tag,
     )
-    assert find_pattern_tag(operator.transpose().tags) == tag.transpose()
+    assert select_sparsity_pattern_tag(operator.transpose().tags) == tag.transpose()
     tagged = lx.TaggedLinearOperator(lx.MatrixLinearOperator(WIDE_MATRIX), tag)
-    assert find_pattern_tag(tagged.transpose().tags) == tag.transpose()
+    assert select_sparsity_pattern_tag(tagged.transpose().tags) == tag.transpose()
 
 
 def test_transposed_tag_keeps_the_entry_order() -> None:
@@ -105,7 +109,7 @@ def test_transposed_tag_keeps_the_entry_order() -> None:
     indices = np.array([[1, 0], [0, 2], [0, 0]])
     matrix = BCOO((jnp.ones(3), jnp.asarray(indices)), shape=(2, 3))
     transposed = sparsity_pattern_tag(matrix).transpose()
-    assert isinstance(transposed, _ContentPatternTag)
+    assert isinstance(transposed, ContentSparsityPatternTag)
     np.testing.assert_array_equal(transposed.indices, indices[:, ::-1])
     assert transposed.shape == (3, 2)
 
@@ -162,17 +166,17 @@ def test_lazy_coloring_follows_jac_and_is_cached(
 ) -> None:
     """A plain tag colors on first use in the direction asked for, then reuses it."""
     tag = sparsity_pattern_tag(banded_pattern(6))
-    assert isinstance(tag, _ContentPatternTag)
-    coloring = tag.jacobian_coloring(jac)
+    assert isinstance(tag, ContentSparsityPatternTag)
+    coloring = tag.get_jacobian_coloring(jac)
     assert coloring.mode == mode
-    assert tag.jacobian_coloring(jac) is coloring
+    assert tag.get_jacobian_coloring(jac) is coloring
 
 
 def test_fixed_coloring_wins_over_jac() -> None:
     """A coloring fixed up front is used whatever direction is asked for."""
     tag = sparsity_coloring_tag(banded_pattern(6), jac="fwd")
-    assert tag.jacobian_coloring("bwd") is tag.coloring
-    assert tag.jacobian_coloring("bwd").mode == "fwd"
+    assert tag.get_jacobian_coloring("bwd") is tag.coloring
+    assert tag.get_jacobian_coloring("bwd").mode == "fwd"
 
 
 def test_colored_pattern_with_another_direction_is_rejected() -> None:
@@ -215,10 +219,10 @@ def test_transposed_coloring_reuses_the_colors(jac: JacobianDirection) -> None:
 def test_lazy_colorings_carry_over_to_the_transpose() -> None:
     """A coloring cached for one direction is cached for the other one on the transpose."""
     tag = sparsity_pattern_tag(banded_pattern(6))
-    assert isinstance(tag, _ContentPatternTag)
-    forward = tag.jacobian_coloring("fwd")
+    assert isinstance(tag, ContentSparsityPatternTag)
+    forward = tag.get_jacobian_coloring("fwd")
     transposed = tag.transpose()
-    reverse = transposed.jacobian_coloring("bwd")
+    reverse = transposed.get_jacobian_coloring("bwd")
     assert reverse.mode == "rev"
     np.testing.assert_array_equal(reverse.colors, forward.colors)
 
@@ -227,8 +231,8 @@ def test_bcsr_transpose_keeps_a_valid_coloring() -> None:
     """Sorting the transposed tag of a `BCSR` operator keeps its coloring valid."""
     matrix = BCSR.fromdense(SQUARE_MATRIX)
     operator = BCSRLinearOperator(matrix, sparsity_coloring_tag(matrix, jac="fwd"))
-    tag = find_pattern_tag(operator.transpose().tags)
-    assert isinstance(tag, _ContentPatternTag)
+    tag = select_sparsity_pattern_tag(operator.transpose().tags)
+    assert isinstance(tag, ContentSparsityPatternTag)
     assert tag.coloring is not None
     jacobian = asdex.jacobian_from_coloring(
         lambda vector: SQUARE_MATRIX.T @ vector, tag.coloring, "bcoo"

@@ -23,12 +23,11 @@ from lineax._operator import _NoAuxIn
 
 from ._bcoo import BCOOLinearOperator
 from ._bcsr import BCSRLinearOperator
+from ._coloring import JacobianDirection
+from ._sparsity_detection import create_example_point, flatten_function
 from ._sparsity_pattern_tags import (
-    JacobianDirection,
-    _ContentPatternTag,
-    example_point,
-    find_pattern_tag,
-    flat_function,
+    ContentSparsityPatternTag,
+    select_sparsity_pattern_tag,
 )
 
 
@@ -77,7 +76,7 @@ def _materialise_with_tags(
         case lx.FunctionLinearOperator():
             # A linear function has the same Jacobian everywhere, so zero will do.
             function = operator.mv
-            point = example_point(operator.in_structure())
+            point = create_example_point(operator.in_structure())
             jac = None
         case _:
             raise TypeError(
@@ -88,8 +87,8 @@ def _materialise_with_tags(
             )
     tags = operator.tags | outer_tags
     pattern_tag = _checked_pattern_tag(operator, tags)
-    function_of_flat_point, flat_point = flat_function(function, point)
-    coloring = pattern_tag.jacobian_coloring(jac)
+    function_of_flat_point, flat_point = flatten_function(function, point)
+    coloring = pattern_tag.get_jacobian_coloring(jac)
     matrix = cast(
         BCOO,
         asdex.jacobian_from_coloring(function_of_flat_point, coloring, "bcoo")(
@@ -101,21 +100,21 @@ def _materialise_with_tags(
 
 def _checked_pattern_tag(
     operator: lx.AbstractLinearOperator, tags: frozenset[object]
-) -> _ContentPatternTag:
+) -> ContentSparsityPatternTag:
     """Return the content pattern tag among `tags`, checking it fits `operator`.
 
     Raises if there is no tag, if the tag carries no indices, if its shape does not
     match the operator, or if the operator has a complex dtype.
     """
     operator_name = type(operator).__name__
-    pattern_tag = find_pattern_tag(tags)
+    pattern_tag = select_sparsity_pattern_tag(tags)
     if pattern_tag is None:
         raise TypeError(
             f"A `lineax.{operator_name}` needs a sparsity-pattern tag to be "
             "materialised sparsely. Create one with `splineax.sparsity_pattern_tag` or "
             "`splineax.sparsity_coloring_tag`."
         )
-    if not isinstance(pattern_tag, _ContentPatternTag):
+    if not isinstance(pattern_tag, ContentSparsityPatternTag):
         raise TypeError(
             f"The sparsity-pattern tag of this `lineax.{operator_name}` was created "
             "without concrete indices, so it cannot be used to materialise the "

@@ -21,11 +21,9 @@ from jax.experimental.sparse import BCOO
 
 import splineax as splx
 from splineax import KLU, CuDSS, Pardiso, SolverDiagnostics, Spsolve
+from splineax.operators._sparsity_patterns import select_upper_triangle
 from splineax.solvers import CuDSSMatrixType
-from splineax.solvers.direct._pardiso import (
-    _pardiso_available,
-    upper_triangle_selection,
-)
+from splineax.solvers.direct._pardiso import _pardiso_available
 
 from ...fake_cudss import FakeCuDSS
 from .conftest import (
@@ -146,13 +144,13 @@ def test_diagnostics_in_stats_survive_grad(
     [DEFINITE, INDEFINITE, MISSING_DIAGONAL],
     ids=["definite", "indefinite", "missing_diagonal"],
 )
-def test_upper_triangle_selection(
+def test_select_upper_triangle(
     make: Callable[..., Operator], dense: np.ndarray
 ) -> None:
     """The selection gathers the upper triangle of the sorted CSR values, with a zero
     for every diagonal entry that the pattern lacks."""
     operator = _symmetric_operator(dense, make)
-    selection = upper_triangle_selection(splx.sparsity_pattern_tag(operator))
+    selection = select_upper_triangle(splx.sparsity_pattern_tag(operator))
     size = len(dense)
     rows = np.repeat(np.arange(size), np.diff(selection.indptr))
     columns = selection.indices
@@ -166,11 +164,11 @@ def test_upper_triangle_selection(
     np.testing.assert_array_equal(gathered, np.triu(dense)[rows, columns])
 
 
-def test_upper_triangle_selection_is_cached() -> None:
+def test_select_upper_triangle_is_cached() -> None:
     """Equal tags share one selection, so it is computed once per pattern."""
     first = splx.sparsity_pattern_tag(_symmetric_operator(DEFINITE))
     second = splx.sparsity_pattern_tag(_symmetric_operator(DEFINITE))
-    assert upper_triangle_selection(first) is upper_triangle_selection(second)
+    assert select_upper_triangle(first) is select_upper_triangle(second)
 
 
 @pytest.mark.parametrize(

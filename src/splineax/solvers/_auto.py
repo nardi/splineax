@@ -7,8 +7,10 @@ from lineax import AbstractLinearOperator
 from lineax._solution import RESULTS
 from lineax._solve import AbstractLinearSolver
 
+from splineax.operators._sparsity_patterns import SparsityPatternLike
+
 from ._control_flow import TrackingSolverState
-from ._linear_solve import SparseLinearSolver, _Sparsity
+from ._linear_solve import SparseLinearSolver
 from .direct._klu import KLU, _KLUState
 from .direct._pardiso import Pardiso, _pardiso_available, _PardisoState
 from .direct._spsolve import Spsolve, _SpsolveState
@@ -102,7 +104,7 @@ class _AutoDispatch(AbstractLinearSolver[_State]):
         return chosen.init(operator, options)
 
     def init_symbolic(
-        self, sparsity: _Sparsity, options: dict[str, Any] = {}
+        self, sparsity: SparsityPatternLike, options: dict[str, Any] = {}
     ) -> _State:
         # No complex fallback is possible here, since a bare pattern carries no values.
         # Pardiso's `init_symbolic` is a no-op that only records the pattern, so this is
@@ -222,7 +224,7 @@ class AutoSparseLinearSolver(AbstractLinearSolver[TrackingSolverState]):
         return self._solver.init(operator, options)
 
     def init_symbolic(
-        self, sparsity: _Sparsity, options: dict[str, Any] = {}
+        self, sparsity: SparsityPatternLike, options: dict[str, Any] = {}
     ) -> TrackingSolverState:
         return self._solver.init_symbolic(sparsity, options)
 

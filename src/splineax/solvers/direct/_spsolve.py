@@ -4,8 +4,8 @@ from typing import Any
 
 import equinox as eqx
 from jax import custom_batching
-from jax.experimental.sparse import BCOO, BCSR
-from jax.experimental.sparse.linalg import _csr_transpose, spsolve
+from jax.experimental.sparse import BCSR
+from jax.experimental.sparse.linalg import spsolve
 from jaxtyping import Array, Inexact, PyTree
 from lineax import AbstractLinearOperator
 from lineax._solution import RESULTS
@@ -18,8 +18,9 @@ from lineax._solver.misc import (
     unravel_solution,
 )
 
-from splineax.operators._bcoo import BCOOLinearOperator
-from splineax.operators._bcsr import BCSRLinearOperator
+from splineax.operators._coercion import convert_to_sparse_operator
+from splineax.operators._sparse_formats import sort_to_bcsr, transpose_bcsr
+from splineax.operators._sparsity_patterns import SparsityPatternLike
 from splineax.profiling._recording import (
     EventRecord,
     compute_scope,
@@ -28,13 +29,9 @@ from splineax.profiling._recording import (
 )
 from splineax.solvers._diagnostics import SolverDiagnostics
 from splineax.solvers._linear_solve import (
-    _Sparsity,
     operator_pattern_tag,
     profile_inputs,
-    sparse_indices_sorted,
-    sparse_operator,
     update_then_compute,
-    warn_if_unsorted,
 )
 
 
@@ -160,28 +157,15 @@ class Spsolve(AbstractLinearSolver[_SpsolveState]):
         # row. We assume the matrix is coalesced (no duplicate indices) and only ensure
         # the sorting here. An operator tagged `sparse_indices_sorted` asserts it needs
         # no sort.
-        sparse = sparse_operator(operator, "Spsolve")
-        sorted_asserted = sparse_indices_sorted in sparse.tags
-        match sparse:
-            case BCSRLinearOperator(matrix=BCSR() as matrix):
-                # Round-trip an unsorted `BCSR` through `BCOO`, since `BCSR.from_bcoo`
-                # sorts.
-                if matrix.indices_sorted or sorted_asserted:
-                    matrix_bcsr = matrix
-                else:
-                    warn_if_unsorted(matrix, "Spsolve")
-                    matrix_bcsr = BCSR.from_bcoo(matrix.to_bcoo())
-            case BCOOLinearOperator(matrix=BCOO() as matrix):
-                if not sorted_asserted:
-                    warn_if_unsorted(matrix, "Spsolve")
-                matrix_bcsr = BCSR.from_bcoo(matrix)
+        sparse = convert_to_sparse_operator(operator, "Spsolve")
+        matrix_bcsr = sort_to_bcsr(sparse, "Spsolve")
 
         return _SpsolveState(
             sparse, record_boundary(matrix_bcsr), pack_structures(operator)
         )
 
     def init_symbolic(
-        self, sparsity: _Sparsity, options: dict[str, Any] = {}
+        self, sparsity: SparsityPatternLike, options: dict[str, Any] = {}
     ) -> _SpsolveState:
         """No-op symbolic init, for parity with `KLU`.
 
@@ -275,10 +259,7 @@ class Spsolve(AbstractLinearSolver[_SpsolveState]):
         del options
         matrix = state.matrix
         assert matrix is not None and state.packed_structures is not None
-        matrix_T = BCSR(
-            _csr_transpose(matrix.data, matrix.indices, matrix.indptr),
-            shape=matrix.shape[::-1],
-        )
+        matrix_T = transpose_bcsr(matrix)
         transpose_state = _SpsolveState(
             state.operator,
             matrix_T,
