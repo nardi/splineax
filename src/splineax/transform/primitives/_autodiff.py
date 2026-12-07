@@ -6,7 +6,7 @@ keeps the differentiation behavior of the original.
 """
 
 from collections.abc import Callable
-from typing import Any, cast
+from typing import cast
 
 import jax
 import jax.core
@@ -17,6 +17,7 @@ from jax.interpreters.ad import Zero
 from jaxtyping import Array
 
 from splineax.solvers._tangents import create_zero_tangent_array
+from splineax.transform._equations import JaxprArgs, JaxprReturn, JaxprValue
 from splineax.transform._jaxprs import (
     contains_selected_linear_solve,
     prune_dead_equations,
@@ -26,8 +27,8 @@ from splineax.transform._protocols import NestedInterpreter
 
 
 def thread_remat(
-    interpreter: NestedInterpreter, eqn: JaxprEqn, operands: list[Any]
-) -> list[Any]:
+    interpreter: NestedInterpreter, eqn: JaxprEqn, operands: JaxprArgs
+) -> JaxprReturn:
     """Thread the state through a `remat` whose body holds a matched solve.
 
     `remat` is not inlined, since that would drop the rematerialisation it exists for.
@@ -44,7 +45,7 @@ def thread_remat(
     num_operands = len(operands)
     output_state_treedef = state_treedef
 
-    def new_body(*args: Any) -> list[Any]:
+    def new_body(*args: JaxprValue) -> list[JaxprValue]:
         """Run the checkpointed body, threading the state alongside its operands."""
         nonlocal output_state_treedef
         outputs, out_leaves, output_state_treedef = interpreter.interpret_nested_body(

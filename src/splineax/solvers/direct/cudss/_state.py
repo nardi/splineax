@@ -1,13 +1,15 @@
 """The state of the `CuDSS` solver and the diagnostics that a factorization reports."""
 
 import dataclasses
-from typing import TYPE_CHECKING, Any
+from types import ModuleType
+from typing import TYPE_CHECKING
 
 import equinox as eqx
 import jax
 import jax.core
 import jax.tree_util as jtu
 from entangle_jax import entangle
+from jaxtyping import Array, PyTree
 from lineax import AbstractLinearOperator
 from lineax._solver.misc import PackedStructures
 
@@ -28,7 +30,7 @@ if TYPE_CHECKING:
 
 
 def read_diagnostics(
-    cudss: Any, token: "FactorToken", mtype_id: int
+    cudss: ModuleType, token: "FactorToken", mtype_id: int
 ) -> SolverDiagnostics:
     """Read what a factorized `token` reports about its matrix, by the matrix type.
 
@@ -95,7 +97,7 @@ class CuDSSState(eqx.Module):
     """What the factorization reports about its matrix, see `read_diagnostics`. Empty for
     a symbolic-only state and for the matrix types that report nothing."""
 
-    def track(self, solution: Any) -> "CuDSSState":
+    def track(self, solution: PyTree[Array]) -> "CuDSSState":
         """Return a copy of the state dependent on `solution`.
 
         Accepts the lineax `Solution` or a bare value pytree. The state becomes dependent

@@ -19,6 +19,7 @@ from typing import Any, Protocol, TypeVar, cast, overload
 import equinox as eqx
 import jax
 import jax.core
+from jaxtyping import PyTree
 
 from splineax.solvers._protocols import StatefulSolver
 from splineax.transform._equations import SolverFilter
@@ -35,16 +36,17 @@ class _WrappedFunction(Protocol[_OutputT]):
     It takes the wrapped function's own arguments plus a `state` keyword for an initial
     state. It returns the output paired with the final state when the state is kept, and the
     output alone otherwise. The original argument types are typed loosely, since PEP 612
-    cannot carry them alongside the added `state` keyword.
+    cannot carry them alongside the added `state` keyword. Without a `state`, the return
+    type depends on `return_final_state`, so it is `Any`.
     """
 
     @overload
     def __call__(
-        self, *args: Any, state: Any, **kwargs: Any
-    ) -> tuple[_OutputT, Any]: ...
+        self, *args: Any, state: PyTree, **kwargs: Any
+    ) -> tuple[_OutputT, PyTree]: ...
     @overload
     def __call__(self, *args: Any, **kwargs: Any) -> Any: ...
-    def __call__(self, *args: Any, state: Any = ..., **kwargs: Any) -> Any: ...
+    def __call__(self, *args: Any, state: PyTree = ..., **kwargs: Any) -> Any: ...
 
 
 def thread_solver_state(
@@ -82,7 +84,7 @@ def thread_solver_state(
     """
     staging_cache = StagingCache(fn, filter_solver)
 
-    def stateful_function(*args: Any, state: Any = None, **kwargs: Any) -> Any:
+    def stateful_function(*args: Any, state: PyTree = None, **kwargs: Any) -> Any:
         """Run `fn` with its solves threaded, caching the staged jaxpr per signature."""
         keep_state = (
             state is not None if return_final_state is None else return_final_state

@@ -6,12 +6,13 @@ and of functions with custom derivatives. They depend on this Protocol and not o
 """
 
 from collections.abc import Callable, Sequence
-from typing import Any, Protocol
+from typing import Protocol
 
 import jax
 from jax.extend.core import Jaxpr, JaxprEqn
 from jaxtyping import PyTree
 
+from splineax.transform._equations import JaxprArgs, JaxprReturn, JaxprValue
 from splineax.transform._solver_state import NoSolverState, ThreadedSolverState
 
 
@@ -28,23 +29,23 @@ class NestedInterpreter(Protocol):
     def interpret(
         self,
         jaxpr: Jaxpr,
-        consts: Sequence[Any],
-        args: Sequence[Any],
+        consts: Sequence[JaxprValue],
+        args: Sequence[JaxprValue],
         tangent_args: Sequence[bool] = (),
-    ) -> list[Any]: ...
+    ) -> list[JaxprValue]: ...
 
     def interpret_nested_body(
         self,
         jaxpr: Jaxpr,
-        consts: Sequence[Any],
-        operands: Sequence[Any],
-        state_leaves: list[Any],
+        consts: Sequence[JaxprValue],
+        operands: Sequence[JaxprValue],
+        state_leaves: list[JaxprValue],
         state_treedef: jax.tree_util.PyTreeDef,
         tangent_args: Sequence[bool] = (),
-    ) -> tuple[list[Any], list[Any], jax.tree_util.PyTreeDef]: ...
+    ) -> tuple[list[JaxprValue], list[JaxprValue], jax.tree_util.PyTreeDef]: ...
 
 
-PrimitiveThreader = Callable[[NestedInterpreter, JaxprEqn, list[Any]], list[Any]]
+PrimitiveThreader = Callable[[NestedInterpreter, JaxprEqn, JaxprArgs], JaxprReturn]
 """A handler that binds one equation with the solver state threaded through its body.
 
 It takes the interpreter, the equation and the operand values, and returns the output

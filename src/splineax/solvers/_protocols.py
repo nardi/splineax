@@ -6,12 +6,13 @@ matrices, so they can describe any solver that keeps a state. `SparseLinearSolve
 `init_symbolic` for the sparse solvers of this package.
 """
 
-from typing import Any, Protocol, Self, TypeVar, runtime_checkable
+from typing import Protocol, Self, TypeVar, runtime_checkable
 
 from jaxtyping import Array, PyTree
 from lineax import AbstractLinearOperator
 from lineax._solution import RESULTS
 
+from splineax._typing import SolverOptions, SolveStatistics
 from splineax.operators._sparsity_patterns import SparsityPatternLike
 from splineax.solvers._diagnostics import SolverDiagnostics
 
@@ -64,14 +65,14 @@ class StatefulSolver(Protocol[_StateT]):
     """
 
     def init(
-        self, operator: AbstractLinearOperator, options: dict[str, Any]
+        self, operator: AbstractLinearOperator, options: SolverOptions
     ) -> _StateT: ...
 
     def update(
         self,
         state: _StateT,
         operator: AbstractLinearOperator,
-        options: dict[str, Any] = {},
+        options: SolverOptions = {},
     ) -> _StateT:
         """Fold a new operator into `state`, reusing prior work where possible."""
         ...
@@ -81,8 +82,8 @@ class StatefulSolver(Protocol[_StateT]):
         state: _StateT,
         operator: AbstractLinearOperator,
         vector: PyTree[Array],
-        options: dict[str, Any],
-    ) -> tuple[PyTree[Array], RESULTS, dict[str, Any], _StateT]:
+        options: SolverOptions,
+    ) -> tuple[PyTree[Array], RESULTS, SolveStatistics, _StateT]:
         """Fold `operator` into `state` and solve against `vector`.
 
         Returns the solution, the result code, the solver statistics and the updated
@@ -92,16 +93,16 @@ class StatefulSolver(Protocol[_StateT]):
         ...
 
     def compute(
-        self, state: _StateT, vector: PyTree[Array], options: dict[str, Any]
-    ) -> tuple[PyTree[Array], RESULTS, dict[str, Any]]: ...
+        self, state: _StateT, vector: PyTree[Array], options: SolverOptions
+    ) -> tuple[PyTree[Array], RESULTS, SolveStatistics]: ...
 
     def transpose(
-        self, state: _StateT, options: dict[str, Any]
-    ) -> tuple[_StateT, dict[str, Any]]: ...
+        self, state: _StateT, options: SolverOptions
+    ) -> tuple[_StateT, SolverOptions]: ...
 
     def conj(
-        self, state: _StateT, options: dict[str, Any]
-    ) -> tuple[_StateT, dict[str, Any]]: ...
+        self, state: _StateT, options: SolverOptions
+    ) -> tuple[_StateT, SolverOptions]: ...
 
     def assume_full_rank(self) -> bool: ...
 
@@ -110,7 +111,7 @@ class StatefulSolver(Protocol[_StateT]):
 class TrackableState(Protocol):
     """A solver state that can order later operations after a solution."""
 
-    def track(self, solution: Any) -> Any: ...
+    def track(self, solution: PyTree[Array]) -> Self: ...
 
 
 @runtime_checkable
@@ -124,7 +125,7 @@ class SparseLinearSolver(StatefulSolver[_StateT], Protocol[_StateT]):
     """
 
     def init_symbolic(
-        self, sparsity: SparsityPatternLike, options: dict[str, Any] = {}
+        self, sparsity: SparsityPatternLike, options: SolverOptions = {}
     ) -> _StateT:
         """Analyze a sparsity pattern into a state, reused by a later `update`."""
         ...

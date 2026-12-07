@@ -5,15 +5,17 @@ copies its payload. The functions here keep the CSR structure arrays of a token 
 `entangle`, and keep the token unbatched under `jax.vmap`.
 """
 
-from typing import Any, Protocol, TypeVar, runtime_checkable
+from collections.abc import Callable, Mapping
+from typing import Protocol, TypeVar, runtime_checkable
 
 import equinox as eqx
 import jax
 import jax.numpy as jnp
 import jax.tree_util as jtu
-from jaxtyping import Array, Integer, PyTree
+from jaxtyping import Array, ArrayLike, Integer, PyTree, Shaped
 
 from splineax.profiling._context import profiling_active
+from splineax.profiling._record import ProfileFields
 from splineax.profiling._recording import record_operation
 
 
@@ -56,25 +58,33 @@ CarrierT = TypeVar("CarrierT")
 
 
 def record_operation_keeping_structure(
-    carrier: CarrierT, *args: Any, **kwargs: Any
+    carrier: CarrierT,
+    operation: str,
+    solver: str | None = None,
+    *,
+    inputs: ProfileFields | Callable[[], ProfileFields] | None = None,
+    outputs: ProfileFields | Callable[[ProfileFields], ProfileFields] | None = None,
+    dynamic: Mapping[str, ArrayLike] | None = None,
 ) -> CarrierT:
     """Call `record_operation`, but do not entangle the CSR structure of a cuDSS token.
 
     The structure arrays of each token in `carrier` are returned unchanged, so they keep
-    their buffers. See `select_ordered_leaves` for the reason. `args` and `kwargs` are passed
-    to `record_operation` unchanged, so they have the types of its parameters.
+    their buffers. See `select_ordered_leaves` for the reason. The other arguments are
+    passed to `record_operation` unchanged.
     """
     if not profiling_active():
         # `record_operation` returns `carrier` itself when no profile is active, and so
         # does this function.
         return carrier
     ordered, structure = eqx.partition(carrier, select_ordered_leaves(carrier))
-    ordered = record_operation(ordered, *args, **kwargs)
+    ordered = record_operation(
+        ordered, operation, solver, inputs=inputs, outputs=outputs, dynamic=dynamic
+    )
     return eqx.combine(ordered, structure)
 
 
 @jax.custom_batching.custom_vmap
-def create_ordering_witness(value: Array) -> Array:
+def create_ordering_witness(value: Shaped[Array, "..."]) -> Shaped[Array, ""]:
     """Return a scalar that depends on every element of `value`.
 
     The scalar is a witness for `entangle`. Under `jax.vmap`, it stays unbatched and
@@ -88,7 +98,7 @@ def create_ordering_witness(value: Array) -> Array:
 
 @create_ordering_witness.def_vmap
 def batch_ordering_witness(
-    axis_size: int, in_batched: list[bool], value: Array
-) -> tuple[Array, bool]:
+    axis_size: int, in_batched: list[bool], value: Shaped[Array, "..."]
+) -> tuple[Shaped[Array, ""], bool]:
     del axis_size, in_batched
     return jnp.sum(value), False

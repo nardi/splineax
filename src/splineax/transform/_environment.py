@@ -1,15 +1,16 @@
 """The values and tangent marks of the variables of one jaxpr interpretation."""
 
 from collections.abc import Mapping, Sequence
-from typing import Any
 
 from jax.extend.core import Jaxpr, JaxprEqn, Literal, Var
+
+from splineax.transform._equations import JaxprValue
 
 
 class JaxprEnvironment:
     """Maps the variables of a jaxpr to their values, and marks those that carry tangents."""
 
-    values: dict[Var, Any]
+    values: dict[Var, JaxprValue]
     """The value of each variable that the interpretation has written."""
 
     tangent_variables: set[Var]
@@ -18,8 +19,8 @@ class JaxprEnvironment:
     def __init__(
         self,
         jaxpr: Jaxpr,
-        consts: Sequence[Any],
-        args: Sequence[Any],
+        consts: Sequence[JaxprValue],
+        args: Sequence[JaxprValue],
         tangent_args: Sequence[bool] = (),
     ) -> None:
         self.values = {}
@@ -31,7 +32,7 @@ class JaxprEnvironment:
             invar for invar, is_tangent in zip(jaxpr.invars, tangent_args) if is_tangent
         }
 
-    def read(self, atom: Var | Literal) -> Any:
+    def read(self, atom: Var | Literal) -> JaxprValue:
         """Return the value of a variable, or the value of a literal."""
         return atom.val if isinstance(atom, Literal) else self.values[atom]
 
@@ -43,7 +44,7 @@ class JaxprEnvironment:
         ]
 
     def write_outputs(
-        self, eqn: JaxprEqn, outputs: Sequence[Any], depends_on_tangent: bool
+        self, eqn: JaxprEqn, outputs: Sequence[JaxprValue], depends_on_tangent: bool
     ) -> None:
         """Write the output values of `eqn`, and mark them if an operand is a tangent."""
         if depends_on_tangent:
@@ -51,6 +52,6 @@ class JaxprEnvironment:
         for outvar, value in zip(eqn.outvars, outputs):
             self.values[outvar] = value
 
-    def substitute_values(self, substitutions: Mapping[Var, Any]) -> None:
+    def substitute_values(self, substitutions: Mapping[Var, JaxprValue]) -> None:
         """Replace the values of the variables in `substitutions`."""
         self.values.update(substitutions)

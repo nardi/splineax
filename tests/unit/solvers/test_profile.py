@@ -196,8 +196,10 @@ def test_update_reuses_analysis_on_shared_pattern(enable_x64: None) -> None:
     refactors = _by_op(profile, "refactor", "KLU")
     assert len(refactors) == 1
     assert refactors[0].outputs["reused"] is True
-    assert refactors[0].outputs["rcond"] > 0.0
-    assert "stable" in refactors[0].outputs["reason"]
+    rcond = refactors[0].outputs["rcond"]
+    assert isinstance(rcond, float) and rcond > 0.0
+    reason = refactors[0].outputs["reason"]
+    assert isinstance(reason, str) and "stable" in reason
     # The refactor reports the rebuild reason of the numeric handle it refreshed.
     assert refactors[0].outputs["rebuild"] == "none"
     # Reusing the analysis means no second analyze was recorded.
@@ -258,7 +260,8 @@ def test_update_rebuilds_on_changed_pattern(enable_x64: None) -> None:
     updates = _by_op(profile, "update")
     assert [update.outputs["outcome"] for update in updates] == ["rebuilt"]
     # The rebuild is motivated: neither operator carries a sparsity tag to match on.
-    assert "tag" in updates[0].outputs["reason"]
+    reason = updates[0].outputs["reason"]
+    assert isinstance(reason, str) and "tag" in reason
     # A rebuild re-analyzes, so there are two analyze operations and still one sequence.
     assert _ops(profile).count("analyze") == 2
     assert len(profile.sequences) == 1
@@ -412,13 +415,13 @@ def test_call_outside_block_after_entering_records_nothing_further(
     indices, shape = sparsity.indices, sparsity.shape
 
     @eqx.filter_jit
-    def run(data: Array) -> Array:
+    def run(data: Array) -> int:
         operator = splx.BCOOLinearOperator(
             BCOO((data, indices), shape=shape, indices_sorted=True)
         )
         _, state = splx.linear_solve(operator, RIGHT_HAND_SIDE, splx.KLU())
         state.release()
-        return state.shape[0]  # type: ignore[return-value]
+        return state.shape[0]
 
     profile = splx.create_solve_profile()
     with profile:
@@ -526,7 +529,11 @@ def test_iterative_refinement_records_steps(enable_x64: None) -> None:
     assert [record.outputs["step"] for record in steps] == list(
         range(1, len(steps) + 1)
     )
-    norms = [record.outputs["residual_norm"] for record in steps]
+    norms: list[float] = []
+    for record in steps:
+        norm = record.outputs["residual_norm"]
+        assert isinstance(norm, float)
+        norms.append(norm)
     assert all(later <= earlier for earlier, later in zip(norms, norms[1:]))
     result = _by_op(profile, "refine_result")[0]
     assert result.outputs["converged"] is True
@@ -610,13 +617,13 @@ def test_records_under_jit(enable_x64: None) -> None:
     indices, shape = sparsity.indices, sparsity.shape
 
     @eqx.filter_jit
-    def run(data: Array) -> Array:
+    def run(data: Array) -> int:
         operator = splx.BCOOLinearOperator(
             BCOO((data, indices), shape=shape, indices_sorted=True)
         )
         _, state = splx.linear_solve(operator, RIGHT_HAND_SIDE, splx.KLU())
         state.release()
-        return state.shape[0]  # type: ignore[return-value]
+        return state.shape[0]
 
     profile = splx.create_solve_profile()
     with profile:
@@ -1029,13 +1036,13 @@ def test_function_compiled_outside_context_records_nothing(enable_x64: None) -> 
     indices, shape = sparsity.indices, sparsity.shape
 
     @eqx.filter_jit
-    def run(data: Array) -> Array:
+    def run(data: Array) -> int:
         operator = splx.BCOOLinearOperator(
             BCOO((data, indices), shape=shape, indices_sorted=True)
         )
         _, state = splx.linear_solve(operator, RIGHT_HAND_SIDE, splx.KLU())
         state.release()
-        return state.shape[0]  # type: ignore[return-value]
+        return state.shape[0]
 
     # Compile (and run) once outside any profile, so the cached computation has no callbacks.
     run(sparsity.data)
@@ -1047,15 +1054,15 @@ def test_function_compiled_outside_context_records_nothing(enable_x64: None) -> 
 
 def _make_jitted_solve(indices: Array, shape: tuple[int, ...]) -> Callable[..., int]:
     @eqx.filter_jit
-    def solve(data: Array) -> Array:
+    def solve(data: Array) -> int:
         operator = splx.BCOOLinearOperator(
             BCOO((data, indices), shape=shape, indices_sorted=True)
         )
         _, state = splx.linear_solve(operator, RIGHT_HAND_SIDE, splx.KLU())
         state.release()
-        return state.shape[0]  # type: ignore[return-value]
+        return state.shape[0]
 
-    return solve  # type: ignore[return-value]
+    return solve
 
 
 def _make_solve(

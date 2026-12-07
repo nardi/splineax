@@ -4,17 +4,16 @@ Lineax has no Richardson iteration. `HybridDirectIterative` uses it to refine a 
 with a factorization as the preconditioner, and it is also public as a Lineax solver.
 """
 
-from typing import Any
-
 import equinox as eqx
 import jax
 import jax.numpy as jnp
-from jaxtyping import Array, Bool, Int, PyTree
+from jaxtyping import Array, Bool, Integer, PyTree
 from lineax import AbstractLinearOperator, conj
 from lineax._solution import RESULTS
 from lineax._solve import AbstractLinearSolver
 from lineax._solver.misc import preconditioner_and_y0
 
+from splineax._typing import SolverOptions, SolveStatistics
 from splineax.operators._coercion import prepare_solver_state_operator
 from splineax.profiling._recording import record_operation
 from splineax.solvers.iterative._residual import (
@@ -50,7 +49,7 @@ class Richardson(AbstractLinearSolver[_RichardsonState]):
     max_steps: int = eqx.field(default=10, static=True)
 
     def init(
-        self, operator: AbstractLinearOperator, options: dict[str, Any]
+        self, operator: AbstractLinearOperator, options: SolverOptions
     ) -> _RichardsonState:
         del options
         return _RichardsonState(prepare_solver_state_operator(operator))
@@ -59,8 +58,8 @@ class Richardson(AbstractLinearSolver[_RichardsonState]):
         self,
         state: _RichardsonState,
         vector: PyTree[Array],
-        options: dict[str, Any],
-    ) -> tuple[PyTree[Array], RESULTS, dict[str, Any]]:
+        options: SolverOptions,
+    ) -> tuple[PyTree[Array], RESULTS, SolveStatistics]:
         operator = state.operator
         preconditioner, initial_guess = preconditioner_and_y0(operator, vector, options)
         initial_residual = subtract_trees(vector, operator.mv(initial_guess))
@@ -86,14 +85,14 @@ class Richardson(AbstractLinearSolver[_RichardsonState]):
         )
 
         def keep_going(
-            carry: tuple[PyTree[Array], PyTree[Array], Int[Array, ""]],
+            carry: tuple[PyTree[Array], PyTree[Array], Integer[Array, ""]],
         ) -> Bool[Array, ""]:
             _, residual, step = carry
             return (step < self.max_steps) & (compute_tree_norm(residual) > threshold)
 
         def refine(
-            carry: tuple[PyTree[Array], PyTree[Array], Int[Array, ""]],
-        ) -> tuple[PyTree[Array], PyTree[Array], Int[Array, ""]]:
+            carry: tuple[PyTree[Array], PyTree[Array], Integer[Array, ""]],
+        ) -> tuple[PyTree[Array], PyTree[Array], Integer[Array, ""]]:
             solution, residual, step = carry
             solution = add_trees(solution, preconditioner.mv(residual))
             residual = subtract_trees(vector, operator.mv(solution))
@@ -128,16 +127,16 @@ class Richardson(AbstractLinearSolver[_RichardsonState]):
         return solution, result, stats
 
     def transpose(
-        self, state: _RichardsonState, options: dict[str, Any]
-    ) -> tuple[_RichardsonState, dict[str, Any]]:
+        self, state: _RichardsonState, options: SolverOptions
+    ) -> tuple[_RichardsonState, SolverOptions]:
         transposed_options = {}
         if "preconditioner" in options:
             transposed_options["preconditioner"] = options["preconditioner"].transpose()
         return _RichardsonState(state.operator.transpose()), transposed_options
 
     def conj(
-        self, state: _RichardsonState, options: dict[str, Any]
-    ) -> tuple[_RichardsonState, dict[str, Any]]:
+        self, state: _RichardsonState, options: SolverOptions
+    ) -> tuple[_RichardsonState, SolverOptions]:
         conjugated_options = {}
         if "preconditioner" in options:
             conjugated_options["preconditioner"] = conj(options["preconditioner"])

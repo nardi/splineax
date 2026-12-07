@@ -6,13 +6,14 @@ matrix, through a transposed solve. The functions here decide whether an analysi
 reused, and update a state for a transposed operator.
 """
 
-from typing import Any, Protocol, TypeVar
+from typing import Protocol, TypeVar
 
 import equinox as eqx
 import jax.numpy as jnp
 from lineax import AbstractLinearOperator
 
 from splineax._singleton import Singleton
+from splineax._typing import SolverOptions
 from splineax.operators._coercion import (
     convert_to_sparse_operator,
     create_operator_from_sparsity_pattern,
@@ -111,14 +112,14 @@ class TransposingSolver(Protocol[_TransposableStateT]):
     """
 
     def transpose(
-        self, state: _TransposableStateT, options: dict[str, Any]
-    ) -> tuple[_TransposableStateT, dict[str, Any]]: ...
+        self, state: _TransposableStateT, options: SolverOptions
+    ) -> tuple[_TransposableStateT, SolverOptions]: ...
 
     def update(
         self,
         state: _TransposableStateT,
         operator: AbstractLinearOperator,
-        options: dict[str, Any],
+        options: SolverOptions,
     ) -> _TransposableStateT: ...
 
 
@@ -128,7 +129,7 @@ def update_state_for_transposed_operator(
     operator: AbstractLinearOperator,
     tag: object | None,
     transpose: AlignedTranspose | ReorderedTranspose,
-    options: dict[str, Any],
+    options: SolverOptions,
     solver_name: str,
 ) -> _TransposableStateT:
     """Update `state` for an operator whose pattern is the transpose of its analysis.

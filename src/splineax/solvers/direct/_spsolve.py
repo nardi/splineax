@@ -1,13 +1,13 @@
 import dataclasses
 from collections.abc import Callable
 from enum import IntEnum
-from typing import Any, assert_never
+from typing import assert_never
 
 import equinox as eqx
 from jax import custom_batching
 from jax.experimental.sparse import BCSR
 from jax.experimental.sparse.linalg import spsolve
-from jaxtyping import Array, Inexact, PyTree
+from jaxtyping import Array, Inexact, Integer, PyTree
 from lineax import AbstractLinearOperator
 from lineax._solution import RESULTS
 from lineax._solve import AbstractLinearSolver
@@ -19,6 +19,7 @@ from lineax._solver.misc import (
     unravel_solution,
 )
 
+from splineax._typing import SolverOptions, SolveStatistics
 from splineax.operators._coercion import convert_to_sparse_operator
 from splineax.operators._sparse_formats import sort_to_bcsr, transpose_bcsr
 from splineax.operators._sparsity_pattern_tags import find_sparsity_pattern_tag
@@ -71,7 +72,7 @@ class SpsolveState(eqx.Module):
     diagnostics: SolverDiagnostics = eqx.field(default_factory=SolverDiagnostics)
     """Always empty, since `spsolve` reports nothing about its factorization."""
 
-    def track(self, solution: Any) -> "SpsolveState":
+    def track(self, solution: PyTree[Array]) -> "SpsolveState":
         """No-op, since a Spsolve state owns no memory to order a release after."""
         del solution
         return self
@@ -89,8 +90,8 @@ class SpsolveReordering(IntEnum):
 
 def _spsolve(
     data: Inexact[Array, " nse"],
-    indices: Array,
-    indptr: Array,
+    indices: Integer[Array, " nse"],
+    indptr: Integer[Array, " rows_plus_one"],
     b: Inexact[Array, " size"],
     tol: float,
     reorder: "SpsolveReordering",
@@ -107,8 +108,8 @@ def _spsolve(
     @custom_batching.sequential_vmap
     def spsolve_with_sequential_vmap(
         data: Inexact[Array, " nse"],
-        indices: Array,
-        indptr: Array,
+        indices: Integer[Array, " nse"],
+        indptr: Integer[Array, " rows_plus_one"],
         b: Inexact[Array, " size"],
     ) -> Inexact[Array, " size"]:
         return spsolve(data, indices, indptr, b, tol=tol, reorder=reorder)
@@ -138,7 +139,7 @@ class Spsolve(AbstractLinearSolver[SpsolveState]):
     )
 
     def init(
-        self, operator: AbstractLinearOperator, options: dict[str, Any] = {}
+        self, operator: AbstractLinearOperator, options: SolverOptions = {}
     ) -> SpsolveState:
         return self._build(
             operator,
@@ -149,7 +150,7 @@ class Spsolve(AbstractLinearSolver[SpsolveState]):
     def _build(
         self,
         operator: AbstractLinearOperator,
-        options: dict[str, Any],
+        options: SolverOptions,
         record_boundary: Callable[[BCSR], BCSR],
     ) -> SpsolveState:
         """Sort `operator` into a solvable CSR state, no factorization.
@@ -175,7 +176,7 @@ class Spsolve(AbstractLinearSolver[SpsolveState]):
         )
 
     def init_symbolic(
-        self, sparsity: SparsityPatternLike, options: dict[str, Any] = {}
+        self, sparsity: SparsityPatternLike, options: SolverOptions = {}
     ) -> SpsolveState:
         """No-op symbolic init, for parity with `KLU`.
 
@@ -190,7 +191,7 @@ class Spsolve(AbstractLinearSolver[SpsolveState]):
         self,
         state: SpsolveState,
         operator: AbstractLinearOperator,
-        options: dict[str, Any] = {},
+        options: SolverOptions = {},
     ) -> SpsolveState:
         """Rebuild the state from `operator`, since `Spsolve` reuses no factorization.
 
@@ -223,14 +224,14 @@ class Spsolve(AbstractLinearSolver[SpsolveState]):
         state: SpsolveState,
         operator: AbstractLinearOperator,
         vector: PyTree[Array],
-        options: dict[str, Any],
-    ) -> tuple[PyTree[Array], RESULTS, dict[str, Any], SpsolveState]:
+        options: SolverOptions,
+    ) -> tuple[PyTree[Array], RESULTS, SolveStatistics, SpsolveState]:
         """Update `state` for `operator`, then solve. See `update_then_compute`."""
         return update_then_compute(self, state, operator, vector, options)
 
     def compute(
-        self, state: SpsolveState, vector: PyTree[Array], options: dict[str, Any]
-    ) -> tuple[PyTree[Array], RESULTS, dict[str, Any]]:
+        self, state: SpsolveState, vector: PyTree[Array], options: SolverOptions
+    ) -> tuple[PyTree[Array], RESULTS, SolveStatistics]:
         del options
         factorization = check_numeric_factorization(state.factorization, "Spsolve")
         with compute_scope(vector, after=state) as vector:
@@ -258,8 +259,8 @@ class Spsolve(AbstractLinearSolver[SpsolveState]):
             return solution, RESULTS.successful, {"diagnostics": state.diagnostics}
 
     def transpose(
-        self, state: SpsolveState, options: dict[str, Any]
-    ) -> tuple[SpsolveState, dict[str, Any]]:
+        self, state: SpsolveState, options: SolverOptions
+    ) -> tuple[SpsolveState, SolverOptions]:
         del options
         factorization = check_numeric_factorization(state.factorization, "Spsolve")
         transposed_matrix = SpsolveMatrix(
@@ -270,8 +271,8 @@ class Spsolve(AbstractLinearSolver[SpsolveState]):
         return SpsolveState(transposed_matrix), {}
 
     def conj(
-        self, state: SpsolveState, options: dict[str, Any]
-    ) -> tuple[SpsolveState, dict[str, Any]]:
+        self, state: SpsolveState, options: SolverOptions
+    ) -> tuple[SpsolveState, SolverOptions]:
         del options
         factorization = check_numeric_factorization(state.factorization, "Spsolve")
         matrix = factorization.matrix

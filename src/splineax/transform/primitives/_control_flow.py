@@ -6,7 +6,7 @@ handlers add the leaves of the solver state to the operands and the outputs of t
 and bind the primitive again.
 """
 
-from typing import Any, cast
+from typing import cast
 
 import jax
 import jax.core
@@ -15,6 +15,7 @@ from jax import make_jaxpr
 from jax.extend.core import ClosedJaxpr, JaxprEqn
 from jaxtyping import Array, Bool
 
+from splineax.transform._equations import JaxprArgs, JaxprReturn, JaxprValue
 from splineax.transform._jaxprs import (
     bind_equation,
     prune_dead_equations,
@@ -25,8 +26,8 @@ from splineax.transform._solver_state import NoSolverState
 
 
 def thread_cond(
-    interpreter: NestedInterpreter, eqn: JaxprEqn, operands: list[Any]
-) -> list[Any]:
+    interpreter: NestedInterpreter, eqn: JaxprEqn, operands: JaxprArgs
+) -> JaxprReturn:
     """Thread the state through a `cond` whose branches hold a matched solve.
 
     Each branch is rewritten to take the state's leaves as extra operands and return the
@@ -46,7 +47,7 @@ def thread_cond(
     def rewrite_branch(branch: ClosedJaxpr) -> ClosedJaxpr:
         """Trace one branch into a jaxpr that also threads the state."""
 
-        def threaded(*args: Any) -> list[Any]:
+        def threaded(*args: JaxprValue) -> list[JaxprValue]:
             outputs, out_leaves, _ = interpreter.interpret_nested_body(
                 branch.jaxpr,
                 branch.consts,
@@ -96,10 +97,10 @@ def _bind_scan_with_solver_state(
     num_consts: int,
     num_carry: int,
     length: int,
-    consts_values: list[Any],
-    carry_values: list[Any],
-    stacked_xs: list[Any],
-) -> tuple[list[Any], list[Any]]:
+    consts_values: list[JaxprValue],
+    carry_values: list[JaxprValue],
+    stacked_xs: list[JaxprValue],
+) -> tuple[list[JaxprValue], list[JaxprValue]]:
     """Rebind a `scan` that also carries the solver state of `interpreter`.
 
     The solver state of `interpreter` must exist and have the structure of a loop carry.
@@ -114,7 +115,7 @@ def _bind_scan_with_solver_state(
     num_state = len(state_leaves)
     body_out_treedef = state_treedef
 
-    def new_body(*args: Any) -> list[Any]:
+    def new_body(*args: JaxprValue) -> list[JaxprValue]:
         """Run one scan step, threading the state carried alongside the loop carry."""
         nonlocal body_out_treedef
         offset = num_consts
@@ -162,8 +163,8 @@ def _bind_scan_with_solver_state(
 
 
 def thread_scan(
-    interpreter: NestedInterpreter, eqn: JaxprEqn, operands: list[Any]
-) -> list[Any]:
+    interpreter: NestedInterpreter, eqn: JaxprEqn, operands: JaxprArgs
+) -> JaxprReturn:
     """Thread the state through a `scan` whose body holds a matched solve.
 
     The state's leaves become extra carries, placed after the existing carries, so each
@@ -236,13 +237,13 @@ def thread_scan(
 def _bind_while_with_solver_state(
     interpreter: NestedInterpreter,
     eqn: JaxprEqn,
-    cond_consts: list[Any],
-    body_consts: list[Any],
-    carry_values: list[Any],
-    seed_leaves: list[Any],
+    cond_consts: list[JaxprValue],
+    body_consts: list[JaxprValue],
+    carry_values: list[JaxprValue],
+    seed_leaves: list[JaxprValue],
     seed_treedef: jax.tree_util.PyTreeDef,
     start_condition: Bool[Array, ""] | None = None,
-) -> tuple[list[Any], list[Any]]:
+) -> tuple[list[JaxprValue], list[JaxprValue]]:
     """Rebind a `while` that also carries a state, seeded from `seed_leaves`.
 
     The condition takes the state leaves and ignores them, the body threads them. When
@@ -258,7 +259,7 @@ def _bind_while_with_solver_state(
     body_out_treedef = seed_treedef
     start_condition_carry = [] if start_condition is None else [start_condition]
 
-    def new_cond(*args: Any) -> list[Any]:
+    def new_cond(*args: JaxprValue) -> list[JaxprValue]:
         """Evaluate the loop condition, ignoring the extra state carry."""
         consts = list(args[:cond_nconsts])
         carry = list(args[cond_nconsts : cond_nconsts + num_carry])
@@ -269,7 +270,7 @@ def _bind_while_with_solver_state(
             condition = jnp.logical_and(condition, args[-1])
         return [condition]
 
-    def new_body(*args: Any) -> list[Any]:
+    def new_body(*args: JaxprValue) -> list[JaxprValue]:
         """Run one loop step, threading the state carried alongside the loop carry."""
         nonlocal body_out_treedef
         offset = body_nconsts
@@ -320,8 +321,8 @@ def _bind_while_with_solver_state(
 
 
 def thread_while(
-    interpreter: NestedInterpreter, eqn: JaxprEqn, operands: list[Any]
-) -> list[Any]:
+    interpreter: NestedInterpreter, eqn: JaxprEqn, operands: JaxprArgs
+) -> JaxprReturn:
     """Thread the state through a `while_loop` whose body holds a matched solve.
 
     The state's leaves become extra carries. With a prior state the loop is rebound to
