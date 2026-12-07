@@ -5,7 +5,7 @@ of the hybrid solver without a direct solver. `IterativeRefinement` is the hybri
 with Richardson iteration and no factorization reuse.
 """
 
-from typing import Any
+from typing import Any, assert_never
 
 import equinox as eqx
 
@@ -78,3 +78,5 @@ def create_hybrid_from_settings(
             return HybridDirectIterative(solver, iterative, reuse_direct, tol)
         case IterativeRefinementSettings(tol, max_steps):
             return IterativeRefinement(solver, tol, max_steps)
+        case _:
+            assert_never(settings)

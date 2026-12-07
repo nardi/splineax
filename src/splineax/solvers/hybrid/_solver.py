@@ -42,6 +42,7 @@ from splineax.solvers._control_flow import (
     skip_unless,
 )
 from splineax.solvers._protocols import SparseLinearSolver
+from splineax.solvers.direct._validation import check_numeric_factorization
 from splineax.solvers.hybrid._factorization_reuse import (
     FactorizationReuseDisabled,
     ReuseOptions,
@@ -210,12 +211,7 @@ class HybridDirectIterative(AbstractLinearSolver[HybridState[Any]]):
         With reuse on, it first tries the stale factorization with the low step cap, and
         then makes a new factorization wherever that attempt failed.
         """
-        operator = state.operator
-        if operator is None:
-            raise ValueError(
-                "`HybridDirectIterative` cannot solve with a symbolic-only state. Call "
-                "`update` with an operator first."
-            )
+        operator = check_numeric_factorization(state.operator, "HybridDirectIterative")
         # The solvers in `lineax` expect JAX arrays, as `lineax.linear_solve` converts them.
         vector = jtu.tree_map(inexact_asarray, vector)
         check_vector_structure(operator, vector)
