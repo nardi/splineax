@@ -159,7 +159,8 @@ class CuDSS(AbstractLinearSolver[CuDSSState]):
     in `state.diagnostics` and in `stats["diagnostics"]`. Cholesky reports no inertia,
     so a positive semidefinite operator is then factored as LDL^T. Each factorization
     then costs one more cuDSS `query`, so the diagnostics are off by default.
-    `AutoSparseLinearSolver` selects `CuDSS()` without diagnostics.
+    `AutoSparseLinearSolver` passes its `diagnostics` argument to the `CuDSS` that it
+    selects.
 
     This solver can only solve with square nonsingular operators. It runs only on a CUDA
     GPU, and on other platforms it raises an error when it is traced.
