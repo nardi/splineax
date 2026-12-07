@@ -1,4 +1,4 @@
-"""The lazy import of the optional `spineax.cudss` binding and its release call.
+"""The lazy import of the optional `spineax.cudss` binding.
 
 The binding calls `jax.devices()` and loads the CUDA extension when it is imported, so
 the import is deferred until a solve runs. The state and the solver modules both call
@@ -6,12 +6,7 @@ the binding, so these functions are in a module that neither of them owns.
 """
 
 import importlib.util
-from typing import TYPE_CHECKING, Any
-
-import jax.core
-
-if TYPE_CHECKING:
-    from spineax.cudss import FactorToken
+from types import ModuleType
 
 
 def is_cudss_available() -> bool:
@@ -34,27 +29,11 @@ def is_cudss_available() -> bool:
         return False
 
 
-def import_spineax_cudss():
-    # Lazy import: deferred until a CuDSS solve actually runs, so importing splineax, or
-    # even constructing a `CuDSS` instance, never touches CUDA unless the solver is
-    # actually used (mirrors `_klu.py`'s `import_klujax()`).
+# The `fake_cudss` fixture of the tests replaces this function, so only a test run
+# on a CUDA device imports the real binding.
+def import_spineax_cudss() -> ModuleType:  # pragma: gpu only
+    # The import waits until a `CuDSS` solve runs. Thus an import of splineax or a new
+    # `CuDSS` instance does not load CUDA.
     from spineax import cudss
 
     return cudss
-
-
-def release_unless_traced(cudss: Any, token: "FactorToken") -> bool:
-    """Release `token` eagerly, unless its id is still a tracer (running under jit).
-
-    Returns whether the release ran. `spineax.cudss.release` calls `jax.device_get` on
-    the token id, so it can only run eagerly, never traced (there is no traced release
-    primitive for cuDSS, unlike klujax's/Pardiso's native handles). Skipping the release
-    under jit is safe: the cache bounds memory on its own, evicting old factorizations as
-    needed and transparently rebuilding one that is still referenced but was evicted
-    (`spineax.cudss.rebuild_count()` counts this). A skipped release is therefore only
-    ever a missed optimization: correct but slower, never wrong.
-    """
-    if isinstance(token.id, jax.core.Tracer):
-        return False
-    cudss.release(token)
-    return True

@@ -1,16 +1,14 @@
-from collections.abc import Callable
+import dataclasses
+from collections.abc import Callable, Mapping
 from typing import Any
 
 import equinox as eqx
-import equinox.internal as eqxi
-import jax
 import jax.numpy as jnp
-import numpy as np
 from entangle_jax import entangle
 from jaxtyping import Array, Inexact, Integer, PyTree
 from klujax import NumericToken, SymbolToken
 from lineax import AbstractLinearOperator
-from lineax._solution import RESULTS, Solution
+from lineax._solution import RESULTS
 from lineax._solve import AbstractLinearSolver
 from lineax._solver.misc import (
     PackedStructures,
@@ -21,6 +19,7 @@ from lineax._solver.misc import (
 )
 
 from splineax._devices import ensure_device_platform
+from splineax._dtypes import is_complex_dtype
 from splineax.operators._coercion import convert_to_sparse_operator
 from splineax.operators._sparse_formats import extract_coo_arrays
 from splineax.operators._sparsity_pattern_tags import operator_pattern_tag
@@ -32,21 +31,29 @@ from splineax.operators._sparsity_patterns import (
 from splineax.profiling._recording import compute_scope, record_operation
 from splineax.solvers._diagnostics import SolverDiagnostics
 from splineax.solvers._prepared_solve import update_then_compute
-from splineax.solvers.direct._operation_records import collect_profile_inputs
+from splineax.solvers.direct._factorization_tokens import (
+    add_solution_dependency,
+    create_solution_witness,
+)
+from splineax.solvers.direct._operation_records import (
+    collect_profile_inputs,
+    record_init,
+    record_rebuilt_update,
+    record_reused_update,
+    record_unchanged_update,
+)
+from splineax.solvers.direct._refactorization import refactorize_or_factorize
 from splineax.solvers.direct._symbolic_analysis import (
     check_symbolic_analysis_reuse,
     update_state_for_transposed_operator,
 )
+from splineax.solvers.direct._validation import (
+    check_square_operator,
+    check_square_sparsity_pattern,
+)
 
 # `Ai` (row indices), `Aj` (column indices), `Ax` (values): the matrix in COO form.
 _COO = tuple[Integer[Array, " a"], Integer[Array, " b"], Inexact[Array, " nse"]]
-
-COMPLEX_DTYPES = (
-    np.complex64,
-    np.complex128,
-    jnp.complex64,
-    jnp.complex128,
-)
 
 
 def import_klujax():
@@ -57,9 +64,29 @@ def import_klujax():
     return klujax
 
 
+def _name_rebuild_reason(fields: Mapping[str, Any]) -> Mapping[str, Any]:
+    """Return the `rebuild` field of a record with the name of its `RebuildReason`.
+
+    A code that is not in the map below stays an integer in the profile.
+    """
+    reason = import_klujax().RebuildReason
+    names: Mapping[int, str] = {
+        reason.NONE: "none",
+        reason.EVICTED: "evicted",
+        reason.FREED: "freed",
+        reason.SUPERSEDED: "superseded",
+        reason.DTYPE: "dtype",
+        reason.UNKNOWN: "unknown",
+        reason.STALE: "stale",
+    }
+    code = fields["rebuild"]
+    assert isinstance(code, int)
+    return {"rebuild": names.get(code, code)}
+
+
 def _upcast(values: Array) -> Array:
     """Upcast values to the double precision klujax needs, complex or real."""
-    if values.dtype in COMPLEX_DTYPES:
+    if is_complex_dtype(values.dtype):
         return values.astype(jnp.complex128)
     return values.astype(jnp.float64)
 
@@ -111,33 +138,12 @@ class KLUState(eqx.Module):
         on the solution values, so that further operations on it will be ordered after
         this call.
         """
-        value = solution.value if isinstance(solution, Solution) else solution
-        value = record_operation(value, "track")
-        # The witness only establishes an execution-order dependency, so stop its
-        # gradient: a tracked state must stay usable inside `grad` of the solve.
-        witness = jax.lax.stop_gradient(value)
-        counted = self.symbol.n_dependent_solutions + jnp.int32(1)
-        symbol = eqx.tree_at(
-            lambda token: token.n_dependent_solutions, self.symbol, counted
-        )
-        symbol = entangle(symbol, witness)
+        witness = create_solution_witness(solution)
+        symbol = add_solution_dependency(self.symbol, witness)
         numeric = None
         if self.numeric is not None:
-            counted = self.numeric.n_dependent_solutions + jnp.int32(1)
-            numeric = eqx.tree_at(
-                lambda token: token.n_dependent_solutions, self.numeric, counted
-            )
-            numeric = entangle(numeric, witness)
-        return KLUState(
-            self.operator,
-            self.coo,
-            symbol,
-            numeric,
-            self.packed_structures,
-            self.shape,
-            self.transposed,
-            self.sparsity_tag,
-        )
+            numeric = add_solution_dependency(self.numeric, witness)
+        return dataclasses.replace(self, symbol=symbol, numeric=numeric)
 
     def release(self) -> None:
         """Free the cache slots this state owns, ordered after any tracked solves."""
@@ -150,26 +156,7 @@ class KLUState(eqx.Module):
         klujax.free_symbolic(symbol)
 
 
-_REFACTOR_RCOND_FLOOR = 1e-8
-"""Reciprocal condition estimate below which a reused factorization is refreshed.
-
-`klujax.rcond` returns `min|Uii| / max|Uii|`, the ratio of the smallest to
-largest diagonal entry of `U` (`klu_rcond`). It is a cheap lower bound on the
-reciprocal condition number of `U`. `refactor` keeps the pivots the previous
-`factor` chose, so shifted values can leave `U` badly scaled, which shows up as
-a small ratio here. The floor is roughly the square root of double-precision
-machine epsilon. A solve loses about `-log10(rcond)` decimal digits, so `1e-8`
-means about 8/16 digits for a double-precision solve are meaningful. Below this
-rcond value we factor afresh, which is always correct, just slower.
-
-The estimate only reads the diagonal of `U`, so it can miss growth in the
-off-diagonal entries, and an ill-conditioned matrix gives a large residual even
-from a fresh factor. This floor is a conservative guard against reused-pivot
-degradation, not a residual guarantee. A caller that needs a tight residual
-should check it rather than rely on this floor alone."""
-
-
-def _reuse_or_refresh_numeric(
+def _refactor_or_factor(
     klujax: Any,
     row: Array,
     col: Array,
@@ -177,14 +164,10 @@ def _reuse_or_refresh_numeric(
     symbol: SymbolToken,
     numeric: NumericToken,
 ) -> NumericToken:
-    """Refactor reusing the previous pivot order, falling back to a fresh factor.
+    """Refactorize with the previous pivots, or factorize again if they are unstable.
 
-    `refactor` is cheaper than `factor` because it reuses the pivots the last
-    factorization chose, but those pivots can be a poor fit for new values.
-    `refactor_with_status` catches an outright failure without raising, and `rcond` catches
-    pivots that survived but left `U` close to singular (see `_REFACTOR_RCOND_FLOOR`). On
-    either, `factor` from the symbolic analysis instead. Falling back is always correct,
-    only slower.
+    `refactor_with_status` catches a failure without an exception, and `rcond` catches
+    pivots that leave `U` close to singular. See `refactorize_or_factorize`.
     """
     # The third return value is the RebuildReason per left-hand side: it says whether the
     # numeric handle was rebuilt from the token's carried arrays rather than reused from
@@ -192,21 +175,8 @@ def _reuse_or_refresh_numeric(
     refreshed, status, rebuild = klujax.refactor_with_status(
         row, col, values, numeric, symbol
     )
-    dtype = jnp.complex128 if values.dtype in COMPLEX_DTYPES else jnp.float64
+    dtype = jnp.complex128 if is_complex_dtype(values.dtype) else jnp.float64
     reciprocal_condition = klujax.rcond(symbol, refreshed, dtype=dtype)
-    # Under `vmap` the status and condition are batched. Reducing the predicate across the
-    # batch dimension keeps the `cond` below a real branch, since a batched predicate
-    # would turn it into a select that runs `factor_fresh` at every index. One unstable
-    # index sends the whole batch to a fresh factor, which is correct and no slower than
-    # that select.
-    reuse_is_safe = eqxi.unvmap_all(
-        jnp.all(status == klujax.KLUStatus.OK)
-        & jnp.all(reciprocal_condition > _REFACTOR_RCOND_FLOOR)
-    )
-    floor = _REFACTOR_RCOND_FLOOR
-
-    def reuse() -> NumericToken:
-        return refreshed
 
     def factor_fresh() -> NumericToken:
         # The symbol is batched when a solve it is ordered after is. The batching rule of
@@ -214,26 +184,16 @@ def _reuse_or_refresh_numeric(
         # batch axis over. Outside `vmap` this changes nothing.
         return klujax.factor(row, col, entangle(values, symbol), symbol)
 
-    # Under `vmap` the cond becomes a select that runs both branches, so a record inside a
-    # branch would fire for both. The flag of the chosen branch is a dynamic value of one
-    # record outside the cond, and the host callback picks the reason below.
-    chosen = jax.lax.cond(reuse_is_safe, reuse, factor_fresh)
-    return record_operation(
-        chosen,
+    return refactorize_or_factorize(
+        refreshed,
+        reciprocal_condition,
+        factor_fresh,
+        record_operation,
         "refactor",
         "KLU",
-        dynamic={
-            "reused": reuse_is_safe,
-            "rcond": reciprocal_condition,
-            "rebuild": rebuild,
-        },
-        outputs=lambda values: {
-            "reason": (
-                f"Pivots stable: no error and rcond > {floor:g}"
-                if values["reused"]
-                else f"Pivots unstable: error or rcond <= {floor:g}, factored fresh"
-            )
-        },
+        refactorization_succeeded=status == klujax.KLUStatus.OK,
+        dynamic={"rebuild": rebuild},
+        convert_dynamic_fields=_name_rebuild_reason,
     )
 
 
@@ -258,15 +218,7 @@ class KLU(AbstractLinearSolver[KLUState]):
         return self._analyze_and_factor(
             operator,
             options,
-            lambda coordinates: record_operation(
-                coordinates,
-                "init",
-                inputs=lambda: collect_profile_inputs(
-                    operator,
-                    operator_pattern_tag(operator),
-                    (operator.out_size(), operator.in_size()),
-                ),
-            ),
+            lambda coordinates: record_init(coordinates, operator),
         )
 
     def _analyze_and_factor(
@@ -282,10 +234,7 @@ class KLU(AbstractLinearSolver[KLUState]):
         factor without a second `init` boundary when a changed pattern forces a rebuild.
         """
         del options
-        if operator.in_size() != operator.out_size():
-            raise ValueError(
-                "`KLU` may only be used for linear solves with square matrices"
-            )
+        check_square_operator(operator, "KLU")
         sparse = convert_to_sparse_operator(operator, "KLU")
         row, col, values, shape = _extract_coo(sparse)
         row, col, values = record_boundary((row, col, values))
@@ -324,10 +273,7 @@ class KLU(AbstractLinearSolver[KLUState]):
         del options
         coordinates = read_sparsity_pattern(sparsity, "KLU")
         row, col, shape = coordinates.rows, coordinates.columns, coordinates.shape
-        if shape[0] != shape[1]:
-            raise ValueError(
-                f"`KLU.init_symbolic` requires a square matrix; got shape {shape}."
-            )
+        check_square_sparsity_pattern(shape, "KLU")
         row, col = record_operation(
             (row, col),
             "init_symbolic",
@@ -372,14 +318,7 @@ class KLU(AbstractLinearSolver[KLUState]):
         """
         if operator is state.operator:
             # Nothing changed, so this is a no-op.
-            return record_operation(
-                state,
-                "update",
-                inputs=lambda: collect_profile_inputs(
-                    operator, operator_pattern_tag(operator), state.shape
-                ),
-                outputs={"outcome": "noop", "reason": "Same operator"},
-            )
+            return record_unchanged_update(state, operator, state.shape)
         tag = operator_pattern_tag(operator)
         reuse_block = check_symbolic_analysis_reuse(state.sparsity_tag, tag)
         if reuse_block is not None:
@@ -390,23 +329,15 @@ class KLU(AbstractLinearSolver[KLUState]):
                 return transposed_state
         if reuse_block is None:
             # Same pattern, new values. Reuse the symbolic analysis.
-            state = record_operation(
-                state,
-                "update",
-                inputs=lambda: collect_profile_inputs(operator, tag, state.shape),
-                outputs={"outcome": "reused", "reason": "Identical sparsity tag"},
-            )
+            state = record_reused_update(state, operator, tag, state.shape)
             return self._refactor(state, operator, tag, options)
         # Cannot reuse the analysis, so analyze from scratch. Recorded as a rebuild, with the
         # reason, so the analyze below is attributed to it rather than read as a first init.
         return self._analyze_and_factor(
             operator,
             options,
-            lambda coordinates: record_operation(
-                coordinates,
-                "update",
-                inputs=lambda: collect_profile_inputs(operator, tag, state.shape),
-                outputs={"outcome": "rebuilt", "reason": reuse_block},
+            lambda coordinates: record_rebuilt_update(
+                coordinates, operator, tag, state.shape, reuse_block
             ),
         )
 
@@ -434,7 +365,7 @@ class KLU(AbstractLinearSolver[KLUState]):
             )
             numeric = klujax.factor(row, col, values, symbol)
         else:
-            numeric = _reuse_or_refresh_numeric(
+            numeric = _refactor_or_factor(
                 klujax, row, col, values, state.symbol, state.numeric
             )
         return KLUState(
@@ -497,7 +428,13 @@ class KLU(AbstractLinearSolver[KLUState]):
                     klujax.solve_with_numeric_with_status,
                 )
             x, rebuild = solve(numeric, b, state.symbol)
-            x = record_operation(x, operation, "KLU", dynamic={"rebuild": rebuild})
+            x = record_operation(
+                x,
+                operation,
+                "KLU",
+                dynamic={"rebuild": rebuild},
+                outputs=_name_rebuild_reason,
+            )
             solution = unravel_solution(x, state.packed_structures)
             return solution, RESULTS.successful, {"diagnostics": state.diagnostics}
 
@@ -533,7 +470,7 @@ class KLU(AbstractLinearSolver[KLUState]):
         if state.coo is None:
             return state, {}
         row, col, values = state.coo
-        if values.dtype not in COMPLEX_DTYPES:
+        if not is_complex_dtype(values.dtype):
             # Real values, so conj is a no-op.
             return state, {}
         # Complex: conjugate the values and refactor, reusing the symbolic analysis since

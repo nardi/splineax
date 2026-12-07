@@ -4,8 +4,6 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 import equinox as eqx
-import equinox.internal as eqxi
-import jax
 import jax.numpy as jnp
 from jax.experimental.sparse import BCOO, BCSR
 from jaxtyping import Array, Inexact, PyTree
@@ -20,6 +18,7 @@ from lineax._solver.misc import (
 )
 
 from splineax._devices import ensure_device_platform
+from splineax._dtypes import is_complex_dtype
 from splineax.operators._bcoo import BCOOLinearOperator
 from splineax.operators._bcsr import BCSRLinearOperator
 from splineax.operators._coercion import convert_to_sparse_operator
@@ -37,9 +36,19 @@ from splineax.operators._sparsity_patterns import (
 from splineax.profiling._recording import compute_scope
 from splineax.solvers._diagnostics import SolverDiagnostics
 from splineax.solvers._prepared_solve import update_then_compute
-from splineax.solvers.direct._klu import _REFACTOR_RCOND_FLOOR, COMPLEX_DTYPES
-from splineax.solvers.direct._operation_records import collect_profile_inputs
+from splineax.solvers.direct._operation_records import (
+    collect_profile_inputs,
+    record_init,
+    record_rebuilt_update,
+    record_reused_update,
+    record_unchanged_update,
+)
+from splineax.solvers.direct._refactorization import refactorize_or_factorize
 from splineax.solvers.direct._symbolic_analysis import check_symbolic_analysis_reuse
+from splineax.solvers.direct._validation import (
+    check_square_operator,
+    check_square_sparsity_pattern,
+)
 from splineax.solvers.direct.cudss import _binding
 from splineax.solvers.direct.cudss._options import (
     MVIEW_FULL,
@@ -86,45 +95,23 @@ def _extract_csr(operator: AbstractLinearOperator) -> tuple[CSRArrays, tuple[int
 def _refactorize_or_factorize(
     cudss: Any, token: "FactorToken", values: Inexact[Array, " nse"]
 ) -> "FactorToken":
-    """Refactorize reusing the previous pivots, falling back to a fresh factorize.
+    """Refactorize with the previous pivots, or factorize again if they are unstable.
 
-    `refactorize` is cheaper than `factorize` under the COLAMD reorderings because it
-    reuses the pivots the last factorization chose, but those pivots can be a poor fit for
-    new values. The factor's diagonal from `query` gives the same cheap estimate as
-    `klu_rcond`, the ratio of the smallest to the largest pivot magnitude. A pivot that
-    cuDSS had to perturb to its epsilon also drives the ratio down. Below
-    `_REFACTOR_RCOND_FLOOR`, a fresh `factorize` keeps the analysis and picks new pivots.
-    Falling back is always correct, only slower.
+    The diagonal of the factor from `query` gives the same estimate as `klu_rcond`. A
+    pivot that cuDSS perturbed to its epsilon also makes the ratio small. See
+    `refactorize_or_factorize`.
     """
     refreshed = cudss.refactorize(token, values)
     pivots = jnp.abs(cudss.query(refreshed)["diag"])
     # A zero largest pivot gives NaN, which fails the comparison and so falls back.
     reciprocal_condition = jnp.min(pivots) / jnp.max(pivots)
-    # Reduced across a `vmap` batch so the `cond` below stays a branch (see
-    # `_reuse_or_refresh_numeric`).
-    reuse_is_safe = eqxi.unvmap_all(reciprocal_condition > _REFACTOR_RCOND_FLOOR)
-    floor = _REFACTOR_RCOND_FLOOR
-
-    # Under `vmap` the cond becomes a select that runs both branches, so a record inside a
-    # branch would fire for both. The flag of the chosen branch is a dynamic value of one
-    # record outside the cond, and the host callback picks the reason below.
-    chosen = jax.lax.cond(
-        reuse_is_safe,
-        lambda: refreshed,
+    return refactorize_or_factorize(
+        refreshed,
+        reciprocal_condition,
         lambda: cudss.factorize(refreshed, values),
-    )
-    return record_operation_keeping_structure(
-        chosen,
+        record_operation_keeping_structure,
         "refactorize",
         "CuDSS",
-        dynamic={"reused": reuse_is_safe, "rcond": reciprocal_condition},
-        outputs=lambda values: {
-            "reason": (
-                f"Pivots stable: rcond > {floor:g}"
-                if values["reused"]
-                else f"Pivots unstable: rcond <= {floor:g}, factorized fresh"
-            )
-        },
     )
 
 
@@ -251,15 +238,7 @@ class CuDSS(AbstractLinearSolver[CuDSSState]):
         return self._analyze_and_factor(
             operator,
             options,
-            lambda csr: record_operation_keeping_structure(
-                csr,
-                "init",
-                inputs=lambda: collect_profile_inputs(
-                    operator,
-                    operator_pattern_tag(operator),
-                    (operator.out_size(), operator.in_size()),
-                ),
-            ),
+            lambda csr: record_init(csr, operator, record_operation_keeping_structure),
         )
 
     def _analyze_and_factor(
@@ -274,10 +253,7 @@ class CuDSS(AbstractLinearSolver[CuDSSState]):
         that records its own generic operation, so a rebuild does not record an `init`.
         """
         del options
-        if operator.in_size() != operator.out_size():
-            raise ValueError(
-                "`CuDSS` may only be used for linear solves with square matrices"
-            )
+        check_square_operator(operator, "CuDSS")
         sparse = convert_to_sparse_operator(operator, "CuDSS")
         csr, shape = _extract_csr(sparse)
         csr = record_boundary(csr)
@@ -313,10 +289,7 @@ class CuDSS(AbstractLinearSolver[CuDSSState]):
         """
         del options
         csr, shape = convert_sparsity_pattern_to_csr(sparsity, "CuDSS")
-        if shape[0] != shape[1]:
-            raise ValueError(
-                f"`CuDSS.init_symbolic` requires a square matrix; got shape {shape}."
-            )
+        check_square_sparsity_pattern(shape, "CuDSS")
         csr = record_operation_keeping_structure(
             csr,
             "init_symbolic",
@@ -358,23 +331,15 @@ class CuDSS(AbstractLinearSolver[CuDSSState]):
         """
         if operator is state.operator:
             # Nothing changed, so this is a no-op.
-            return record_operation_keeping_structure(
-                state,
-                "update",
-                inputs=lambda: collect_profile_inputs(
-                    operator, operator_pattern_tag(operator), state.shape
-                ),
-                outputs={"outcome": "noop", "reason": "Same operator"},
+            return record_unchanged_update(
+                state, operator, state.shape, record_operation_keeping_structure
             )
         tag = operator_pattern_tag(operator)
         reuse_block = check_symbolic_analysis_reuse(state.sparsity_tag, tag)
         if reuse_block is None:
             # Same pattern, new values. Reuse the analysis the stored token carries.
-            state = record_operation_keeping_structure(
-                state,
-                "update",
-                inputs=lambda: collect_profile_inputs(operator, tag, state.shape),
-                outputs={"outcome": "reused", "reason": "Identical sparsity tag"},
+            state = record_reused_update(
+                state, operator, tag, state.shape, record_operation_keeping_structure
             )
             return self._refactor(state, operator, tag)
         # Cannot reuse the analysis, so analyze from scratch. Recorded as a rebuild, with
@@ -383,11 +348,13 @@ class CuDSS(AbstractLinearSolver[CuDSSState]):
         return self._analyze_and_factor(
             operator,
             options,
-            lambda csr: record_operation_keeping_structure(
+            lambda csr: record_rebuilt_update(
                 csr,
-                "update",
-                inputs=lambda: collect_profile_inputs(operator, tag, state.shape),
-                outputs={"outcome": "rebuilt", "reason": reuse_block},
+                operator,
+                tag,
+                state.shape,
+                reuse_block,
+                record_operation_keeping_structure,
             ),
         )
 
@@ -539,7 +506,7 @@ class CuDSS(AbstractLinearSolver[CuDSSState]):
         self, state: CuDSSState, options: dict[str, Any]
     ) -> tuple[CuDSSState, dict[str, Any]]:
         del options
-        if state.packed_structures is None or state.token.dtype not in COMPLEX_DTYPES:
+        if state.packed_structures is None or not is_complex_dtype(state.token.dtype):
             # Symbolic-only, or real values, so conj is a no-op. A symbolic-only state is
             # never handed to lineax to solve, so its conjugation is deferred to the
             # `update` that folds in the operator's real values.

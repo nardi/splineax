@@ -173,7 +173,7 @@ def test_klu_nests_native_operations_in_order(
     assert _by_op(profile, "analyze")[0].solver == "KLU"
     # The solve reports the rebuild reason: the resident factorization was a cache hit.
     solves = _by_op(profile, "solve_with_numeric", "KLU")
-    assert solves[0].outputs["rebuild"] == 0
+    assert solves[0].outputs["rebuild"] == "none"
     # The native free operations nest under `release`.
     assert _by_op(profile, "free_numeric", "KLU") and _by_op(
         profile, "free_symbolic", "KLU"
@@ -201,7 +201,7 @@ def test_update_reuses_analysis_on_shared_pattern(enable_x64: None) -> None:
     assert refactors[0].outputs["rcond"] > 0.0
     assert "stable" in refactors[0].outputs["reason"]
     # The refactor reports the rebuild reason of the numeric handle it refreshed.
-    assert refactors[0].outputs["rebuild"] == 0
+    assert refactors[0].outputs["rebuild"] == "none"
     # Reusing the analysis means no second analyze was recorded.
     assert _ops(profile).count("analyze") == 1
 

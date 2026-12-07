@@ -30,7 +30,12 @@ from splineax.profiling._recording import (
 )
 from splineax.solvers._diagnostics import SolverDiagnostics
 from splineax.solvers._prepared_solve import update_then_compute
-from splineax.solvers.direct._operation_records import collect_profile_inputs
+from splineax.solvers.direct._operation_records import (
+    record_init,
+    record_rebuilt_update,
+    record_unchanged_update,
+)
+from splineax.solvers.direct._validation import check_square_operator
 
 
 class SpsolveState(eqx.Module):
@@ -122,15 +127,7 @@ class Spsolve(AbstractLinearSolver[SpsolveState]):
         return self._build(
             operator,
             options,
-            lambda matrix: record_operation(
-                matrix,
-                "init",
-                inputs=lambda: collect_profile_inputs(
-                    operator,
-                    operator_pattern_tag(operator),
-                    (operator.out_size(), operator.in_size()),
-                ),
-            ),
+            lambda matrix: record_init(matrix, operator),
         )
 
     def _build(
@@ -146,10 +143,7 @@ class Spsolve(AbstractLinearSolver[SpsolveState]):
         `Spsolve` factors and solves in one fused call, so there is no analyze or factor to
         record here.
         """
-        if operator.in_size() != operator.out_size():
-            raise ValueError(
-                "`Spsolve` may only be used for linear solves with square matrices"
-            )
+        check_square_operator(operator, "Spsolve")
 
         # `spsolve` consumes a CSR triple whose column indices are sorted within each
         # row. We assume the matrix is coalesced (no duplicate indices) and only ensure
@@ -186,25 +180,17 @@ class Spsolve(AbstractLinearSolver[SpsolveState]):
         """
         shape = state.matrix.shape if state.matrix is not None else None
         if operator is state.operator:
-            return record_operation(
-                state,
-                "update",
-                inputs=lambda: collect_profile_inputs(
-                    operator, operator_pattern_tag(operator), shape
-                ),
-                outputs={"outcome": "noop", "reason": "Same operator"},
-            )
+            return record_unchanged_update(state, operator, shape)
         # `Spsolve` reuses nothing, so every changed operator is a full rebuild.
         return self._build(
             operator,
             options,
-            lambda matrix: record_operation(
+            lambda matrix: record_rebuilt_update(
                 matrix,
-                "update",
-                inputs=lambda: collect_profile_inputs(
-                    operator, operator_pattern_tag(operator), shape
-                ),
-                outputs={"outcome": "rebuilt", "reason": "No factorization to reuse"},
+                operator,
+                operator_pattern_tag(operator),
+                shape,
+                "No factorization to reuse",
             ),
         )
 
