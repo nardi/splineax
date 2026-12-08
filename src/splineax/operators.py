@@ -6,8 +6,7 @@ Version 0.4.2 released these paths. Use the top-level names instead, such as
 
 import typing
 
-from jax._src.deprecations import deprecation_getattr
-
+from splineax._jax_internals import deprecation_getattr
 from splineax._operators import BCOOLinearOperator as _BCOOLinearOperator
 from splineax._operators import BCSRLinearOperator as _BCSRLinearOperator
 from splineax._operators import JacobianDirection as _JacobianDirection

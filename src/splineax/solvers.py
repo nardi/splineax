@@ -8,8 +8,7 @@ version 0.5.0 will remove them. Use the top-level names instead, such as `spline
 
 import typing
 
-from jax._src.deprecations import deprecation_getattr
-
+from splineax._jax_internals import deprecation_getattr
 from splineax._operators import (
     create_sparsity_pattern_tag as _create_sparsity_pattern_tag,
 )

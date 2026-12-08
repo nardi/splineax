@@ -16,6 +16,7 @@ from jax.extend.core import ClosedJaxpr, Jaxpr, JaxprEqn, Primitive
 from jaxtyping import PyTree
 from lineax._solve import linear_solve_p
 
+from splineax._jax_internals import as_closed_jaxpr
 from splineax._transform._environment import JaxprEnvironment
 from splineax._transform._equations import (
     JaxprValue,
@@ -140,7 +141,7 @@ class StateThreadingInterpreter:
                 return threaded
 
         if primitive.name in _INLINE_PRIMITIVES:
-            inner = cast(ClosedJaxpr, eqn.params["jaxpr"])
+            inner = as_closed_jaxpr(cast(Jaxpr | ClosedJaxpr, eqn.params["jaxpr"]))
             return self.interpret(
                 inner.jaxpr, inner.consts, operands, operand_is_tangent
             )
