@@ -16,7 +16,8 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-pardiso = ["pardiso-mkl-jax>=0.3.0"]
+# pardiso-mkl-jax 0.4 returns a third value from `factor`, which `Pardiso` does not unpack.
+pardiso = ["pardiso-mkl-jax>=0.3.0,<0.4.0"]
 # Marker-gated so this stays empty (and installable as a no-op) outside its actual
 # support matrix, rather than pip emitting a resolver error on Python 3.11 or a
 # non-Linux/x86_64 platform. `CuDSS()` raises a clear `ImportError` in that case.
