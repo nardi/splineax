@@ -13,9 +13,14 @@ import jax.core
 from jax import make_jaxpr
 from jax.custom_derivatives import CustomVJPPrimal, SymbolicZero
 from jax.extend.core import ClosedJaxpr, Jaxpr, JaxprEqn
-from jax.interpreters.ad import Zero
 from jaxtyping import Array
 
+from splineax._jax_internals import (
+    Zero,
+    as_closed_jaxpr,
+    close_rule_jaxpr,
+    read_backward_cotangents,
+)
 from splineax.solvers._tangents import create_zero_tangent_array
 from splineax.transform._equations import JaxprArgs, JaxprReturn, JaxprValue
 from splineax.transform._jaxprs import (
@@ -85,7 +90,7 @@ def thread_custom_jvp_call(
     can be inside it, and then the input and output solver states have different
     structures.
     """
-    call_jaxpr = cast(ClosedJaxpr, eqn.params["call_jaxpr"])
+    call_jaxpr = as_closed_jaxpr(cast(Jaxpr | ClosedJaxpr, eqn.params["call_jaxpr"]))
     num_consts = cast(int, eqn.params["num_consts"])
     jvp_jaxpr_fun = eqn.params["jvp_jaxpr_fun"]
     original_symbolic_zeros = cast(bool, eqn.params["symbolic_zeros"])
@@ -133,6 +138,7 @@ def thread_custom_jvp_call(
         rule_jaxpr, rule_consts, output_tangent_is_zero = jvp_jaxpr_fun.call_wrapped(
             *tangent_is_zero
         )
+        rule = close_rule_jaxpr(rule_jaxpr, rule_consts)
         nonzero_tangents = [
             tangent for tangent in operand_tangents if type(tangent) is not SymbolicZero
         ]
@@ -143,8 +149,8 @@ def thread_custom_jvp_call(
             """Interpret the rule jaxpr, and return its outputs and then the solver
             state leaves."""
             outputs, out_leaves, _ = interpreter.interpret_nested_body(
-                rule_jaxpr,
-                rule_consts,
+                rule.jaxpr,
+                rule.consts,
                 list(flat_arguments[:num_rule_arguments]),
                 list(flat_arguments[num_rule_arguments:]),
                 state_treedef,
@@ -161,8 +167,8 @@ def thread_custom_jvp_call(
             *nonzero_tangents,
             *primals[num_operands:],
         )
-        rule_outputs = flat_results[: len(rule_jaxpr.outvars)]
-        out_leaves = flat_results[len(rule_jaxpr.outvars) :]
+        rule_outputs = flat_results[: len(rule.jaxpr.outvars)]
+        out_leaves = flat_results[len(rule.jaxpr.outvars) :]
         num_outputs = len(output_tangent_is_zero)
         out_primals = rule_outputs[:num_outputs]
         nonzero_out_tangents = iter(rule_outputs[num_outputs:])
@@ -205,7 +211,7 @@ def thread_custom_vjp_call(
     forward function. The solver state leaves have no cotangent, because the solver
     state is not differentiable.
     """
-    call_jaxpr = cast(ClosedJaxpr, eqn.params["call_jaxpr"])
+    call_jaxpr = as_closed_jaxpr(cast(Jaxpr | ClosedJaxpr, eqn.params["call_jaxpr"]))
     num_consts = cast(int, eqn.params["num_consts"])
     fwd_jaxpr_thunk = eqn.params["fwd_jaxpr_thunk"]
     symbolic_zeros = cast(bool, eqn.params["symbolic_zeros"])
@@ -250,12 +256,12 @@ def thread_custom_vjp_call(
         else:
             operand_values = [cast(Array, a) for a in arguments]
             nonzero_flags = [True] * len(arguments)
-        forward_jaxpr, forward_consts = fwd_jaxpr_thunk.call_wrapped(
-            *nonzero_flags[num_consts:num_operands]
+        forward = close_rule_jaxpr(
+            *fwd_jaxpr_thunk.call_wrapped(*nonzero_flags[num_consts:num_operands])
         )
         results, out_leaves, output_state_treedef = interpreter.interpret_nested_body(
-            forward_jaxpr,
-            forward_consts,
+            forward.jaxpr,
+            forward.consts,
             operand_values[num_consts:num_operands],
             operand_values[num_operands:],
             state_treedef,
@@ -310,11 +316,15 @@ def thread_custom_vjp_call(
                 cotangent if type(cotangent) is SymbolicZero else next(dynamic_values)
                 for cotangent in output_cotangents
             ]
-            backward_results = original_backward.call_wrapped(
-                *full_residuals, *restored_cotangents
+            backward_results = read_backward_cotangents(
+                original_backward.call_wrapped(*full_residuals, *restored_cotangents)
             )
-            result_is_zero[:] = [type(result) is Zero for result in backward_results]
-            return [result for result in backward_results if type(result) is not Zero]
+            result_is_zero[:] = [
+                isinstance(result, Zero) for result in backward_results
+            ]
+            return [
+                result for result in backward_results if not isinstance(result, Zero)
+            ]
 
         dynamic_residuals = [
             residual

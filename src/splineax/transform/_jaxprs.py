@@ -1,16 +1,14 @@
 """Contains helpers that search a jaxpr for a selected solve, bind an equation's primitive
 with new operands, and prune dead equations.
 
-These functions do not read the solver state. Two of them call the private JAX functions
-`dce_jaxpr` and `separate_consts`. This module is the only module in the transform that
-imports from `jax._src`.
+These functions do not read the solver state.
 """
 
 from collections.abc import Sequence
 
-from jax._src.interpreters.partial_eval import dce_jaxpr, separate_consts
 from jax.extend.core import ClosedJaxpr, Jaxpr, JaxprEqn
 
+from splineax._jax_internals import dce_jaxpr, separate_consts
 from splineax.transform._equations import (
     JaxprValue,
     SolverFilter,
