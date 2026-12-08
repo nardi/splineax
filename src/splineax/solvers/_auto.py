@@ -48,6 +48,9 @@ class _AutoDispatch(AbstractLinearSolver[_State]):
     platform: str | None = None
     """The platform that the solver is selected for. If None, `jax.default_backend()` is
     used."""
+    diagnostics: bool = False
+    """Whether a selected `CuDSS` reads the factorization diagnostics. See
+    `AutoSparseLinearSolver.diagnostics`."""
 
     @cached_property
     def _chosen_solver(self) -> Pardiso | KLU | CuDSS | Spsolve:
@@ -68,7 +71,7 @@ class _AutoDispatch(AbstractLinearSolver[_State]):
             and is_cudss_available()
             and _devices.is_cuda_backend_available()
         ):
-            return CuDSS()
+            return CuDSS(diagnostics=self.diagnostics)
         # `Spsolve` solves in single and double precision on each platform, so it is
         # selected in all other cases.
         return Spsolve()
@@ -199,6 +202,11 @@ class AutoSparseLinearSolver(AbstractLinearSolver[SolutionTrackingSolverState]):
     refines with the default `IterativeRefinementSettings`, and `False` uses the direct
     solver alone. An `IterativeRefinementSettings` or a `HybridSettings` selects the
     iterative solver and its options."""
+    diagnostics: bool = False
+    """Whether the selected solver reads the factorization diagnostics, if it can report
+    them. This only changes `CuDSS`, which reads them at the cost of one extra query per
+    factorization. `Pardiso` reports them without this flag, and `KLU` and `Spsolve`
+    report nothing."""
 
     @cached_property
     def _solver(self) -> SparseLinearSolver[SolutionTrackingSolverState]:
@@ -208,7 +216,7 @@ class AutoSparseLinearSolver(AbstractLinearSolver[SolutionTrackingSolverState]):
         `HybridDirectIterative` that contains `_AutoDispatch` otherwise. Thus the solver
         state is a `HybridState` or the state that the selected direct solver uses.
         """
-        dispatch = _AutoDispatch(self.platform)
+        dispatch = _AutoDispatch(self.platform, self.diagnostics)
         settings = self.iterative
         if settings is True:
             settings = IterativeRefinementSettings()
@@ -296,4 +304,8 @@ AutoSparseLinearSolver.__init__.__doc__ = """**Arguments:**
     refines with the `IterativeRefinementSettings` defaults, `False` uses the direct
     solver alone, and an explicit `IterativeRefinementSettings` or `HybridSettings`
     allows choosing a specific iterative solver and how it should be used.
+- `diagnostics`: whether the selected solver reads the factorization diagnostics. This
+    only changes `CuDSS`, which reads them at the cost of one extra query per
+    factorization. `Pardiso` reports them without this flag, and `KLU` and `Spsolve`
+    report nothing.
 """

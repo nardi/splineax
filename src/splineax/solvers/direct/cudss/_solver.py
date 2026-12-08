@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, assert_never
 
 import equinox as eqx
 import jax.numpy as jnp
-from jax.experimental.sparse import BCOO, BCSR
+from jax.experimental.sparse import BCSR
 from jaxtyping import Array, Inexact, PyTree
 from lineax import AbstractLinearOperator
 from lineax._solution import RESULTS
@@ -28,13 +28,12 @@ from lineax._solver.misc import (
 from splineax._devices import ensure_device_platform
 from splineax._dtypes import is_complex_dtype
 from splineax._typing import SolverOptions, SolveStatistics
-from splineax.operators._bcoo import BCOOLinearOperator
-from splineax.operators._bcsr import BCSRLinearOperator
 from splineax.operators._coercion import convert_to_sparse_operator
 from splineax.operators._sparse_formats import (
     CSRArrays,
     convert_sparsity_pattern_to_csr,
     extract_csr_arrays,
+    sort_to_bcsr,
     transpose_bcsr,
 )
 from splineax.operators._sparsity_pattern_tags import find_sparsity_pattern_tag
@@ -88,28 +87,13 @@ if TYPE_CHECKING:
     from spineax.cudss import FactorToken
 
 
-def _convert_to_sorted_bcsr(operator: AbstractLinearOperator) -> BCSR:
-    """Convert `operator` to a `BCSR` matrix with row-major sorted indices.
-
-    A sorted `BCSR` is returned as it is. Any other matrix is converted through `BCOO`,
-    which sorts the indices.
-    """
-    match convert_to_sparse_operator(operator, "CuDSS"):
-        case BCSRLinearOperator(matrix=BCSR() as matrix):
-            if matrix.indices_sorted:
-                return matrix
-            return BCSR.from_bcoo(matrix.to_bcoo())
-        case BCOOLinearOperator(matrix=BCOO() as matrix):
-            return BCSR.from_bcoo(matrix)
-
-
 def _extract_csr(operator: AbstractLinearOperator) -> tuple[CSRArrays, tuple[int, ...]]:
     """Return the CSR arrays with sorted indices and the shape that `operator` has.
 
     The dtype is not changed, because cuDSS supports `float32`, `float64`, `complex64`
     and `complex128`.
     """
-    bcsr = _convert_to_sorted_bcsr(operator)
+    bcsr = sort_to_bcsr(convert_to_sparse_operator(operator, "CuDSS"), "CuDSS")
     return extract_csr_arrays(bcsr), tuple(bcsr.shape)
 
 
@@ -175,7 +159,8 @@ class CuDSS(AbstractLinearSolver[CuDSSState]):
     in `state.diagnostics` and in `stats["diagnostics"]`. Cholesky reports no inertia,
     so a positive semidefinite operator is then factored as LDL^T. Each factorization
     then costs one more cuDSS `query`, so the diagnostics are off by default.
-    `AutoSparseLinearSolver` selects `CuDSS()` without diagnostics.
+    `AutoSparseLinearSolver` passes its `diagnostics` argument to the `CuDSS` that it
+    selects.
 
     This solver can only solve with square nonsingular operators. It runs only on a CUDA
     GPU, and on other platforms it raises an error when it is traced.

@@ -169,6 +169,33 @@ def test_dispatch_prefers_cudss_on_gpu(
         assert isinstance(_AutoDispatch(platform="gpu").select_solver(operator), CuDSS)
 
 
+@pytest.mark.parametrize("diagnostics", [False, True])
+def test_auto_passes_diagnostics_to_cudss(
+    make_operator: OperatorFactory,
+    monkeypatch: pytest.MonkeyPatch,
+    diagnostics: bool,
+) -> None:
+    """`AutoSparseLinearSolver` passes its `diagnostics` argument to the `CuDSS` that it
+    selects, with and without an iterative solver."""
+    monkeypatch.setattr(_auto_module, "is_cudss_available", lambda: True)
+    monkeypatch.setattr(_devices_module, "is_cuda_backend_available", lambda: True)
+    monkeypatch.setattr(_cudss_binding_module, "is_cudss_available", lambda: True)
+    operator = make_operator(SQUARE_MATRIX)
+    plain = AutoSparseLinearSolver(
+        platform="gpu", iterative=False, diagnostics=diagnostics
+    ).select_solver(operator)
+    assert isinstance(plain, _AutoDispatch)
+    selected = plain.select_solver(operator)
+    assert isinstance(selected, CuDSS)
+    assert selected.diagnostics is diagnostics
+
+    refined = AutoSparseLinearSolver(platform="gpu", diagnostics=diagnostics)
+    hybrid = refined.select_solver(operator)
+    assert isinstance(hybrid, HybridDirectIterative)
+    assert isinstance(hybrid.direct, _AutoDispatch)
+    assert hybrid.direct.diagnostics is diagnostics
+
+
 def test_dispatch_falls_back_to_spsolve_when_cudss_unavailable(
     make_operator: OperatorFactory, monkeypatch: pytest.MonkeyPatch
 ) -> None:

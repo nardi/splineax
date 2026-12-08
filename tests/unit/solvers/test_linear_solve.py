@@ -528,3 +528,13 @@ def test_gradient_through_a_tagged_jacobian_solve(solver) -> None:
     point = SQUARE_POINT.astype(jnp.float64)
     gradient = jax.jit(jax.grad(loss), static_argnums=1)(point, solver)
     np.testing.assert_allclose(gradient, jax.grad(dense_loss)(point), rtol=1e-6)
+
+
+def test_linear_solve_with_a_lineax_solver_and_no_state(enable_x64: None) -> None:
+    """A lineax solver solves without a `state` argument, and the returned state is
+    `None`."""
+    operator = lx.MatrixLinearOperator(SQUARE_MATRIX)
+    solution, state = splx.linear_solve(operator, RIGHT_HAND_SIDE, lx.LU())
+    expected = jnp.linalg.solve(np.asarray(SQUARE_MATRIX), np.asarray(RIGHT_HAND_SIDE))
+    assert state is None
+    assert jnp.allclose(solution.value, expected, atol=1e-5)

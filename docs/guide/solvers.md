@@ -115,6 +115,9 @@ solver = splx.CuDSS()
 reusing = splx.CuDSS(reordering=splx.solvers.CuDSSReordering.COLAMD)
 ```
 
+The native format that `CuDSS` uses is CSR with sorted column indices (see [BCOO or
+BCSR?](operators.md#bcoo-or-bcsr)).
+
 `CuDSS` selects its matrix type from the Lineax tags. It uses LDL^T for a symmetric
 operator, Cholesky for a symmetric positive semidefinite operator, and general (LU)
 otherwise. Pass a `CuDSSMatrixType` as `matrix_type` to choose the factorization
@@ -179,6 +182,8 @@ if diagnostics.positive_definite:
 costs one extra query per factorization. It also factors a positive semidefinite
 operator as LDL^T, since Cholesky cannot tell a singular matrix from a definite one. If
 you pass `matrix_type=CuDSSMatrixType.POSITIVE_DEFINITE`, `CuDSS` reports nothing.
+`AutoSparseLinearSolver(diagnostics=True)` passes this argument to the `CuDSS` that it
+selects.
 
 A singular matrix is never reported as positive definite.
 [`HybridDirectIterative`][splineax.HybridDirectIterative], `IterativeRefinement` and
@@ -186,10 +191,8 @@ A singular matrix is never reported as positive definite.
 their direct solver reports. When `HybridDirectIterative` reuses an older factorization
 for a changed operator, the diagnostics will still describe that older factorization.
 
-On a GPU `AutoSparseLinearSolver` selects `CuDSS()`, which reports nothing, so construct
-`CuDSS(diagnostics=True)` to read the inertia there. Under `jax.vmap` over the matrix
-values, `CuDSS` reports the counts for the whole batch, so `positive_definite` is `True`
-only when every element is definite.
+Under `jax.vmap` over the matrix values, `CuDSS` reports the counts for the whole batch,
+so `positive_definite` is `True` only when every element is definite.
 
 The diagnostics keep a fixed structure, so they can drive a loop under `jax.jit`. See
 [Diagnostics in a loop](stateful.md#diagnostics-in-a-loop).

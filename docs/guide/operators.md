@@ -270,9 +270,10 @@ assert jnp.allclose(transposed.todense(), jacobian.todense().T)
 Each solver gives the correct solution for either format. Use the format that your data
 is already in.
 
-- [`Spsolve`][splineax.Spsolve] and [`Pardiso`][splineax.Pardiso] need CSR with sorted
-  column indices. They convert a `BCOO` and sort an unsorted `BCSR`. This work repeats
-  on each solve that uses the same operator, so an unsorted matrix emits a
+- [`Spsolve`][splineax.Spsolve], [`Pardiso`][splineax.Pardiso] and
+  [`CuDSS`][splineax.CuDSS] need CSR with sorted column indices. They convert a `BCOO`
+  and sort an unsorted `BCSR`. This work repeats on each solve that uses the same
+  operator, so an unsorted matrix emits a
   [`PerformanceWarning`][splineax.PerformanceWarning]. For a `BCOO`, call
   `.sort_indices()` one time to avoid the cost and the warning.
 - [`KLU`][splineax.KLU] reads coordinate triples in any index order. It converts a

@@ -12,6 +12,7 @@ from jax.experimental.sparse import BCOO
 
 import splineax as splx
 from splineax import (
+    KLU,
     BCOOLinearOperator,
     BiCGStabOptions,
     CGOptions,
@@ -22,7 +23,9 @@ from splineax import (
 )
 
 from ...conftest import (
+    COMPLEX_MATRIX,
     DEFINITE_MATRIX,
+    RIGHT_HAND_SIDE,
     SQUARE_MATRIX,
     create_symmetric_operator,
     create_tridiagonal_matrix,
@@ -334,6 +337,34 @@ def test_cg_reuses_the_factorization_of_a_symmetric_operator(
 
 
 @pytest.mark.cpu_only
+def test_cg_reuses_the_factorization_of_a_negative_semidefinite_operator(
+    direct: splx.SparseLinearSolver,
+) -> None:
+    """Conjugate gradients reaches the tolerance with a stale factorization of a negative
+    semidefinite operator, because the preconditioner is the negated inverse."""
+    positive_operators, positive_matrices = _symmetric_operators([0.0, 1e-3])
+    matrices = [-matrix for matrix in positive_matrices]
+    tag = splx.find_sparsity_pattern_tag(positive_operators[0])
+    operators = [
+        BCOOLinearOperator(
+            BCOO.fromdense(jnp.asarray(matrix)),
+            tags=frozenset({tag, lx.negative_semidefinite_tag}),
+        )
+        for matrix in matrices
+    ]
+    solver = HybridDirectIterative(direct, CGOptions(max_steps_stale=20))
+
+    _, reused = solve_sequence(solver, operators)
+
+    assert reused.result == lx.RESULTS.successful
+    assert reused.stats["reused"]
+    assert (
+        compute_dense_relative_residual(matrices[1], reused.value)
+        <= REFINEMENT_TOLERANCE
+    )
+
+
+@pytest.mark.cpu_only
 def test_nonfinite_vector_gives_the_nonfinite_input_result(
     direct: splx.SparseLinearSolver,
 ) -> None:
@@ -383,3 +414,24 @@ def test_hybrid_reports_the_stale_factorization(pardiso: Pardiso) -> None:
     positive, negative = compute_inertia(far)
     assert read_count(stats["diagnostics"].positive) == positive
     assert read_count(stats["diagnostics"].negative) == negative
+
+
+@pytest.mark.cpu_only
+def test_conj_conjugates_the_operator_of_the_state(enable_x64: None) -> None:
+    """`conj` of `HybridDirectIterative` returns a state whose operator is `conj(A)`,
+    and `compute` on that state solves with `conj(A)`."""
+    complex_matrix = COMPLEX_MATRIX.astype(jnp.complex128)
+    operator = BCOOLinearOperator(BCOO.fromdense(complex_matrix))
+    solver = HybridDirectIterative(KLU())
+    state = solver.init(operator, {})
+    conjugated, conjugated_options = solver.conj(state, {})
+    assert conjugated_options == {}
+    assert conjugated.operator is not None
+    assert jnp.allclose(conjugated.operator.as_matrix(), jnp.conj(complex_matrix))
+    vector = RIGHT_HAND_SIDE.astype(jnp.complex128)
+    solution, result, _ = solver.compute(conjugated, vector, {})
+    state.release()
+    assert result == lx.RESULTS.successful
+    assert jnp.allclose(
+        solution, jnp.linalg.solve(jnp.conj(complex_matrix), vector), atol=1e-8
+    )
