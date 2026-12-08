@@ -44,6 +44,8 @@ from splineax.solvers.direct.cudss._binding import is_cudss_available
 from splineax.solvers.hybrid._state import HybridState
 
 from ..conftest import (
+    COMPLEX_MATRIX,
+    COMPLEX_RIGHT_HAND_SIDE,
     INDEFINITE_MATRIX,
     RIGHT_HAND_SIDE,
     SQUARE_MATRIX,
@@ -367,3 +369,24 @@ def test_solvers_satisfy_sparse_linear_solver_protocol() -> None:
         assert isinstance(Pardiso(), SparseLinearSolver)
     if is_cudss_available():
         assert isinstance(CuDSS(), SparseLinearSolver)
+
+
+@pytest.mark.cpu_only
+@pytest.mark.parametrize("iterative", [False, True])
+def test_auto_conj_solves_with_the_conjugated_operator(
+    iterative: bool, enable_x64: None
+) -> None:
+    """`conj` of `AutoSparseLinearSolver` solves with `conj(A)`."""
+    complex_matrix = COMPLEX_MATRIX.astype(jnp.complex128)
+    right_hand_side = COMPLEX_RIGHT_HAND_SIDE.astype(jnp.complex128)
+    operator = splx.BCOOLinearOperator(BCOO.fromdense(complex_matrix))
+    solver = AutoSparseLinearSolver(iterative=iterative)
+    state = solver.init(operator, {})
+    conjugated_state, conjugated_options = solver.conj(state, {})
+    solution = solver.compute(conjugated_state, right_hand_side, conjugated_options)[0]
+    conjugated_state.release()
+    state.release()
+    expected = np.linalg.solve(
+        np.conj(np.asarray(complex_matrix)), np.asarray(right_hand_side)
+    )
+    assert jnp.allclose(solution, expected, atol=1e-5)

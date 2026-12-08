@@ -1,5 +1,7 @@
 """Tests for `create_sparsity_coloring_tag` in `splineax.operators._sparsity_detection`."""
 
+from typing import Any, cast
+
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -43,3 +45,10 @@ def test_traced_pattern_is_rejected() -> None:
 
     with pytest.raises(TypeError, match="concrete indices"):
         build_tag(create_banded_pattern(6))
+
+
+def test_function_without_point_is_rejected() -> None:
+    """`create_sparsity_coloring_tag` raises `TypeError` for a function without a
+    `point`."""
+    with pytest.raises(TypeError, match="needs a `point`"):
+        create_sparsity_coloring_tag(cast(Any, banded_function))

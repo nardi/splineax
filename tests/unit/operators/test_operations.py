@@ -178,3 +178,9 @@ def test_linear_solve_matches_numpy(make_operator: OperatorFactory) -> None:
         np.asarray(diagonally_dominant_matrix), np.asarray(right_hand_side)
     )
     assert jnp.allclose(solution, expected_solution, atol=1e-5)
+
+
+def test_tridiagonal_tag_drives_is_tridiagonal(make_operator: OperatorFactory) -> None:
+    """The tridiagonal tag makes `lx.is_tridiagonal` report `True`."""
+    operator = make_operator(SQUARE_MATRIX, tags=lx.tridiagonal_tag)
+    assert lx.is_tridiagonal(operator) is True

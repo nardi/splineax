@@ -11,6 +11,10 @@ import pytest
 from jax.experimental.sparse import BCOO
 
 import splineax as splx
+from splineax.transform._solver_state import (
+    NoSolverState,
+    ThreadedSolverState,
+)
 
 from .conftest import (
     DENSE_MATRIX,
@@ -81,3 +85,12 @@ def test_filter_solver_skips_a_dense_solve() -> None:
         )[0],
         atol=1e-8,
     )
+
+
+def test_adopting_a_body_without_a_state_keeps_the_current_state() -> None:
+    """A nested body that created no solver state leaves the current state in place."""
+    existing_state = jnp.ones(2)
+    threaded = ThreadedSolverState(lambda solver: True, existing_state)
+    nested = ThreadedSolverState(lambda solver: True, NoSolverState())
+    threaded.adopt_nested_solver_state(nested)
+    assert threaded.solver_state is existing_state

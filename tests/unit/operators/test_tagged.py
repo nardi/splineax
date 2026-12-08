@@ -11,10 +11,11 @@ import jax.numpy as jnp
 import lineax as lx
 import numpy as np
 import pytest
-from jax.experimental.sparse import BCOO
+from jax.experimental.sparse import BCOO, BCSR
 
 from splineax import (
     BCOOLinearOperator,
+    BCSRLinearOperator,
     JacobianDirection,
     create_sparsity_coloring_tag,
     create_sparsity_pattern_tag,
@@ -24,6 +25,8 @@ from splineax.operators._sparsity_pattern_tags import (
     ContentSparsityPatternTag,
     select_sparsity_pattern_tag,
 )
+
+from .conftest import SQUARE_MATRIX
 
 
 def elementwise_function(point: jax.Array, args: object) -> jax.Array:
@@ -59,6 +62,12 @@ def jvp_operator(function, point: jax.Array, tag: object) -> lx.FunctionLinearOp
     return lx.FunctionLinearOperator(
         jvp_of_function, jax.ShapeDtypeStruct(point.shape, point.dtype), tags=tag
     )
+
+
+def shifted_function(point: jax.Array, args: object) -> jax.Array:
+    """A diagonal term plus a cyclic shift, whose Jacobian has two nonzeros per row."""
+    del args
+    return 4.0 * point + jnp.roll(point, 1)
 
 
 @pytest.mark.parametrize("function", [elementwise_function, banded_function])
@@ -319,3 +328,50 @@ def test_tags_drive_property_predicates() -> None:
         elementwise_function, EVALUATION_POINT, tags=lx.diagonal_tag
     )
     assert lx.is_diagonal(diagonal) is True
+
+
+def test_entry_outside_the_pattern_gives_an_incorrect_matrix() -> None:
+    """A Jacobian entry outside the pattern of the tag is added to an entry in it."""
+    point = jnp.ones(5)
+    tag = create_sparsity_pattern_tag(BCOO.fromdense(jnp.eye(5)))
+    operator = lx.JacobianLinearOperator(shifted_function, point, tags=tag)
+    matrix = materialise_as_bcoo(operator).matrix.todense()
+    # One color holds all columns, so the shifted entry is added to the diagonal.
+    np.testing.assert_allclose(matrix, 5.0 * np.eye(5))
+
+
+def test_pattern_with_extra_entries_gives_the_correct_matrix() -> None:
+    """A pattern with more entries than the Jacobian has zeros in the extra entries."""
+    point = jnp.ones(5)
+    tag = create_sparsity_pattern_tag(BCOO.fromdense(jnp.ones((5, 5))))
+    operator = lx.JacobianLinearOperator(shifted_function, point, tags=tag)
+    matrix = materialise_as_bcoo(operator).matrix
+    assert matrix.nse == 25
+    expected = jax.jacfwd(shifted_function)(point, None)
+    np.testing.assert_allclose(matrix.todense(), expected)
+
+
+def test_bcoo_inside_tagged_operator_adds_the_tags() -> None:
+    """`materialise_as_bcoo` of a tagged `BCOOLinearOperator` adds the outer tags to
+    the result."""
+    tagged = lx.TaggedLinearOperator(
+        BCOOLinearOperator(BCOO.fromdense(SQUARE_MATRIX)), lx.symmetric_tag
+    )
+    result = materialise_as_bcoo(tagged)
+    assert lx.symmetric_tag in result.tags
+    np.testing.assert_allclose(result.as_matrix(), SQUARE_MATRIX)
+
+
+def test_bcsr_operator_materializes_as_bcoo() -> None:
+    """`materialise_as_bcoo` of a `BCSRLinearOperator` returns a `BCOOLinearOperator`."""
+    operator = BCSRLinearOperator(BCSR.fromdense(SQUARE_MATRIX))
+    result = materialise_as_bcoo(operator)
+    assert isinstance(result, BCOOLinearOperator)
+    np.testing.assert_allclose(result.as_matrix(), SQUARE_MATRIX)
+
+
+def test_bcoo_operator_without_tags_is_returned_as_it_is() -> None:
+    """`materialise_as_bcoo` of a `BCOOLinearOperator` without a tagged wrapper returns
+    the operator itself."""
+    operator = BCOOLinearOperator(BCOO.fromdense(SQUARE_MATRIX))
+    assert materialise_as_bcoo(operator) is operator
