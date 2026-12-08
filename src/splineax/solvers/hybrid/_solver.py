@@ -22,6 +22,7 @@ iterative refinement reaches it.
 
 import dataclasses
 from functools import cached_property
+from typing import assert_never
 
 import equinox as eqx
 import equinox.internal as eqxi
@@ -46,6 +47,7 @@ from splineax.solvers._control_flow import (
     skip_unless,
 )
 from splineax.solvers._protocols import SparseLinearSolver
+from splineax.solvers.direct._symbolic_analysis import SymbolicAnalysisOnly
 from splineax.solvers.direct._validation import check_numeric_factorization
 from splineax.solvers.hybrid._factorization_reuse import (
     FactorizationReuseDisabled,
@@ -138,12 +140,12 @@ class HybridDirectIterative(AbstractLinearSolver[HybridState[DirectStateT]]):
         """Return a solver state with the analysis that the direct solver computes for
         `sparsity`.
 
-        The state has no operator, so a solve needs an `update` with an operator first.
-        If the direct solver has no `init_symbolic` method, this method raises
-        `AttributeError`.
+        The operator that the state has is `SymbolicAnalysisOnly`, so a solve needs an
+        `update` with an operator first. If the direct solver has no `init_symbolic`
+        method, this method raises `AttributeError`.
         """
         return create_initial_hybrid_state(
-            self.direct.init_symbolic(sparsity, options), None
+            self.direct.init_symbolic(sparsity, options), SymbolicAnalysisOnly()
         )
 
     def update(
@@ -361,14 +363,19 @@ class HybridDirectIterative(AbstractLinearSolver[HybridState[DirectStateT]]):
     ) -> tuple[HybridState[DirectStateT], SolverOptions]:
         inner_state = state.inner_state
         operator = state.operator
-        if operator is not None:
-            # A transposed state solves only with the factorization for the transposed
-            # operator. Thus a stale factorization is updated for the current operator
-            # before the transpose.
-            inner_state = conditional_update(
-                self.direct.update, inner_state, operator, options, state.stale
-            )
-            operator = operator.transpose()
+        match operator:
+            case SymbolicAnalysisOnly():
+                pass
+            case AbstractLinearOperator():
+                # A transposed state solves only with the factorization for the
+                # transposed operator. Thus a stale factorization is updated for the
+                # current operator before the transpose.
+                inner_state = conditional_update(
+                    self.direct.update, inner_state, operator, options, state.stale
+                )
+                operator = operator.transpose()
+            case _:
+                assert_never(operator)
         inner_state, transposed_options = self.direct.transpose(inner_state, options)
         return (
             HybridState(
@@ -386,7 +393,14 @@ class HybridDirectIterative(AbstractLinearSolver[HybridState[DirectStateT]]):
         self, state: HybridState[DirectStateT], options: SolverOptions
     ) -> tuple[HybridState[DirectStateT], SolverOptions]:
         inner_state, conjugated_options = self.direct.conj(state.inner_state, options)
-        operator = None if state.operator is None else conj(state.operator)
+        operator = state.operator
+        match operator:
+            case SymbolicAnalysisOnly():
+                pass
+            case AbstractLinearOperator():
+                operator = conj(operator)
+            case _:
+                assert_never(operator)
         return (
             dataclasses.replace(state, inner_state=inner_state, operator=operator),
             conjugated_options,

@@ -151,8 +151,9 @@ A direct solver can report extra information about the factorization it is using
 as whether the matrix is positive definite. A solve returns this information as
 `solution.stats["diagnostics"]`, and a solver state contains it as `state.diagnostics`.
 
-[`SolverDiagnostics`][splineax.SolverDiagnostics] has four fields. A field is `None`
-when the solver does not report it.
+[`SolverDiagnostics`][splineax.SolverDiagnostics] has four fields. A field is
+[`NotReported()`][splineax.NotReported] when the solver does not report it. If you use a
+`NotReported` field as a boolean, it raises `TypeError`.
 
 | Field | Meaning |
 | --- | --- |
@@ -337,8 +338,9 @@ factorization is too far off for Richardson iteration.
 `reuse_direct` is `True` by default. Pass `False` to factor every new matrix, or a
 [`FactorizationReuseOptions`][splineax.FactorizationReuseOptions] to set the limits.
 `max_reuses` is the number of solves in a row that may use the same factorization.
-`slow_fraction` is the fraction of `max_steps_stale` that an iterative solve with a
-stale factorization may take before the next solve creates a new factorization.
+`refactor_next_step_fraction` is the fraction of `max_steps_stale` that an iterative
+solve with a stale factorization may take before the next solve creates a new
+factorization.
 
 Reuse pays off when creating a factorization costs much more than a few
 back-substitutions, which holds for large matrices. For a small matrix, a new

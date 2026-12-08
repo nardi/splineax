@@ -64,6 +64,10 @@
 
 ---
 
+::: splineax.SymbolicAnalysisOnly
+
+---
+
 ::: splineax.Richardson
 
 ---
@@ -97,6 +101,10 @@ The values that a solver reports about its factorization, in `state.diagnostics`
 [Factorization diagnostics](../guide/solvers.md#factorization-diagnostics).
 
 ::: splineax.SolverDiagnostics
+
+---
+
+::: splineax.NotReported
 
 ## Solver state threading
 
@@ -137,18 +145,3 @@ stateful API is described in [Stateful solves](../guide/stateful.md).
 ---
 
 ::: splineax.PerformanceWarning
-
-## Deprecated names
-
-Version 0.4.3 renamed these public names. The old names still work, but they emit a
-`DeprecationWarning`. Version 0.5.0 will remove them.
-
-| Old name | New name |
-|---|---|
-| `splineax.stateful_solve_transform` | [`splineax.thread_solver_state`][] |
-| `splineax.sparsity_pattern_tag`, `splineax.solvers.sparsity_pattern_tag` | [`splineax.create_sparsity_pattern_tag`][] |
-| `splineax.sparsity_coloring_tag`, `splineax.operators.sparsity_coloring_tag` | [`splineax.create_sparsity_coloring_tag`][] |
-| `splineax.solvers.operator_pattern_tag` | [`splineax.find_sparsity_pattern_tag`][] |
-| `splineax.TrackingSolverState`, `splineax.solvers.TrackingSolverState` | [`splineax.SolutionTrackingSolverState`][] |
-| `splineax.ReuseOptions`, `splineax.solvers.ReuseOptions` | [`splineax.FactorizationReuseOptions`][] |
-| `splineax.solvers.ReorderingScheme` | [`splineax.solvers.SpsolveReordering`][] |
