@@ -12,9 +12,15 @@ import jax
 import jax.core
 import jax.numpy as jnp
 from jax import make_jaxpr
-from jax.extend.core import ClosedJaxpr, JaxprEqn
+from jax.extend.core import ClosedJaxpr, Jaxpr, JaxprEqn
 from jaxtyping import Array, Bool
 
+from splineax._jax_internals import (
+    as_closed_jaxpr,
+    extend_scan_layout,
+    match_jaxpr_type,
+    read_scan_layout,
+)
 from splineax.transform._equations import JaxprArgs, JaxprReturn, JaxprValue
 from splineax.transform._jaxprs import (
     bind_equation,
@@ -112,7 +118,8 @@ def _bind_scan_with_solver_state(
     is valid for a loop carry. Returns the final carry leaves and the stacked output
     leaves from each iteration, and updates the solver state that `interpreter` has.
     """
-    body = cast(ClosedJaxpr, eqn.params["jaxpr"])
+    original_body = cast(Jaxpr | ClosedJaxpr, eqn.params["jaxpr"])
+    body = as_closed_jaxpr(original_body)
     per_iteration_xs = [leaf[0] for leaf in stacked_xs]
     state_leaves, state_treedef = jax.tree_util.tree_flatten(
         interpreter.threaded_state.solver_state
@@ -147,10 +154,10 @@ def _bind_scan_with_solver_state(
     )
     _check_loop_state_structure("scan", state_treedef, body_out_treedef)
     hoisted_body, hoisted_consts = separate_constants(traced)
-    bind_params = dict(eqn.primitive.get_bind_params(eqn.params))
-    bind_params["jaxpr"] = hoisted_body
-    bind_params["num_consts"] = num_consts + len(hoisted_consts)
-    bind_params["num_carry"] = num_carry + num_state
+    bind_params = extend_scan_layout(
+        eqn.primitive.get_bind_params(eqn.params), len(hoisted_consts), num_state
+    )
+    bind_params["jaxpr"] = match_jaxpr_type(hoisted_body, original_body)
     bind_params["length"] = length
     results = eqn.primitive.bind(
         *hoisted_consts,
@@ -179,9 +186,8 @@ def thread_scan(
     `scan`, the first iteration is unrolled to create it, because the carry must have
     the same structure in each iteration.
     """
-    num_consts = eqn.params["num_consts"]
-    num_carry = eqn.params["num_carry"]
-    length = eqn.params["length"]
+    num_consts, num_carry = read_scan_layout(eqn.params)
+    length = cast(int, eqn.params["length"])
     consts_values = operands[:num_consts]
     carry_values = operands[num_consts : num_consts + num_carry]
     stacked_xs = operands[num_consts + num_carry :]
@@ -205,7 +211,7 @@ def thread_scan(
 
     # The first iteration is unrolled to create the solver state, and the `scan` runs
     # the other iterations.
-    body = cast(ClosedJaxpr, eqn.params["jaxpr"])
+    body = as_closed_jaxpr(cast(Jaxpr | ClosedJaxpr, eqn.params["jaxpr"]))
     first_xs = [leaf[0] for leaf in stacked_xs]
     _, no_state_treedef = jax.tree_util.tree_flatten(NoSolverState())
     outputs, first_state_leaves, first_state_treedef = (
@@ -260,8 +266,10 @@ def _bind_while_with_solver_state(
     runs only while it is true. Returns the final carry leaves and the final solver
     state leaves.
     """
-    cond_jaxpr = cast(ClosedJaxpr, eqn.params["cond_jaxpr"])
-    body_jaxpr = cast(ClosedJaxpr, eqn.params["body_jaxpr"])
+    original_cond = cast(Jaxpr | ClosedJaxpr, eqn.params["cond_jaxpr"])
+    original_body = cast(Jaxpr | ClosedJaxpr, eqn.params["body_jaxpr"])
+    cond_jaxpr = as_closed_jaxpr(original_cond)
+    body_jaxpr = as_closed_jaxpr(original_body)
     cond_nconsts = eqn.params["cond_nconsts"]
     body_nconsts = eqn.params["body_nconsts"]
     num_carry = len(carry_values)
@@ -312,8 +320,8 @@ def _bind_while_with_solver_state(
     cond_closed, cond_hoisted = separate_constants(traced_cond)
     body_closed, body_hoisted = separate_constants(traced_body)
     bind_params = dict(eqn.primitive.get_bind_params(eqn.params))
-    bind_params["cond_jaxpr"] = cond_closed
-    bind_params["body_jaxpr"] = body_closed
+    bind_params["cond_jaxpr"] = match_jaxpr_type(cond_closed, original_cond)
+    bind_params["body_jaxpr"] = match_jaxpr_type(body_closed, original_body)
     bind_params["cond_nconsts"] = cond_nconsts + len(cond_hoisted)
     bind_params["body_nconsts"] = body_nconsts + len(body_hoisted)
     results = eqn.primitive.bind(
@@ -365,8 +373,8 @@ def thread_while(
         )
         return carry_final
 
-    cond_jaxpr = cast(ClosedJaxpr, eqn.params["cond_jaxpr"])
-    body_jaxpr = cast(ClosedJaxpr, eqn.params["body_jaxpr"])
+    cond_jaxpr = as_closed_jaxpr(cast(Jaxpr | ClosedJaxpr, eqn.params["cond_jaxpr"]))
+    body_jaxpr = as_closed_jaxpr(cast(Jaxpr | ClosedJaxpr, eqn.params["body_jaxpr"]))
     _, no_state_treedef = jax.tree_util.tree_flatten(NoSolverState())
     first_carry, first_state_leaves, first_state_treedef = (
         interpreter.interpret_nested_body(
