@@ -59,6 +59,30 @@ def _cond_fn(tag: object):
     return fn
 
 
+def _cond_constant_fn(tag: object):
+    """A function whose `cond` branch solves with a vector scaled by a closed-over
+    array.
+
+    The array is concrete, so the traced branch holds it as a constant of its jaxpr.
+    """
+    indices = create_sparse_indices()
+    scale = jnp.asarray(np.array([1.0, 2.0, 3.0]))
+
+    def fn(data: jax.Array, b: jax.Array, flag: jax.Array):
+        operator = splx.BCOOLinearOperator(
+            BCOO((data, indices), shape=(3, 3)), tags=tag
+        )
+        first = lx.linear_solve(operator, b, splx.KLU()).value
+        second = jax.lax.cond(
+            flag > 0,
+            lambda: lx.linear_solve(operator, b * scale, splx.KLU()).value,
+            lambda: b * scale,
+        )
+        return first + second
+
+    return fn
+
+
 def _scan_fn(tag: object, solver: lx.AbstractLinearSolver | None = None):
     """A function that solves once, then solves each step of a `scan` over right-hand
     sides.
@@ -299,6 +323,54 @@ def test_cond_composes_with_jit_vmap_and_grad() -> None:
         jax.grad(lambda b: loss(run, b))(create_first_right_hand_side()),
         jax.grad(lambda b: loss(fn, b))(create_first_right_hand_side()),
         atol=1e-6,
+    )
+
+
+@pytest.mark.usefixtures("enable_x64")
+@pytest.mark.cpu_only
+def test_cond_branch_with_constants_composes_with_transforms() -> None:
+    """A `cond` branch that closes over an array matches the plain run under `jit`,
+    `grad`, `vmap` and a `while_loop` that writes to a `Ref`."""
+    tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
+    fn = _cond_constant_fn(tag)
+    run = splx.thread_solver_state(fn)
+    data, flag = create_sparse_data(), jnp.array(1.0)
+
+    def loss(algorithm, b):
+        return jnp.sum(algorithm(data, b, flag) ** 2)
+
+    assert jnp.allclose(
+        jax.jit(lambda b: run(data, b, flag))(create_first_right_hand_side()),
+        fn(data, create_first_right_hand_side(), flag),
+        atol=1e-8,
+    )
+    assert jnp.allclose(
+        jax.grad(lambda b: loss(run, b))(create_first_right_hand_side()),
+        jax.grad(lambda b: loss(fn, b))(create_first_right_hand_side()),
+        atol=1e-6,
+    )
+    batch = jnp.stack([create_first_right_hand_side(), create_second_right_hand_side()])
+    assert jnp.allclose(
+        jax.vmap(lambda b: run(data, b, flag))(batch),
+        jax.vmap(lambda b: fn(data, b, flag))(batch),
+        atol=1e-8,
+    )
+
+    def accumulate(algorithm, b):
+        total = jax.new_ref(jnp.zeros(3))
+
+        def body(carry):
+            index, vector = carry
+            total[...] += algorithm(data, vector, flag)
+            return index + 1, vector + 1.0
+
+        jax.lax.while_loop(lambda carry: carry[0] < 2, body, (0, b))
+        return total[...]
+
+    assert jnp.allclose(
+        jax.jit(lambda b: accumulate(run, b))(create_first_right_hand_side()),
+        accumulate(fn, create_first_right_hand_side()),
+        atol=1e-8,
     )
 
 
@@ -618,4 +690,39 @@ def test_transform_threads_a_tagged_operator_through_a_hybrid_loop(
         jax.jit(splx.thread_solver_state(newton))(initial),
         newton(initial),
         atol=1e-10,
+    )
+
+
+@pytest.mark.usefixtures("enable_x64")
+@pytest.mark.cpu_only
+@pytest.mark.parametrize("solve_first", [False, True], ids=["no_prior", "prior"])
+@pytest.mark.parametrize("length", [0, 1], ids=["zero_steps", "one_step"])
+def test_scan_of_zero_or_one_step_matches_the_plain_function(
+    length: int, solve_first: bool
+) -> None:
+    """A `scan` of zero or one step gives the output of the untransformed function,
+    with or without a solve before it."""
+    tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
+    indices = create_sparse_indices()
+
+    def fn(data: jax.Array, b: jax.Array) -> jax.Array:
+        operator = splx.BCOOLinearOperator(
+            BCOO((data, indices), shape=(3, 3)), tags=tag
+        )
+        start = b
+        if solve_first:
+            start = lx.linear_solve(operator, b, splx.KLU()).value
+
+        def body(carry: jax.Array, rhs: jax.Array):
+            solution = lx.linear_solve(operator, carry + rhs, splx.KLU()).value
+            return solution, solution
+
+        final, _ = jax.lax.scan(body, start, jnp.broadcast_to(b, (length, 3)))
+        return final
+
+    run = splx.thread_solver_state(fn)
+    assert jnp.allclose(
+        run(create_sparse_data(), create_first_right_hand_side()),
+        fn(create_sparse_data(), create_first_right_hand_side()),
+        atol=1e-8,
     )

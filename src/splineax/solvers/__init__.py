@@ -11,8 +11,7 @@ subpackage, the iterative solvers are in `iterative` and `HybridDirectIterative`
 
 import typing
 
-from jax._src.deprecations import deprecation_getattr
-
+from splineax._jax_internals import deprecation_getattr
 from splineax.operators._sparse_formats import PerformanceWarning as PerformanceWarning
 from splineax.operators._sparsity_pattern_tags import find_sparsity_pattern_tag
 from splineax.operators._sparsity_pattern_tags import (

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 from contextlib import contextmanager
 from typing import Generator
 
@@ -18,6 +19,7 @@ from splineax import (
     BCOOLinearOperator,
     create_sparsity_coloring_tag,
 )
+from splineax.solvers._diagnostics import SolverDiagnostics
 from splineax.solvers.direct._klu import KLUNumericFactorization, KLUState
 from splineax.solvers.direct._symbolic_analysis import SymbolicAnalysisOnly
 
@@ -258,6 +260,20 @@ def test_release_frees_both_handles() -> None:
 
 @pytest.mark.usefixtures("enable_x64")
 @pytest.mark.cpu_only
+def test_track_keeps_every_field() -> None:
+    """`track` changes only the tokens and keeps the other fields of the state."""
+    operator = BCOOLinearOperator(BCOO.fromdense(SQUARE_MATRIX))
+    state = KLU().init(operator, {})
+    diagnostics = SolverDiagnostics(positive_definite=jnp.array(True))
+    state = dataclasses.replace(state, diagnostics=diagnostics)
+    tracked = state.track(RIGHT_HAND_SIDE)
+    assert tracked.diagnostics is diagnostics
+    assert _numeric_factorization(tracked).coo is _numeric_factorization(state).coo
+    state.release()
+
+
+@pytest.mark.usefixtures("enable_x64")
+@pytest.mark.cpu_only
 def test_init_symbolic_defers_numeric() -> None:
     """`init_symbolic` analyzes only, so the state carries a symbolic token but no
     numeric one until `update` folds in an operator."""
@@ -461,3 +477,54 @@ def test_klu_reuses_the_analysis_across_points(
             solution.value, solve_jacobian_densely(point), atol=1e-6
         )
     assert len(analyze_calls) == 1
+
+
+@pytest.mark.usefixtures("enable_x64")
+@pytest.mark.cpu_only
+def test_track_symbolic_state_keeps_the_analysis() -> None:
+    """`track` on a symbolic-only state keeps the `SymbolicAnalysisOnly` factorization."""
+    state = KLU().init_symbolic(BCOO.fromdense(SQUARE_MATRIX))
+    tracked = state.track(RIGHT_HAND_SIDE)
+    assert isinstance(tracked.factorization, SymbolicAnalysisOnly)
+
+
+@pytest.mark.usefixtures("enable_x64")
+@pytest.mark.cpu_only
+def test_release_symbolic_state_frees_only_the_symbol() -> None:
+    """`release` of a symbolic-only state frees the symbolic analysis and no numeric
+    factorization."""
+    state = KLU().init_symbolic(BCOO.fromdense(SQUARE_MATRIX))
+    with _spy("free_numeric") as numeric_calls, _spy("free_symbolic") as symbolic_calls:
+        state.release()
+    assert not numeric_calls
+    assert len(symbolic_calls) == 1
+
+
+@pytest.mark.usefixtures("enable_x64")
+@pytest.mark.cpu_only
+def test_transpose_symbolic_state_keeps_the_analysis() -> None:
+    """`transpose` of a symbolic-only state sets `transposed` and keeps the analysis."""
+    solver = KLU()
+    state = solver.init_symbolic(BCOO.fromdense(SQUARE_MATRIX))
+    transposed, _ = solver.transpose(state, {})
+    assert transposed.transposed
+    assert isinstance(transposed.factorization, SymbolicAnalysisOnly)
+
+
+@pytest.mark.usefixtures("enable_x64")
+@pytest.mark.cpu_only
+def test_conj_symbolic_state_is_a_no_op() -> None:
+    """`conj` returns a symbolic-only state unchanged, since it holds no values."""
+    solver = KLU()
+    state = solver.init_symbolic(BCOO.fromdense(SQUARE_MATRIX))
+    conjugated, _ = solver.conj(state, {})
+    assert conjugated is state
+
+
+@pytest.mark.usefixtures("enable_x64")
+@pytest.mark.cpu_only
+def test_transposes_cheaply_is_true() -> None:
+    """`transposes_cheaply` is `True`, since `transpose` reuses the factorization."""
+    solver = KLU()
+    state = solver.init_symbolic(BCOO.fromdense(SQUARE_MATRIX))
+    assert solver.transposes_cheaply(state)

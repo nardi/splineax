@@ -12,7 +12,7 @@ top-level namespace re-exports the full public API for convenience.
 
 import typing
 
-from jax._src.deprecations import deprecation_getattr
+from splineax._jax_internals import deprecation_getattr
 
 from .operators import (
     BCOOLinearOperator as BCOOLinearOperator,

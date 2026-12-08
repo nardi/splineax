@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+from typing import cast
+
 import jax.numpy as jnp
 import lineax as lx
 import numpy as np
@@ -16,6 +18,7 @@ from splineax import (
     HybridDirectIterative,
     RichardsonOptions,
 )
+from splineax.solvers.hybrid._factorization_reuse import select_reuse_options
 
 from ...conftest import SQUARE_MATRIX
 from ..conftest import (
@@ -158,3 +161,10 @@ def test_profile_records_the_reuse_attempt_and_the_refactor(
     ]
     assert [record.outputs["accepted"] for record in attempts] == [True, False]
     assert [record.outputs["refactored"] for record in updates][-2:] == [False, True]
+
+
+def test_select_reuse_options_rejects_a_non_boolean_value() -> None:
+    """`select_reuse_options` raises `TypeError` for a `reuse_direct` that is neither a
+    boolean nor `FactorizationReuseOptions`."""
+    with pytest.raises(TypeError, match="reuse_direct"):
+        select_reuse_options(cast(bool, 1))

@@ -11,7 +11,7 @@ import jax
 import jax.numpy as jnp
 import jax.tree_util as jtu
 import numpy as np
-from jax._src.ad_util import SymbolicZero  # noqa: PLC2701
+from jax.custom_derivatives import SymbolicZero
 from jaxtyping import Array, PyTree
 
 

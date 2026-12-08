@@ -136,3 +136,9 @@ def test_profile_solves_first_call_disabled_forfeits_profiling(
     _, profile = enabled(sparsity.data)
     assert profile is not None
     assert profile.records == []
+
+
+def test_repr_is_the_rendered_text() -> None:
+    """The `repr` of a profile is the same text that `render` returns."""
+    profile = splx.create_solve_profile()
+    assert repr(profile) == profile.render()

@@ -5,6 +5,9 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  # The weekly run tests new patch releases of JAX when no commit is pushed.
+  schedule:
+    - cron: "17 4 * * 1"
 
 jobs:
   pytest:
@@ -26,7 +29,104 @@ jobs:
         run: uv sync --locked --extra pardiso
 
       - name: Run tests
-        run: uv run pytest
+        # The coverage check includes branches. Lines that only run on a CUDA device
+        # have the `gpu only` pragma, and the GPU coverage report checks them.
+        run: uv run pytest -n auto --cov --cov-fail-under=100
+
+  compatibility:
+    # `uv.lock` contains one version of Python and JAX. This job runs the tests on each
+    # supported combination of a Python minor version and a JAX minor version, with the
+    # newest patch release of that JAX version.
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.12", "3.13"]
+        jax: ["0.10", "0.11"]
+        exclude:
+          # JAX 0.11 needs Python 3.12 or newer.
+          - python: "3.11"
+            jax: "0.11"
+    env:
+      UV_PYTHON: ${{ matrix.python }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Set up Python ${{ matrix.python }}
+        run: uv python install ${{ matrix.python }}
+
+      - name: Sync dependencies
+        run: uv sync --locked --extra pardiso
+
+      - name: Install JAX ${{ matrix.jax }}
+        # `--upgrade-package` installs the newest patch release also if the locked
+        # release is in the same minor version. The other packages keep their versions.
+        run: >-
+          uv pip install --upgrade-package jax --upgrade-package jaxlib
+          "jax==${{ matrix.jax }}.*" "jaxlib==${{ matrix.jax }}.*"
+
+      - name: Build pardiso-mkl-jax against JAX ${{ matrix.jax }}
+        # The locked pardiso-mkl-jax wheels for Python 3.12 and newer contain FFI
+        # handlers that were compiled against JAX 0.11, and JAX 0.10 rejects them when
+        # they register.
+        # The source build uses the installed JAX version. The uv cache can contain a
+        # build against another JAX version, and uv reuses it also with other build
+        # constraints, so the step does not use the cache.
+        if: matrix.jax == '0.10' && matrix.python != '3.11'
+        run: |
+          uv pip freeze | grep -E '^(jax|jaxlib)==' > build-constraints.txt
+          uv pip install --no-cache --reinstall-package pardiso-mkl-jax \
+            --no-binary pardiso-mkl-jax --build-constraint build-constraints.txt \
+            "$(uv pip freeze | grep '^pardiso-mkl-jax==')"
+
+      - name: Run tests
+        run: uv run --no-sync pytest -n auto
+
+  jax-next:
+    # This job installs JAX versions above the upper limit of `pyproject.toml`: the
+    # next minor version and the newest release. A failure does not block a pull
+    # request. A pass shows that the upper limit can go up.
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        jax: ["0.12", "newest"]
+    env:
+      # JAX 0.11 and later need Python 3.12.
+      UV_PYTHON: "3.12"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Set up Python
+        run: uv python install 3.12
+
+      - name: Sync dependencies
+        run: uv sync --locked --extra pardiso
+
+      - name: Install JAX ${{ matrix.jax }}
+        env:
+          JAX_VERSION: ${{ matrix.jax }}
+        run: |
+          if [ "$JAX_VERSION" = newest ]; then
+            uv pip install --upgrade-package jax --upgrade-package jaxlib jax jaxlib
+          else
+            uv pip install --upgrade-package jax --upgrade-package jaxlib \
+              "jax==$JAX_VERSION.*" "jaxlib==$JAX_VERSION.*"
+          fi
+
+      - name: Run tests
+        run: uv run --no-sync pytest -n auto
 
   lint:
     runs-on: ubuntu-latest

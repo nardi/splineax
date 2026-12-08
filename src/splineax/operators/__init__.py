@@ -11,7 +11,7 @@ solver module can import it.
 
 import typing
 
-from jax._src.deprecations import deprecation_getattr
+from splineax._jax_internals import deprecation_getattr
 
 from ._bcoo import BCOOLinearOperator as BCOOLinearOperator
 from ._bcsr import BCSRLinearOperator as BCSRLinearOperator
