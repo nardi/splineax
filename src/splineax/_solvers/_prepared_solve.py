@@ -18,6 +18,8 @@ from splineax._profiling import profiling_active
 from splineax._solvers._protocols import StatefulSolver
 from splineax._typing import SolverOptions, SolveStatistics
 
+__all__ = ["solve_factorization", "solve_prepared_tangent", "update_then_compute"]
+
 SolverStateT = TypeVar("SolverStateT")
 """The solver state type."""
 

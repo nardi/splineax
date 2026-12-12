@@ -17,6 +17,14 @@ from splineax._transform._equations import (
     is_selected_linear_solve,
 )
 
+__all__ = [
+    "find_nested_jaxprs",
+    "contains_selected_linear_solve",
+    "bind_equation",
+    "prune_dead_equations",
+    "separate_constants",
+]
+
 
 def find_nested_jaxprs(eqn: JaxprEqn) -> list[Jaxpr]:
     """Return each jaxpr in `eqn.params`."""

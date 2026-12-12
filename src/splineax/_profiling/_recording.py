@@ -24,6 +24,14 @@ from splineax._profiling._context import find_active_profile, find_callback_prof
 from splineax._profiling._record import ProfileFields, ProfileRecord, ProfileValue
 from splineax._profiling._solve_profile import SolveProfile
 
+__all__ = [
+    "record_operation",
+    "record_event",
+    "EventRecord",
+    "compute_scope",
+    "hash_sparsity_pattern",
+]
+
 _COMPUTE_DEPTH = threading.local()
 """The `compute_scope` nesting depth on each thread."""
 

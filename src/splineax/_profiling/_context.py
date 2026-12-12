@@ -10,6 +10,14 @@ state when it is entered and exited. The state is in a module of its own, becaus
 import threading
 from typing import TYPE_CHECKING
 
+__all__ = [
+    "profiling_active",
+    "find_active_profile",
+    "find_callback_profile",
+    "push_profile",
+    "pop_profile",
+]
+
 if TYPE_CHECKING:
     from splineax._profiling._solve_profile import SolveProfile
 

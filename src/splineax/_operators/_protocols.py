@@ -11,6 +11,8 @@ from typing import Protocol, TypeVar, runtime_checkable
 import numpy as np
 from lineax import AbstractLinearOperator
 
+__all__ = ["SparseLinearOperator", "OperatorWithTags"]
+
 
 class SparseMatrix(Protocol):
     """A sparse matrix that has a shape and a dtype, such as `BCOO` or `BCSR`."""

@@ -16,6 +16,8 @@ from jaxtyping import PyTree
 from splineax._transform._equations import JaxprArgs, JaxprReturn, JaxprValue
 from splineax._transform._solver_state import NoSolverState, ThreadedSolverState
 
+__all__ = ["NestedInterpreter", "PrimitiveThreader"]
+
 
 class NestedInterpreter(Protocol):
     """A jaxpr interpreter that threads a solver state through a jaxpr and its nested

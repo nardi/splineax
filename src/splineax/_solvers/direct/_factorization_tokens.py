@@ -18,6 +18,8 @@ from lineax._solution import Solution
 
 from splineax._profiling import record_operation
 
+__all__ = ["create_solution_witness", "add_solution_dependency"]
+
 
 class CountedToken(Protocol):
     """A factorization token that counts the solutions that depend on it."""

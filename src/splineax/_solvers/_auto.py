@@ -1,9 +1,9 @@
 """Contains `AutoSparseLinearSolver`, which selects a direct solver for the platform and
 the installed packages.
 
-`_AutoDispatch` selects the direct solver and forwards each stateful API method to the
-selected solver. By default, `AutoSparseLinearSolver` combines `_AutoDispatch` with an
-iterative solver through `create_hybrid_from_settings`. `_AutoDispatch` is a separate
+`AutoDispatch` selects the direct solver and forwards each stateful API method to the
+selected solver. By default, `AutoSparseLinearSolver` combines `AutoDispatch` with an
+iterative solver through `create_hybrid_from_settings`. `AutoDispatch` is a separate
 class, so that a `HybridDirectIterative` can contain it as its direct solver.
 """
 
@@ -38,12 +38,14 @@ from splineax._solvers.hybrid import (
 )
 from splineax._typing import SolverOptions, SolveStatistics
 
+__all__ = ["AutoDispatch", "AutoSparseLinearSolver"]
+
 _State = KLUState | PardisoState | SpsolveState | CuDSSState
 """The solver state that each direct solver uses, for each direct solver that
-`_AutoDispatch` can select."""
+`AutoDispatch` can select."""
 
 
-class _AutoDispatch(AbstractLinearSolver[_State]):
+class AutoDispatch(AbstractLinearSolver[_State]):
     """Selects a sparse direct solver from the JAX platform, the precision and the
     installed packages, and forwards each stateful API method to it.
 
@@ -217,11 +219,11 @@ class AutoSparseLinearSolver(AbstractLinearSolver[SolutionTrackingSolverState]):
     def _solver(self) -> SparseLinearSolver[SolutionTrackingSolverState]:
         """The solver to which each `AutoSparseLinearSolver` method forwards its call.
 
-        This is `_AutoDispatch` alone if `iterative` is `False`, and a
-        `HybridDirectIterative` that contains `_AutoDispatch` otherwise. Thus the solver
+        This is `AutoDispatch` alone if `iterative` is `False`, and a
+        `HybridDirectIterative` that contains `AutoDispatch` otherwise. Thus the solver
         state is a `HybridState` or the state that the selected direct solver uses.
         """
-        dispatch = _AutoDispatch(self.platform, self.diagnostics)
+        dispatch = AutoDispatch(self.platform, self.diagnostics)
         settings = self.iterative
         if settings is True:
             settings = IterativeRefinementSettings()
@@ -230,7 +232,7 @@ class AutoSparseLinearSolver(AbstractLinearSolver[SolutionTrackingSolverState]):
             if settings is False
             else create_hybrid_from_settings(dispatch, settings)
         )
-        # Each state that `_AutoDispatch` or `HybridDirectIterative` uses satisfies
+        # Each state that `AutoDispatch` or `HybridDirectIterative` uses satisfies
         # `SolutionTrackingSolverState`. A protocol is invariant in its state type, so
         # the type is cast.
         return cast(SparseLinearSolver[SolutionTrackingSolverState], solver)

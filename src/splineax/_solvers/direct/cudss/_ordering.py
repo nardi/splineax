@@ -19,6 +19,12 @@ from jaxtyping import Array, ArrayLike, Integer, PyTree, Shaped
 
 from splineax._profiling import ProfileFields, profiling_active, record_operation
 
+__all__ = [
+    "select_ordered_leaves",
+    "record_operation_keeping_structure",
+    "create_ordering_witness",
+]
+
 
 @runtime_checkable
 class StructuredToken(Protocol):

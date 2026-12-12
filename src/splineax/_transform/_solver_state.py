@@ -12,6 +12,8 @@ from lineax import AbstractLinearSolver
 from splineax._singleton import Singleton
 from splineax._transform._equations import SolverFilter, matches_solver_filter
 
+__all__ = ["NoSolverState", "ThreadedSolverState"]
+
 
 class NoSolverState(Singleton):
     """The solver state before the first threaded solve.

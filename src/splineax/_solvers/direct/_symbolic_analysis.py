@@ -25,6 +25,15 @@ from splineax._singleton import Singleton
 from splineax._solvers.direct._operation_records import collect_profile_inputs
 from splineax._typing import SolverOptions
 
+__all__ = [
+    "SymbolicAnalysisOnly",
+    "check_symbolic_analysis_reuse",
+    "SymbolicAnalysisReusable",
+    "SymbolicAnalysisNotReusable",
+    "update_state_for_transposed_operator",
+    "is_factorized_operator",
+]
+
 
 class SymbolicAnalysisReusable(Singleton):
     """The result that `check_symbolic_analysis_reuse` returns if the operator has the

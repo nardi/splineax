@@ -28,6 +28,8 @@ from ._sparsity_pattern_tags import (
     sparse_indices_sorted,
 )
 
+__all__ = ["BCSRLinearOperator"]
+
 
 class BCSRLinearOperator(AbstractLinearOperator):
     """A linear operator that contains a two-dimensional `jax.experimental.sparse.BCSR`

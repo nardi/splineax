@@ -16,6 +16,16 @@ from lineax import AbstractLinearOperator
 from lineax._misc import strip_weak_dtype
 from lineax._solution import RESULTS
 
+__all__ = [
+    "compute_residual_norm",
+    "compute_convergence_threshold",
+    "check_vector_structure",
+    "replace_with_nan_unless_accepted",
+    "compute_tree_norm",
+    "add_trees",
+    "subtract_trees",
+]
+
 CONVERGENCE_FLOOR_ULPS = 100.0
 """The lower limit of the relative convergence threshold, as a multiple of the machine
 epsilon.
@@ -34,10 +44,12 @@ def compute_tree_norm(tree: PyTree[Array]) -> Float[Array, ""]:
 
 
 def add_trees(left: PyTree[Array], right: PyTree[Array]) -> PyTree[Array]:
+    """Return the leaf-wise sum of two pytrees with the same structure."""
     return jtu.tree_map(lambda first, second: first + second, left, right)
 
 
 def subtract_trees(left: PyTree[Array], right: PyTree[Array]) -> PyTree[Array]:
+    """Return the leaf-wise difference `left - right` of two pytrees."""
     return jtu.tree_map(lambda first, second: first - second, left, right)
 
 

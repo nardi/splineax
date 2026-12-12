@@ -12,9 +12,21 @@ from lineax import AbstractLinearOperator
 
 from splineax._operators import SparsityPatternLike
 
-# cuDSS always reads both matrix triangles, because `BCOO` and `BCSR` operators
-# store both. See `select_matrix_type_id`.
+__all__ = [
+    "CuDSSReordering",
+    "CuDSSMatrixType",
+    "CuDSSMemory",
+    "select_matrix_type_id",
+    "select_matrix_type_id_for_sparsity_pattern",
+    "REFACTORIZING_REORDERINGS",
+    "MVIEW_FULL",
+]
+
 MVIEW_FULL = 0
+"""The cuDSS matrix view that reads both triangles of the matrix.
+
+cuDSS always uses this view, because `BCOO` and `BCSR` operators store both triangles.
+See `select_matrix_type_id`."""
 
 
 class CuDSSReordering(IntEnum):

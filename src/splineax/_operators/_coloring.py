@@ -13,6 +13,17 @@ import numpy as np
 from asdex import ColoredPattern, SparsityPattern
 from jaxtyping import Integer
 
+__all__ = [
+    "JacobianDirection",
+    "convert_direction_to_asdex_mode",
+    "convert_asdex_mode_to_direction",
+    "transpose_direction",
+    "read_coloring_indices",
+    "move_coloring_to_entries",
+    "find_reusable_mode",
+    "transpose_coloring",
+]
+
 JacobianDirection = Literal["fwd", "bwd"]
 """The direction a Jacobian is computed in, named as in `lineax.JacobianLinearOperator`.
 

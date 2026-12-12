@@ -15,6 +15,15 @@ from lineax._solve import AbstractLinearSolver
 
 from splineax._solvers.iterative._richardson import Richardson
 
+__all__ = [
+    "IterativeOptions",
+    "RichardsonOptions",
+    "GMRESOptions",
+    "CGOptions",
+    "BiCGStabOptions",
+    "SupportedIterativeOptions",
+]
+
 
 @runtime_checkable
 class IterativeOptions(Protocol):

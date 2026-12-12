@@ -72,6 +72,8 @@ from splineax._solvers.direct._validation import (
 )
 from splineax._typing import SolverOptions, SolveStatistics
 
+__all__ = ["KLU", "KLUState", "KLUNumericFactorization"]
+
 
 def import_klujax() -> ModuleType:
     # The import waits until a `KLU` solve runs. Thus `import splineax` does not load

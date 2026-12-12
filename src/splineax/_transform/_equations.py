@@ -21,6 +21,22 @@ from lineax._solve import linear_solve_p
 
 from splineax._typing import SolverOptions, SolveStatistics
 
+__all__ = [
+    "SolverFilter",
+    "JaxprValue",
+    "JaxprArgs",
+    "JaxprReturn",
+    "SolveArguments",
+    "matches_solver_filter",
+    "collect_runtime_values",
+    "find_linear_solve_equation",
+    "reconstruct_solve_arguments",
+    "operator_depends_on_tangent",
+    "bind_linear_solve",
+    "is_selected_linear_solve",
+    "find_state_substitutions",
+]
+
 SolverFilter = type | Callable[[AbstractLinearSolver], bool]
 """The filter that selects the solves to thread.
 

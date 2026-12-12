@@ -24,6 +24,8 @@ from splineax._solvers.iterative._residual import (
 )
 from splineax._typing import SolverOptions, SolveStatistics
 
+__all__ = ["Richardson"]
+
 
 class _RichardsonState(eqx.Module):
     """The solver state that `Richardson` uses, which contains only the operator."""

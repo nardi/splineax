@@ -9,6 +9,8 @@ so the import waits until a solve runs. `_state.py` and `_solver.py` both call
 import importlib.util
 from types import ModuleType
 
+__all__ = ["is_cudss_available"]
+
 
 def is_cudss_available() -> bool:
     """Return whether `spineax.cudss` can be imported, without importing it.

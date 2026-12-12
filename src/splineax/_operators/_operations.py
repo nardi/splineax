@@ -43,6 +43,14 @@ from lineax._tags import (
 from splineax._dtypes import is_complex_dtype
 from splineax._operators._protocols import SparseLinearOperator
 
+__all__ = [
+    "register_sparse_operator",
+    "sparse_mv",
+    "sparse_as_matrix",
+    "sparse_in_structure",
+    "sparse_out_structure",
+]
+
 
 def _bcoo_band(matrix: BCOO, offset: int) -> Inexact[Array, " size"]:
     """Return the diagonal band at `offset` in a two-dimensional `BCOO`, without
@@ -72,16 +80,19 @@ def _bcoo_band(matrix: BCOO, offset: int) -> Inexact[Array, " size"]:
 def sparse_mv(
     matrix: Inexact[BCOO | BCSR, "a b"], vector: Inexact[Array, " b"]
 ) -> Inexact[Array, " a"]:
+    """Return the product of a sparse matrix and a vector."""
     return matrix @ vector
 
 
 def sparse_as_matrix(matrix: Inexact[BCOO | BCSR, "a b"]) -> Inexact[Array, "a b"]:
+    """Return a sparse matrix as a dense array."""
     return matrix.todense()
 
 
 def sparse_in_structure(
     operator: SparseLinearOperator[BCOO | BCSR],
 ) -> jax.ShapeDtypeStruct:
+    """Return the shape and dtype of the input vector of a sparse operator."""
     matrix = operator.matrix
     _, in_size = matrix.shape
     return jax.ShapeDtypeStruct(shape=(in_size,), dtype=matrix.dtype)
@@ -90,6 +101,7 @@ def sparse_in_structure(
 def sparse_out_structure(
     operator: SparseLinearOperator[BCOO | BCSR],
 ) -> jax.ShapeDtypeStruct:
+    """Return the shape and dtype of the output vector of a sparse operator."""
     matrix = operator.matrix
     out_size, _ = matrix.shape
     return jax.ShapeDtypeStruct(shape=(out_size,), dtype=matrix.dtype)

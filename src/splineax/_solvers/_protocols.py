@@ -16,6 +16,13 @@ from splineax._operators import SparsityPatternLike
 from splineax._solvers._diagnostics import SolverDiagnostics
 from splineax._typing import SolverOptions, SolveStatistics
 
+__all__ = [
+    "StatefulSolver",
+    "SparseLinearSolver",
+    "SolutionTrackingSolverState",
+    "TrackableState",
+]
+
 _StateT = TypeVar("_StateT")
 
 

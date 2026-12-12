@@ -40,6 +40,8 @@ from splineax._solvers._protocols import SparseLinearSolver
 from splineax._solvers.hybrid._state import DirectStateT
 from splineax._typing import SolverOptions
 
+__all__ = ["find_inverse_tags", "FactorizationInverse"]
+
 
 def find_inverse_tags(operator: AbstractLinearOperator) -> frozenset[object]:
     """Return the Lineax tags that the inverse of `operator` has.

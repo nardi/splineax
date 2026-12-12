@@ -23,6 +23,8 @@ from ._operations import (
 )
 from ._sparsity_pattern_tags import sparse_indices_sorted
 
+__all__ = ["BCOOLinearOperator"]
+
 
 class BCOOLinearOperator(AbstractLinearOperator):
     """A linear operator that contains a two-dimensional `jax.experimental.sparse.BCOO`

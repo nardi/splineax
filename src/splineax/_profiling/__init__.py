@@ -43,3 +43,18 @@ from ._recording import record_operation as record_operation
 from ._solve_profile import SolveProfile as SolveProfile
 from ._solve_profile import create_solve_profile as create_solve_profile
 from ._solve_profile import profile_solves as profile_solves
+
+__all__ = [
+    "profiling_active",
+    "ProfileFields",
+    "ProfileRecord",
+    "ProfileValue",
+    "EventRecord",
+    "compute_scope",
+    "hash_sparsity_pattern",
+    "record_event",
+    "record_operation",
+    "SolveProfile",
+    "create_solve_profile",
+    "profile_solves",
+]

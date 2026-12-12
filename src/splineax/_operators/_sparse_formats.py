@@ -25,6 +25,18 @@ from ._sparsity_patterns import (
     read_sparsity_pattern,
 )
 
+__all__ = [
+    "PerformanceWarning",
+    "CSRArrays",
+    "COOArrays",
+    "sort_to_bcsr",
+    "extract_csr_arrays",
+    "extract_coo_arrays",
+    "convert_sparsity_pattern_to_csr",
+    "transpose_bcsr",
+    "gather_upper_triangle",
+]
+
 CSRArrays = tuple[
     Integer[Array, " rows_plus_one"], Integer[Array, " nse"], Inexact[Array, " nse"]
 ]
@@ -43,7 +55,7 @@ class PerformanceWarning(UserWarning):
     `Spsolve`, `Pardiso` and `CuDSS` emit it when they sort an unsorted `BCOO` or `BCSR`
     matrix. All three need row-major sorted indices, and sort the matrix if it is not
     sorted. If the same operator is solved more than once, the sort is repeated for
-    each solve. Pass an already-sorted matrix (for a `BCOO`, call `.sort_indices()`
+    each solve. Pass an already-sorted matrix (for a `BCOO`, call its `sort_indices` method
     once) to avoid the warning and the repeated cost.
     """
 

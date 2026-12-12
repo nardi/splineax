@@ -21,6 +21,15 @@ from splineax._solvers.direct import (
 )
 from splineax._solvers.hybrid._state import DirectStateT, HybridState
 
+__all__ = [
+    "FactorizationReuseOptions",
+    "FactorizationReuseDisabled",
+    "select_reuse_options",
+    "is_factorization_reusable",
+    "should_try_stale_factorization",
+    "update_reuse_counters",
+]
+
 
 class FactorizationReuseOptions(eqx.Module):
     """The options that control when `HybridDirectIterative` keeps a factorization for a

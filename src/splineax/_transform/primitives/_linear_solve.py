@@ -33,6 +33,8 @@ from splineax._transform._equations import (
 from splineax._transform._solver_state import NoSolverState, ThreadedSolverState
 from splineax._typing import SolveStatistics
 
+__all__ = ["thread_linear_solve", "thread_batched_linear_solve"]
+
 
 class _BatchAxis:
     """The batch axis that one operand in a batched solve has, or None."""

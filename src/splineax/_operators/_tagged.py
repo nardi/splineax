@@ -33,6 +33,8 @@ from ._sparsity_pattern_tags import (
     select_sparsity_pattern_tag,
 )
 
+__all__ = ["materialise_as_bcoo"]
+
 
 def materialise_as_bcoo(operator: lx.AbstractLinearOperator) -> BCOOLinearOperator:
     """Materialize a sparse or tagged operator as a `BCOOLinearOperator`.

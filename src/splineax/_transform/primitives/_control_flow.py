@@ -24,6 +24,8 @@ from splineax._transform._jaxprs import (
 from splineax._transform._protocols import NestedInterpreter
 from splineax._transform._solver_state import NoSolverState
 
+__all__ = ["thread_cond", "thread_scan", "thread_while"]
+
 
 def thread_cond(
     interpreter: NestedInterpreter, eqn: JaxprEqn, operands: JaxprArgs

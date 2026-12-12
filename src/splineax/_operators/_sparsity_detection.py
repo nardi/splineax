@@ -27,6 +27,8 @@ from ._protocols import SparseLinearOperator
 from ._sparsity_pattern_tags import ContentSparsityPatternTag, create_tag_from_coloring
 from ._sparsity_patterns import PatternSource, read_concrete_sparsity_pattern
 
+__all__ = ["create_sparsity_coloring_tag", "create_example_point", "flatten_function"]
+
 
 def create_example_point(
     point: PyTree[Inexact[ArrayLike, "..."] | jax.ShapeDtypeStruct],

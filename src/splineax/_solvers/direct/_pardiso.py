@@ -85,6 +85,13 @@ from splineax._solvers.direct._validation import (
 )
 from splineax._typing import SolverOptions, SolveStatistics
 
+__all__ = [
+    "Pardiso",
+    "PardisoState",
+    "PardisoNumericFactorization",
+    "is_pardiso_available",
+]
+
 if TYPE_CHECKING:
     from pardiso_mkl_jax import MatrixType
     from pardiso_mkl_jax.primitive import FactorizationToken

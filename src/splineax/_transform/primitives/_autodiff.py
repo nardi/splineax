@@ -25,6 +25,8 @@ from splineax._transform._jaxprs import (
 )
 from splineax._transform._protocols import NestedInterpreter
 
+__all__ = ["thread_remat", "thread_custom_jvp_call", "thread_custom_vjp_call"]
+
 
 def thread_remat(
     interpreter: NestedInterpreter, eqn: JaxprEqn, operands: JaxprArgs

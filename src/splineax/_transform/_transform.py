@@ -25,6 +25,8 @@ from splineax._transform._equations import SolverFilter
 from splineax._transform._solver_state import NoSolverState
 from splineax._transform._staging import StagingCache
 
+__all__ = ["thread_solver_state"]
+
 _OutputT = TypeVar("_OutputT")
 """The type that the wrapped function returns."""
 

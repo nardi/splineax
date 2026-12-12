@@ -130,6 +130,47 @@ from ._transform import (
     thread_solver_state as thread_solver_state,
 )
 
+__all__ = [
+    "linear_solve",
+    "thread_solver_state",
+    "AutoSparseLinearSolver",
+    "KLU",
+    "Pardiso",
+    "Spsolve",
+    "CuDSS",
+    "HybridDirectIterative",
+    "HybridSettings",
+    "HybridState",
+    "FactorizationReuseOptions",
+    "IterativeRefinement",
+    "IterativeRefinementSettings",
+    "Richardson",
+    "IterativeOptions",
+    "RichardsonOptions",
+    "GMRESOptions",
+    "CGOptions",
+    "BiCGStabOptions",
+    "SupportedIterativeOptions",
+    "StatefulSolver",
+    "SparseLinearSolver",
+    "SolutionTrackingSolverState",
+    "SolverDiagnostics",
+    "PerformanceWarning",
+    "BCOOLinearOperator",
+    "BCSRLinearOperator",
+    "materialise_as_bcoo",
+    "create_sparsity_pattern_tag",
+    "create_sparsity_coloring_tag",
+    "find_sparsity_pattern_tag",
+    "sparse_indices_sorted",
+    "JacobianDirection",
+    "SolveProfile",
+    "ProfileRecord",
+    "create_solve_profile",
+    "profile_solves",
+    "solvers",
+]
+
 _deprecations = {
     "stateful_solve_transform": (
         "splineax.stateful_solve_transform is deprecated. "

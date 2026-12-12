@@ -56,6 +56,8 @@ from splineax._solvers.direct._validation import (
 )
 from splineax._typing import SolverOptions, SolveStatistics
 
+__all__ = ["Spsolve", "SpsolveReordering", "SpsolveState"]
+
 
 class SpsolveMatrix(eqx.Module):
     """The matrix that a `Spsolve` solver state has."""

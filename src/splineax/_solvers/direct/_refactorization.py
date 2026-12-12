@@ -19,6 +19,8 @@ from jaxtyping import Array, Bool, Float
 
 from splineax._profiling import ProfileFields
 
+__all__ = ["refactorize_or_factorize"]
+
 REFACTORIZATION_RCOND_FLOOR = 1e-8
 """The reciprocal condition number estimate below which a refactorization is replaced by
 a new factorization.

@@ -23,6 +23,8 @@ from splineax._transform._interpreter import StateThreadingInterpreter
 from splineax._transform._jaxprs import prune_dead_equations
 from splineax._transform._solver_state import NoSolverState, ThreadedSolverState
 
+__all__ = ["StagingCache"]
+
 OutputT = TypeVar("OutputT")
 """The type that the transformed function returns."""
 

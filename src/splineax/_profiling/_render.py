@@ -10,6 +10,8 @@ import sys
 
 from splineax._profiling._record import ProfileFields, ProfileRecord, ProfileValue
 
+__all__ = ["render_profile"]
+
 # ANSI colors for the pretty tree.
 _RESET = "\033[0m"
 _DIM = "\033[2m"

@@ -11,6 +11,12 @@ from lineax import AbstractLinearOperator
 
 from splineax._solvers.direct._symbolic_analysis import SymbolicAnalysisOnly
 
+__all__ = [
+    "check_square_operator",
+    "check_square_sparsity_pattern",
+    "check_numeric_factorization",
+]
+
 FactorizationT = TypeVar("FactorizationT")
 """The type of the numeric factorization that a solver state has."""
 

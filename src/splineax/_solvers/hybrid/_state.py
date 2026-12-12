@@ -20,6 +20,8 @@ from splineax._operators import prepare_solver_state_operator
 from splineax._solvers._diagnostics import SolverDiagnostics
 from splineax._solvers._protocols import SolutionTrackingSolverState
 
+__all__ = ["HybridState", "create_initial_hybrid_state", "DirectStateT"]
+
 DirectStateT = TypeVar("DirectStateT")
 """The type of the solver state that the direct solver uses."""
 

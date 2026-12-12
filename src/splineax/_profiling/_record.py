@@ -7,6 +7,8 @@ import each other.
 import dataclasses
 from collections.abc import Mapping
 
+__all__ = ["ProfileRecord", "ProfileFields", "ProfileValue"]
+
 ProfileValue = bool | int | float | str | tuple[int, ...] | list["ProfileValue"] | None
 """The value that one record field has.
 

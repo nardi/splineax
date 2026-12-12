@@ -9,3 +9,5 @@ The other modules in this package are the jaxpr interpreter that does the thread
 """
 
 from ._transform import thread_solver_state as thread_solver_state
+
+__all__ = ["thread_solver_state"]

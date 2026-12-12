@@ -76,7 +76,7 @@ def test_as_matrix_round_trips_to_dense(make_operator: OperatorFactory) -> None:
 
 
 def test_transpose_matches_dense_transpose(make_operator: OperatorFactory) -> None:
-    """`transpose()` and the `.T` property must both give the dense transpose. Uses the
+    """`transpose()` and the `T` property must both give the dense transpose. Uses the
     wide matrix so a wrong implementation that assumed squareness would fail on
     shape."""
     operator = make_operator(WIDE_MATRIX)

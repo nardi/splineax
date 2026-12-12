@@ -79,6 +79,8 @@ from splineax._solvers.direct.cudss._state import (
 )
 from splineax._typing import SolverOptions, SolveStatistics
 
+__all__ = ["CuDSS"]
+
 if TYPE_CHECKING:
     # The import is only for type annotations. The import at run time is in
     # `import_spineax_cudss`.

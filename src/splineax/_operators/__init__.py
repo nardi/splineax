@@ -56,3 +56,37 @@ from ._sparsity_patterns import (
 from ._sparsity_patterns import read_sparsity_pattern as read_sparsity_pattern
 from ._sparsity_patterns import select_upper_triangle as select_upper_triangle
 from ._tagged import materialise_as_bcoo as materialise_as_bcoo
+
+__all__ = [
+    "BCOOLinearOperator",
+    "BCSRLinearOperator",
+    "convert_to_sparse_operator",
+    "create_operator_from_sparsity_pattern",
+    "prepare_solver_state_operator",
+    "shares_values",
+    "JacobianDirection",
+    "COOArrays",
+    "CSRArrays",
+    "PerformanceWarning",
+    "convert_sparsity_pattern_to_csr",
+    "extract_coo_arrays",
+    "extract_csr_arrays",
+    "gather_upper_triangle",
+    "sort_to_bcsr",
+    "transpose_bcsr",
+    "create_sparsity_coloring_tag",
+    "ContentSparsityPatternTag",
+    "find_sparsity_pattern_tag",
+    "sparse_indices_sorted",
+    "AlignedTranspose",
+    "NotTransposed",
+    "PatternSource",
+    "ReorderedTranspose",
+    "SparsityPatternLike",
+    "compare_transposed_patterns",
+    "create_sparsity_pattern_tag",
+    "read_concrete_sparsity_pattern",
+    "read_sparsity_pattern",
+    "select_upper_triangle",
+    "materialise_as_bcoo",
+]

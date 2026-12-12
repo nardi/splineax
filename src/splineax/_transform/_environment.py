@@ -12,6 +12,8 @@ from jax.extend.core import Jaxpr, JaxprEqn, Literal, Var
 
 from splineax._transform._equations import JaxprValue
 
+__all__ = ["JaxprEnvironment"]
+
 
 class JaxprEnvironment:
     """Contains the variables that a jaxpr creates and reads during interpretation, and

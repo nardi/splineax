@@ -26,6 +26,16 @@ from ._coloring import (
 )
 from ._protocols import OperatorWithTags
 
+__all__ = [
+    "find_sparsity_pattern_tag",
+    "sparse_indices_sorted",
+    "SparsityPatternTag",
+    "ContentSparsityPatternTag",
+    "IdentitySparsityPatternTag",
+    "select_sparsity_pattern_tag",
+    "create_tag_from_coloring",
+]
+
 
 class _HasRepr:
     """A tag object whose only content is its repr, like the Lineax tags."""

@@ -18,3 +18,17 @@ from ._residual import (
     replace_with_nan_unless_accepted as replace_with_nan_unless_accepted,
 )
 from ._richardson import Richardson as Richardson
+
+__all__ = [
+    "BiCGStabOptions",
+    "CGOptions",
+    "GMRESOptions",
+    "IterativeOptions",
+    "RichardsonOptions",
+    "SupportedIterativeOptions",
+    "check_vector_structure",
+    "compute_convergence_threshold",
+    "compute_residual_norm",
+    "replace_with_nan_unless_accepted",
+    "Richardson",
+]

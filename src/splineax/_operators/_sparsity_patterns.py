@@ -37,6 +37,23 @@ from ._sparsity_pattern_tags import (
     select_sparsity_pattern_tag,
 )
 
+__all__ = [
+    "create_sparsity_pattern_tag",
+    "SparsityPatternLike",
+    "TaggedOperator",
+    "PatternSource",
+    "read_sparsity_pattern",
+    "read_concrete_sparsity_pattern",
+    "SparsityPatternCoordinates",
+    "SparseMatrixCoordinates",
+    "compare_transposed_patterns",
+    "NotTransposed",
+    "AlignedTranspose",
+    "ReorderedTranspose",
+    "select_upper_triangle",
+    "UpperTriangleSelection",
+]
+
 PatternSource = (
     BCOO | BCSR | SparseLinearOperator | SparsityPattern | ColoredPattern | np.ndarray
 )

@@ -38,6 +38,8 @@ from splineax._transform.primitives import (
     thread_linear_solve,
 )
 
+__all__ = ["StateThreadingInterpreter"]
+
 _INLINE_PRIMITIVES = frozenset({"pjit", "jit", "closed_call", "core_call"})
 """The higher-order primitives whose body the interpreter inlines.
 

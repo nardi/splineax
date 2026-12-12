@@ -17,6 +17,8 @@ from splineax._profiling._context import pop_profile, push_profile
 from splineax._profiling._record import ProfileRecord
 from splineax._profiling._render import render_profile
 
+__all__ = ["SolveProfile", "create_solve_profile", "profile_solves"]
+
 # Generic operations that begin a new state-sequence when grouping the log.
 _SEQUENCE_STARTS = frozenset({"init", "init_symbolic"})
 

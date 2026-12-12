@@ -22,6 +22,8 @@ from splineax._solvers.hybrid._state import DirectStateT
 from splineax._solvers.iterative import compute_residual_norm
 from splineax._typing import SolverOptions
 
+__all__ = ["iterate_with_factorization"]
+
 
 def iterate_with_factorization(
     direct: SparseLinearSolver[DirectStateT],

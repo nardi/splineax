@@ -20,6 +20,13 @@ from splineax._solvers.iterative import (
     SupportedIterativeOptions,
 )
 
+__all__ = [
+    "IterativeRefinementSettings",
+    "HybridSettings",
+    "IterativeRefinement",
+    "create_hybrid_from_settings",
+]
+
 
 class IterativeRefinementSettings(eqx.Module):
     """The `tol` and `max_steps` arguments that `IterativeRefinement` accepts, without a

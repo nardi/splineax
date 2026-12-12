@@ -22,6 +22,8 @@ from lineax import AbstractLinearOperator
 from splineax._profiling import record_operation
 from splineax._typing import SolverOptions
 
+__all__ = ["conditional_update", "select_pytree", "skip_unless"]
+
 _StateT = TypeVar("_StateT")
 _TreeT = TypeVar("_TreeT")
 

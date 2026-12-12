@@ -70,6 +70,8 @@ from splineax._solvers.iterative import (
 )
 from splineax._typing import SolverOptions, SolveStatistics
 
+__all__ = ["HybridDirectIterative"]
+
 
 class HybridDirectIterative(AbstractLinearSolver[HybridState[DirectStateT]]):
     """A combination of a direct solver and an iterative solver, which uses the

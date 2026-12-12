@@ -35,7 +35,7 @@ from splineax import (
 )
 from splineax._devices import is_cuda_backend_available
 from splineax._solvers import SparseLinearSolver
-from splineax._solvers._auto import _AutoDispatch
+from splineax._solvers._auto import AutoDispatch
 from splineax._solvers.direct import KLUState, is_cudss_available, is_pardiso_available
 from splineax._solvers.hybrid import HybridState
 
@@ -90,7 +90,7 @@ def test_dispatch_prefers_pardiso_on_cpu_with_x64(
     enabled and `pardiso-mkl-jax` is installed."""
     operator = make_operator(SQUARE_MATRIX)
     with jax.enable_x64(True):
-        assert isinstance(_AutoDispatch().select_solver(operator), Pardiso)
+        assert isinstance(AutoDispatch().select_solver(operator), Pardiso)
 
 
 @pytest.mark.cpu_only
@@ -102,7 +102,7 @@ def test_dispatch_falls_back_to_klu_when_pardiso_unavailable(
     monkeypatch.setattr(_auto_module, "is_pardiso_available", lambda: False)
     operator = make_operator(SQUARE_MATRIX)
     with jax.enable_x64(True):
-        assert isinstance(_AutoDispatch().select_solver(operator), KLU)
+        assert isinstance(AutoDispatch().select_solver(operator), KLU)
 
 
 @pytest.mark.cpu_only
@@ -114,7 +114,7 @@ def test_dispatch_falls_back_to_spsolve_on_cpu_without_x64(
     monkeypatch.setattr(_auto_module, "is_pardiso_available", lambda: True)
     operator = make_operator(SQUARE_MATRIX)
     with jax.enable_x64(False):
-        assert isinstance(_AutoDispatch().select_solver(operator), Spsolve)
+        assert isinstance(AutoDispatch().select_solver(operator), Spsolve)
 
 
 def test_dispatch_platform_override(
@@ -133,18 +133,14 @@ def test_dispatch_platform_override(
         CuDSS if is_cudss_available() and is_cuda_backend_available() else Spsolve
     )
     with jax.enable_x64(True):
+        assert isinstance(AutoDispatch(platform="cpu").select_solver(operator), Pardiso)
         assert isinstance(
-            _AutoDispatch(platform="cpu").select_solver(operator), Pardiso
-        )
-        assert isinstance(
-            _AutoDispatch(platform="gpu").select_solver(operator), gpu_expected
+            AutoDispatch(platform="gpu").select_solver(operator), gpu_expected
         )
     with jax.enable_x64(False):
+        assert isinstance(AutoDispatch(platform="cpu").select_solver(operator), Spsolve)
         assert isinstance(
-            _AutoDispatch(platform="cpu").select_solver(operator), Spsolve
-        )
-        assert isinstance(
-            _AutoDispatch(platform="gpu").select_solver(operator), gpu_expected
+            AutoDispatch(platform="gpu").select_solver(operator), gpu_expected
         )
 
 
@@ -166,7 +162,7 @@ def test_dispatch_prefers_cudss_on_gpu(
     )
     operator = make_operator(SQUARE_MATRIX)
     with jax.enable_x64(False):
-        assert isinstance(_AutoDispatch(platform="gpu").select_solver(operator), CuDSS)
+        assert isinstance(AutoDispatch(platform="gpu").select_solver(operator), CuDSS)
 
 
 @pytest.mark.parametrize("diagnostics", [False, True])
@@ -186,7 +182,7 @@ def test_auto_passes_diagnostics_to_cudss(
     plain = AutoSparseLinearSolver(
         platform="gpu", iterative=False, diagnostics=diagnostics
     ).select_solver(operator)
-    assert isinstance(plain, _AutoDispatch)
+    assert isinstance(plain, AutoDispatch)
     selected = plain.select_solver(operator)
     assert isinstance(selected, CuDSS)
     assert selected.diagnostics is diagnostics
@@ -194,7 +190,7 @@ def test_auto_passes_diagnostics_to_cudss(
     refined = AutoSparseLinearSolver(platform="gpu", diagnostics=diagnostics)
     hybrid = refined.select_solver(operator)
     assert isinstance(hybrid, HybridDirectIterative)
-    assert isinstance(hybrid.direct, _AutoDispatch)
+    assert isinstance(hybrid.direct, AutoDispatch)
     assert hybrid.direct.diagnostics is diagnostics
 
 
@@ -206,7 +202,7 @@ def test_dispatch_falls_back_to_spsolve_when_cudss_unavailable(
     monkeypatch.setattr(_auto_module, "is_cudss_available", lambda: False)
     monkeypatch.setattr(_devices_module, "is_cuda_backend_available", lambda: True)
     operator = make_operator(SQUARE_MATRIX)
-    assert isinstance(_AutoDispatch(platform="gpu").select_solver(operator), Spsolve)
+    assert isinstance(AutoDispatch(platform="gpu").select_solver(operator), Spsolve)
 
 
 def test_dispatch_falls_back_to_spsolve_on_rocm(
@@ -218,7 +214,7 @@ def test_dispatch_falls_back_to_spsolve_on_rocm(
     monkeypatch.setattr(_auto_module, "is_cudss_available", lambda: True)
     monkeypatch.setattr(_devices_module, "is_cuda_backend_available", lambda: False)
     operator = make_operator(SQUARE_MATRIX)
-    assert isinstance(_AutoDispatch(platform="gpu").select_solver(operator), Spsolve)
+    assert isinstance(AutoDispatch(platform="gpu").select_solver(operator), Spsolve)
 
 
 @pytest.mark.cpu_only
@@ -233,7 +229,7 @@ def test_dispatch_cpu_unaffected_by_cudss_availability(
     monkeypatch.setattr(_devices_module, "is_cuda_backend_available", lambda: True)
     operator = make_operator(SQUARE_MATRIX)
     with jax.enable_x64(True):
-        assert isinstance(_AutoDispatch().select_solver(operator), Pardiso)
+        assert isinstance(AutoDispatch().select_solver(operator), Pardiso)
 
 
 def test_select_solver_returns_exact_solver_with_refinement(
@@ -246,10 +242,10 @@ def test_select_solver_returns_exact_solver_with_refinement(
     with jax.enable_x64(True):
         refined = AutoSparseLinearSolver().select_solver(operator)
         assert isinstance(refined, HybridDirectIterative)
-        assert isinstance(refined.direct, _AutoDispatch)
+        assert isinstance(refined.direct, AutoDispatch)
 
         plain = AutoSparseLinearSolver(iterative=False).select_solver(operator)
-        assert isinstance(plain, _AutoDispatch)
+        assert isinstance(plain, AutoDispatch)
 
 
 def test_auto_solve_matches_numpy(
@@ -308,7 +304,7 @@ def test_auto_falls_back_to_klu_for_complex_when_pardiso_chosen(
         # Disable refinement so the state is the chosen direct solver's own, which this
         # test inspects to confirm the complex fallback landed on `KLU`.
         solver = AutoSparseLinearSolver(iterative=False)
-        assert isinstance(_AutoDispatch().select_solver(operator), Pardiso)
+        assert isinstance(AutoDispatch().select_solver(operator), Pardiso)
 
         state = solver.init(operator, {})
         assert isinstance(state, KLUState)

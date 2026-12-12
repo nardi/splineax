@@ -35,6 +35,8 @@ from splineax._solvers._tangents import (
 )
 from splineax._typing import SolverOptions
 
+__all__ = ["linear_solve"]
+
 _StateT = TypeVar("_StateT")
 """The type that the `linear_solve` argument `state` has."""
 

@@ -8,6 +8,8 @@ The class is in a separate module, because `_protocols.py`, the direct solvers a
 import equinox as eqx
 from jaxtyping import Array, Bool, Integer
 
+__all__ = ["SolverDiagnostics"]
+
 
 class SolverDiagnostics(eqx.Module):
     """The values that a solver reports about the factorization in its solver state.

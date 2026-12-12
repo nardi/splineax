@@ -8,6 +8,8 @@ subpackage uses them.
 
 from typing import Any
 
+__all__ = ["SolverOptions", "SolveStatistics"]
+
 SolverOptions = dict[str, Any]
 """The `options` that a Lineax solve receives.
 

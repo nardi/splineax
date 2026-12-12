@@ -22,6 +22,14 @@ from splineax._profiling import (
     record_operation,
 )
 
+__all__ = [
+    "collect_profile_inputs",
+    "record_init",
+    "record_unchanged_update",
+    "record_reused_update",
+    "record_rebuilt_update",
+]
+
 
 def collect_profile_inputs(
     pattern: PatternSource | ContentSparsityPatternTag | AbstractLinearOperator,

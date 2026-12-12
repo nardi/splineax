@@ -20,6 +20,18 @@ from ._control_flow import thread_while as thread_while
 from ._linear_solve import thread_batched_linear_solve as thread_batched_linear_solve
 from ._linear_solve import thread_linear_solve as thread_linear_solve
 
+__all__ = [
+    "thread_custom_jvp_call",
+    "thread_custom_vjp_call",
+    "thread_remat",
+    "thread_cond",
+    "thread_scan",
+    "thread_while",
+    "thread_batched_linear_solve",
+    "thread_linear_solve",
+    "PRIMITIVE_THREADERS",
+]
+
 PRIMITIVE_THREADERS: Mapping[str, PrimitiveThreader] = {
     "cond": thread_cond,
     "scan": thread_scan,

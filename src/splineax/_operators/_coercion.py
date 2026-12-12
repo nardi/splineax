@@ -25,6 +25,13 @@ from ._sparsity_pattern_tags import (
 from ._sparsity_patterns import TaggedOperator
 from ._tagged import materialise_as_bcoo
 
+__all__ = [
+    "convert_to_sparse_operator",
+    "prepare_solver_state_operator",
+    "shares_values",
+    "create_operator_from_sparsity_pattern",
+]
+
 
 def convert_to_sparse_operator(
     operator: AbstractLinearOperator, solver_name: str

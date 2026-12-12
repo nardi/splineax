@@ -14,6 +14,15 @@ import numpy as np
 from jax._src.ad_util import SymbolicZero  # noqa: PLC2701
 from jaxtyping import Array, PyTree
 
+__all__ = [
+    "create_symbolic_zero_tangents",
+    "has_tangent",
+    "check_zero_tangent",
+    "create_zero_tangent_array",
+    "instantiate_tangent",
+    "replace_symbolic_zeros_with_none",
+]
+
 
 def create_symbolic_zero_tangents(primal: PyTree) -> PyTree:
     """Return a tangent pytree for `primal` with a `SymbolicZero` for each array leaf.

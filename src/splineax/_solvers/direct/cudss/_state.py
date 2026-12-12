@@ -31,6 +31,8 @@ from splineax._solvers.direct.cudss._ordering import (
     select_ordered_leaves,
 )
 
+__all__ = ["CuDSSState", "CuDSSNumericFactorization", "read_diagnostics"]
+
 if TYPE_CHECKING:
     from spineax.cudss import FactorToken
 
