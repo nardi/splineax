@@ -27,11 +27,11 @@ from splineax import (
     ProfileRecord,
     Spsolve,
 )
-from splineax.operators._sparsity_pattern_tags import (
+from splineax._operators._sparsity_pattern_tags import (
     ContentSparsityPatternTag,
     select_sparsity_pattern_tag,
 )
-from splineax.solvers.direct._pardiso import is_pardiso_available
+from splineax._solvers.direct._pardiso import is_pardiso_available
 
 
 class OperatorFactory(Protocol):

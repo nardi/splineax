@@ -14,115 +14,119 @@ import typing
 
 from jax._src.deprecations import deprecation_getattr
 
-from .operators import (
+# `import splineax` also imports these modules, so that `splineax.solvers.KLU` works
+# without a separate import, as it did when they were packages.
+from . import operators as operators
+from . import solvers as solvers
+from ._operators import (
     BCOOLinearOperator as BCOOLinearOperator,
 )
-from .operators import (
+from ._operators import (
     BCSRLinearOperator as BCSRLinearOperator,
 )
-from .operators import (
+from ._operators import (
     JacobianDirection as JacobianDirection,
 )
-from .operators import (
+from ._operators import (
     create_sparsity_coloring_tag as create_sparsity_coloring_tag,
 )
-from .operators import (
+from ._operators import (
     create_sparsity_pattern_tag as create_sparsity_pattern_tag,
 )
-from .operators import (
+from ._operators import (
     find_sparsity_pattern_tag as find_sparsity_pattern_tag,
 )
-from .operators import (
+from ._operators import (
     materialise_as_bcoo as materialise_as_bcoo,
 )
-from .operators import (
+from ._operators import (
     sparse_indices_sorted as sparse_indices_sorted,
 )
-from .profiling import (
+from ._profiling import (
     ProfileRecord as ProfileRecord,
 )
-from .profiling import (
+from ._profiling import (
     SolveProfile as SolveProfile,
 )
-from .profiling import (
+from ._profiling import (
     create_solve_profile as create_solve_profile,
 )
-from .profiling import (
+from ._profiling import (
     profile_solves as profile_solves,
 )
-from .solvers import (
+from ._solvers import (
     KLU as KLU,
 )
-from .solvers import (
+from ._solvers import (
     AutoSparseLinearSolver as AutoSparseLinearSolver,
 )
-from .solvers import (
+from ._solvers import (
     BiCGStabOptions as BiCGStabOptions,
 )
-from .solvers import (
+from ._solvers import (
     CGOptions as CGOptions,
 )
-from .solvers import (
+from ._solvers import (
     CuDSS as CuDSS,
 )
-from .solvers import (
+from ._solvers import (
     FactorizationReuseOptions as FactorizationReuseOptions,
 )
-from .solvers import (
+from ._solvers import (
     GMRESOptions as GMRESOptions,
 )
-from .solvers import (
+from ._solvers import (
     HybridDirectIterative as HybridDirectIterative,
 )
-from .solvers import (
+from ._solvers import (
     HybridSettings as HybridSettings,
 )
-from .solvers import (
+from ._solvers import (
     HybridState as HybridState,
 )
-from .solvers import (
+from ._solvers import (
     IterativeOptions as IterativeOptions,
 )
-from .solvers import (
+from ._solvers import (
     IterativeRefinement as IterativeRefinement,
 )
-from .solvers import (
+from ._solvers import (
     IterativeRefinementSettings as IterativeRefinementSettings,
 )
-from .solvers import (
+from ._solvers import (
     Pardiso as Pardiso,
 )
-from .solvers import (
+from ._solvers import (
     PerformanceWarning as PerformanceWarning,
 )
-from .solvers import (
+from ._solvers import (
     Richardson as Richardson,
 )
-from .solvers import (
+from ._solvers import (
     RichardsonOptions as RichardsonOptions,
 )
-from .solvers import (
+from ._solvers import (
     SolutionTrackingSolverState as SolutionTrackingSolverState,
 )
-from .solvers import (
+from ._solvers import (
     SolverDiagnostics as SolverDiagnostics,
 )
-from .solvers import (
+from ._solvers import (
     SparseLinearSolver as SparseLinearSolver,
 )
-from .solvers import (
+from ._solvers import (
     Spsolve as Spsolve,
 )
-from .solvers import (
+from ._solvers import (
     StatefulSolver as StatefulSolver,
 )
-from .solvers import (
+from ._solvers import (
     SupportedIterativeOptions as SupportedIterativeOptions,
 )
-from .solvers import (
+from ._solvers import (
     linear_solve as linear_solve,
 )
-from .transform import (
+from ._transform import (
     thread_solver_state as thread_solver_state,
 )
 
@@ -159,18 +163,18 @@ __getattr__ = deprecation_getattr(__name__, _deprecations)
 
 # The type checker does not read `__getattr__`, so it gets the deprecated names here.
 if typing.TYPE_CHECKING:
-    from .operators import (
+    from ._operators import (
         create_sparsity_coloring_tag as sparsity_coloring_tag,
     )
-    from .operators import (
+    from ._operators import (
         create_sparsity_pattern_tag as sparsity_pattern_tag,
     )
-    from .solvers import (
+    from ._solvers import (
         FactorizationReuseOptions as ReuseOptions,
     )
-    from .solvers import (
+    from ._solvers import (
         SolutionTrackingSolverState as TrackingSolverState,
     )
-    from .transform import (
+    from ._transform import (
         thread_solver_state as stateful_solve_transform,
     )
