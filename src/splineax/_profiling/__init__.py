@@ -29,6 +29,8 @@ callbacks. A function that `jax.jit` compiled while a profile was active keeps i
 callbacks. Such a function is slower when it runs with no profile active.
 
 The package imports nothing from `splineax`, so that every solver module can import it.
+The package is private. `splineax` re-exports its public names, and the package also
+re-exports the recording functions that the solvers use.
 """
 
 from ._context import profiling_active as profiling_active

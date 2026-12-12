@@ -6,7 +6,8 @@ matrix from `jax.experimental.sparse`. A tag from `create_sparsity_pattern_tag` 
 `create_sparsity_coloring_tag` gives a `lineax.JacobianLinearOperator` or
 `lineax.FunctionLinearOperator` a sparsity pattern, so that a sparse solver can
 materialize and factorize it. The package does not import `splineax._solvers`, so each
-solver module can import it.
+solver module can import it. The package is private. `splineax` re-exports its public
+names, and the package also re-exports the helpers that `splineax._solvers` uses.
 """
 
 from ._bcoo import BCOOLinearOperator as BCOOLinearOperator

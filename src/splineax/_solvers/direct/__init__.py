@@ -2,7 +2,9 @@
 
 A direct solver factorizes the matrix and solves with the factors. Each direct solver
 calls a native library through a JAX extension. The steps that more than one direct
-solver uses, such as symbolic analysis reuse, are in separate modules in this package.
+solver uses, such as symbolic analysis reuse, are in separate modules in this package. The package
+re-exports the functions that `hybrid` uses, and the solver states that
+`AutoSparseLinearSolver` uses.
 """
 
 from ._klu import KLU as KLU

@@ -6,7 +6,8 @@ The solver `update` method adapts the state to a new operator, and keeps the sym
 analysis or the factorization where the new operator allows it. `linear_solve` solves
 with such a state and returns the updated state. The direct solvers are in the `direct`
 subpackage, the iterative solvers are in `iterative` and `HybridDirectIterative` is in
-`hybrid`. This package re-exports their public names.
+`hybrid`. The package is private. It re-exports the names that `splineax`,
+`splineax.solvers` and `splineax._transform` use.
 """
 
 from splineax._operators import PerformanceWarning as PerformanceWarning

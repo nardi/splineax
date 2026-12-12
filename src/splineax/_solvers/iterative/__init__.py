@@ -2,7 +2,8 @@
 iterative solver `HybridDirectIterative` runs.
 
 The package contains no factorization code. `HybridDirectIterative` in the `hybrid`
-package combines these iterative solvers with a direct solver.
+package combines these iterative solvers with a direct solver, and uses the residual
+functions that this package re-exports.
 """
 
 from ._options import BiCGStabOptions as BiCGStabOptions

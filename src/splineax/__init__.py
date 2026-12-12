@@ -1,13 +1,20 @@
 """Sparse linear solvers and sparse linear operators for JAX and Lineax.
 
-The subpackage `operators` contains Lineax operator classes that wrap JAX BCOO/BCSR, and
-tags for expressing an operator has a certain sparse structure (which can be used on e.g.
-`JacobianLinearOperator`). The solvers in `solvers` wrap various direct sparse solver
-libraries that can solve using these sparse operators, and additionally have some
-higher-level solvers on top (e.g. iterative refinement). The `transform` subpackage
-provides a convenience layer for interacting with existing Lineax code, and `profiling`
-provides tooling to visualize which lower-level operations the solvers execute. The
-top-level namespace re-exports the full public API for convenience.
+This package contains the public API. The code is in four private packages, and this
+package re-exports their public names.
+
+`_operators` contains Lineax operators for the BCOO and BCSR formats of
+`jax.experimental.sparse`, and the sparsity pattern tags that give another operator a
+sparse structure. `_solvers` contains `linear_solve` and the splineax solvers. The
+direct solvers call sparse solver libraries, and `HybridDirectIterative` combines a
+direct solver with an iterative solver. `_transform` contains `thread_solver_state`,
+which adds a solver state to existing Lineax code. `_profiling` contains `SolveProfile`,
+which records the operations that the solvers perform.
+
+Each private package re-exports the names that the other packages import. The module
+`solvers` contains the option enums of `CuDSS` and `Spsolve`, which this package does
+not export. The modules `operators` and `solvers` also contain the deprecated import
+paths of version 0.4.2.
 """
 
 import typing
