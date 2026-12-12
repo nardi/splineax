@@ -16,7 +16,7 @@ from lineax import (
     AbstractLinearOperator,
 )
 
-from splineax._operators._coercion import prepare_solver_state_operator
+from splineax._operators import prepare_solver_state_operator
 from splineax._solvers._diagnostics import SolverDiagnostics
 from splineax._solvers._protocols import SolutionTrackingSolverState
 

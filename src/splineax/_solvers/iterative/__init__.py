@@ -11,4 +11,10 @@ from ._options import GMRESOptions as GMRESOptions
 from ._options import IterativeOptions as IterativeOptions
 from ._options import RichardsonOptions as RichardsonOptions
 from ._options import SupportedIterativeOptions as SupportedIterativeOptions
+from ._residual import check_vector_structure as check_vector_structure
+from ._residual import compute_convergence_threshold as compute_convergence_threshold
+from ._residual import compute_residual_norm as compute_residual_norm
+from ._residual import (
+    replace_with_nan_unless_accepted as replace_with_nan_unless_accepted,
+)
 from ._richardson import Richardson as Richardson

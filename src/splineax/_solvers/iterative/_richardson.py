@@ -14,8 +14,8 @@ from lineax._solution import RESULTS
 from lineax._solve import AbstractLinearSolver
 from lineax._solver.misc import preconditioner_and_y0
 
-from splineax._operators._coercion import prepare_solver_state_operator
-from splineax._profiling._recording import record_operation
+from splineax._operators import prepare_solver_state_operator
+from splineax._profiling import record_operation
 from splineax._solvers.iterative._residual import (
     add_trees,
     compute_convergence_threshold,

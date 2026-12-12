@@ -36,16 +36,15 @@ from lineax._misc import inexact_asarray
 from lineax._solution import RESULTS
 from lineax._solve import AbstractLinearSolver
 
-from splineax._operators._coercion import prepare_solver_state_operator
-from splineax._operators._sparsity_patterns import SparsityPatternLike
-from splineax._profiling._recording import compute_scope, record_operation
+from splineax._operators import SparsityPatternLike, prepare_solver_state_operator
+from splineax._profiling import compute_scope, record_operation
 from splineax._solvers._control_flow import (
     conditional_update,
     select_pytree,
     skip_unless,
 )
 from splineax._solvers._protocols import SparseLinearSolver
-from splineax._solvers.direct._validation import check_numeric_factorization
+from splineax._solvers.direct import check_numeric_factorization
 from splineax._solvers.hybrid._factorization_reuse import (
     FactorizationReuseDisabled,
     FactorizationReuseOptions,
@@ -60,12 +59,10 @@ from splineax._solvers.hybrid._state import (
     HybridState,
     create_initial_hybrid_state,
 )
-from splineax._solvers.iterative._options import (
+from splineax._solvers.iterative import (
     CGOptions,
     GMRESOptions,
     SupportedIterativeOptions,
-)
-from splineax._solvers.iterative._residual import (
     check_vector_structure,
     compute_convergence_threshold,
     compute_residual_norm,

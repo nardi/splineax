@@ -29,20 +29,20 @@ from lineax._solver.misc import (
 
 from splineax._devices import ensure_device_platform
 from splineax._dtypes import is_complex_dtype
-from splineax._operators._coercion import convert_to_sparse_operator
-from splineax._operators._sparse_formats import COOArrays, extract_coo_arrays
-from splineax._operators._sparsity_pattern_tags import find_sparsity_pattern_tag
-from splineax._operators._sparsity_patterns import (
+from splineax._operators import (
     AlignedTranspose,
+    COOArrays,
     NotTransposed,
     ReorderedTranspose,
     SparsityPatternLike,
     compare_transposed_patterns,
+    convert_to_sparse_operator,
     create_sparsity_pattern_tag,
+    extract_coo_arrays,
+    find_sparsity_pattern_tag,
     read_sparsity_pattern,
 )
-from splineax._profiling._record import ProfileFields
-from splineax._profiling._recording import compute_scope, record_operation
+from splineax._profiling import ProfileFields, compute_scope, record_operation
 from splineax._solvers._diagnostics import SolverDiagnostics
 from splineax._solvers._prepared_solve import update_then_compute
 from splineax._solvers.direct._factorization_tokens import (

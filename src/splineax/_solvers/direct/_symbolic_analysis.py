@@ -12,17 +12,15 @@ import equinox as eqx
 import jax.numpy as jnp
 from lineax import AbstractLinearOperator
 
-from splineax._operators._coercion import (
+from splineax._operators import (
+    AlignedTranspose,
+    ContentSparsityPatternTag,
+    ReorderedTranspose,
     convert_to_sparse_operator,
     create_operator_from_sparsity_pattern,
     shares_values,
 )
-from splineax._operators._sparsity_pattern_tags import ContentSparsityPatternTag
-from splineax._operators._sparsity_patterns import (
-    AlignedTranspose,
-    ReorderedTranspose,
-)
-from splineax._profiling._recording import record_operation
+from splineax._profiling import record_operation
 from splineax._singleton import Singleton
 from splineax._solvers.direct._operation_records import collect_profile_inputs
 from splineax._typing import SolverOptions

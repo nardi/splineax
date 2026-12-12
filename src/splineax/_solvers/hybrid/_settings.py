@@ -14,7 +14,7 @@ from splineax._solvers._protocols import SparseLinearSolver
 from splineax._solvers.hybrid._factorization_reuse import FactorizationReuseOptions
 from splineax._solvers.hybrid._solver import HybridDirectIterative
 from splineax._solvers.hybrid._state import DirectStateT
-from splineax._solvers.iterative._options import (
+from splineax._solvers.iterative import (
     GMRESOptions,
     RichardsonOptions,
     SupportedIterativeOptions,

@@ -24,8 +24,6 @@ from jax.experimental.sparse import BCOO
 import splineax as splx
 import splineax._devices as _devices_module
 import splineax._solvers._auto as _auto_module
-import splineax._solvers.direct._pardiso as _pardiso_module
-import splineax._solvers.direct.cudss._binding as _cudss_binding_module
 from splineax import (
     KLU,
     AutoSparseLinearSolver,
@@ -38,10 +36,8 @@ from splineax import (
 from splineax._devices import is_cuda_backend_available
 from splineax._solvers import SparseLinearSolver
 from splineax._solvers._auto import _AutoDispatch
-from splineax._solvers.direct._klu import KLUState
-from splineax._solvers.direct._pardiso import is_pardiso_available
-from splineax._solvers.direct.cudss._binding import is_cudss_available
-from splineax._solvers.hybrid._state import HybridState
+from splineax._solvers.direct import KLUState, is_cudss_available, is_pardiso_available
+from splineax._solvers.hybrid import HybridState
 
 from ..conftest import (
     INDEFINITE_MATRIX,
@@ -67,7 +63,9 @@ def pardiso_installed(monkeypatch: pytest.MonkeyPatch) -> None:
     environment-independent (the point of monkeypatching at all) with both.
     """
     monkeypatch.setattr(_auto_module, "is_pardiso_available", lambda: True)
-    monkeypatch.setattr(_pardiso_module, "is_pardiso_available", lambda: True)
+    monkeypatch.setattr(
+        "splineax._solvers.direct._pardiso.is_pardiso_available", lambda: True
+    )
 
 
 @pytest.mark.cpu_only
@@ -163,7 +161,9 @@ def test_dispatch_prefers_cudss_on_gpu(
     """
     monkeypatch.setattr(_auto_module, "is_cudss_available", lambda: True)
     monkeypatch.setattr(_devices_module, "is_cuda_backend_available", lambda: True)
-    monkeypatch.setattr(_cudss_binding_module, "is_cudss_available", lambda: True)
+    monkeypatch.setattr(
+        "splineax._solvers.direct.cudss._binding.is_cudss_available", lambda: True
+    )
     operator = make_operator(SQUARE_MATRIX)
     with jax.enable_x64(False):
         assert isinstance(_AutoDispatch(platform="gpu").select_solver(operator), CuDSS)
@@ -179,7 +179,9 @@ def test_auto_passes_diagnostics_to_cudss(
     selects, with and without an iterative solver."""
     monkeypatch.setattr(_auto_module, "is_cudss_available", lambda: True)
     monkeypatch.setattr(_devices_module, "is_cuda_backend_available", lambda: True)
-    monkeypatch.setattr(_cudss_binding_module, "is_cudss_available", lambda: True)
+    monkeypatch.setattr(
+        "splineax._solvers.direct.cudss._binding.is_cudss_available", lambda: True
+    )
     operator = make_operator(SQUARE_MATRIX)
     plain = AutoSparseLinearSolver(
         platform="gpu", iterative=False, diagnostics=diagnostics

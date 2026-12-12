@@ -31,7 +31,15 @@ callbacks. Such a function is slower when it runs with no profile active.
 The package imports nothing from `splineax`, so that every solver module can import it.
 """
 
+from ._context import profiling_active as profiling_active
+from ._record import ProfileFields as ProfileFields
 from ._record import ProfileRecord as ProfileRecord
+from ._record import ProfileValue as ProfileValue
+from ._recording import EventRecord as EventRecord
+from ._recording import compute_scope as compute_scope
+from ._recording import hash_sparsity_pattern as hash_sparsity_pattern
+from ._recording import record_event as record_event
+from ._recording import record_operation as record_operation
 from ._solve_profile import SolveProfile as SolveProfile
 from ._solve_profile import create_solve_profile as create_solve_profile
 from ._solve_profile import profile_solves as profile_solves

@@ -27,20 +27,18 @@ from lineax._solver.misc import (
 
 from splineax._devices import ensure_device_platform
 from splineax._dtypes import is_complex_dtype
-from splineax._operators._coercion import convert_to_sparse_operator
-from splineax._operators._sparse_formats import (
+from splineax._operators import (
     CSRArrays,
+    SparsityPatternLike,
     convert_sparsity_pattern_to_csr,
+    convert_to_sparse_operator,
+    create_sparsity_pattern_tag,
     extract_csr_arrays,
+    find_sparsity_pattern_tag,
     sort_to_bcsr,
     transpose_bcsr,
 )
-from splineax._operators._sparsity_pattern_tags import find_sparsity_pattern_tag
-from splineax._operators._sparsity_patterns import (
-    SparsityPatternLike,
-    create_sparsity_pattern_tag,
-)
-from splineax._profiling._recording import compute_scope
+from splineax._profiling import compute_scope
 from splineax._solvers._diagnostics import SolverDiagnostics
 from splineax._solvers._prepared_solve import update_then_compute
 from splineax._solvers.direct._operation_records import (

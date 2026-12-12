@@ -26,11 +26,14 @@ from lineax._solver.misc import (
     unravel_solution,
 )
 
-from splineax._operators._coercion import convert_to_sparse_operator
-from splineax._operators._sparse_formats import sort_to_bcsr, transpose_bcsr
-from splineax._operators._sparsity_pattern_tags import find_sparsity_pattern_tag
-from splineax._operators._sparsity_patterns import SparsityPatternLike
-from splineax._profiling._recording import (
+from splineax._operators import (
+    SparsityPatternLike,
+    convert_to_sparse_operator,
+    find_sparsity_pattern_tag,
+    sort_to_bcsr,
+    transpose_bcsr,
+)
+from splineax._profiling import (
     EventRecord,
     compute_scope,
     record_event,

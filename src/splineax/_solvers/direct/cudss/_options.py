@@ -10,7 +10,7 @@ from enum import IntEnum
 import lineax as lx
 from lineax import AbstractLinearOperator
 
-from splineax._operators._sparsity_patterns import SparsityPatternLike
+from splineax._operators import SparsityPatternLike
 
 # cuDSS always reads both matrix triangles, because `BCOO` and `BCSR` operators
 # store both. See `select_matrix_type_id`.

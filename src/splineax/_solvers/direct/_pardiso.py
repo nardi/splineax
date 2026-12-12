@@ -32,30 +32,26 @@ from lineax._solver.misc import (
 
 from splineax._devices import ensure_device_platform
 from splineax._dtypes import is_complex_dtype
-from splineax._operators._coercion import convert_to_sparse_operator
-from splineax._operators._sparse_formats import (
-    CSRArrays,
-    extract_csr_arrays,
-    gather_upper_triangle,
-    sort_to_bcsr,
-)
-from splineax._operators._sparsity_pattern_tags import (
-    ContentSparsityPatternTag,
-    find_sparsity_pattern_tag,
-)
-from splineax._operators._sparsity_patterns import (
+from splineax._operators import (
     AlignedTranspose,
+    ContentSparsityPatternTag,
+    CSRArrays,
     NotTransposed,
     ReorderedTranspose,
     SparsityPatternLike,
     compare_transposed_patterns,
+    convert_to_sparse_operator,
     create_sparsity_pattern_tag,
+    extract_csr_arrays,
+    find_sparsity_pattern_tag,
+    gather_upper_triangle,
     read_sparsity_pattern,
     select_upper_triangle,
+    sort_to_bcsr,
 )
-from splineax._profiling._record import ProfileFields
-from splineax._profiling._recording import (
+from splineax._profiling import (
     EventRecord,
+    ProfileFields,
     compute_scope,
     record_event,
     record_operation,

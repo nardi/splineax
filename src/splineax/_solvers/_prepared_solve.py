@@ -14,7 +14,7 @@ from lineax import AbstractLinearOperator, AbstractLinearSolver
 from lineax import linear_solve as _lx_linear_solve
 from lineax._solution import RESULTS, Solution
 
-from splineax._profiling._context import profiling_active
+from splineax._profiling import profiling_active
 from splineax._solvers._protocols import StatefulSolver
 from splineax._typing import SolverOptions, SolveStatistics
 

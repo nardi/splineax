@@ -13,9 +13,9 @@ import jax.numpy as jnp
 from jaxtyping import Array, Bool, Integer
 from lineax import AbstractLinearOperator
 
-from splineax._operators._sparsity_pattern_tags import find_sparsity_pattern_tag
+from splineax._operators import find_sparsity_pattern_tag
 from splineax._singleton import Singleton
-from splineax._solvers.direct._symbolic_analysis import (
+from splineax._solvers.direct import (
     SymbolicAnalysisReusable,
     check_symbolic_analysis_reuse,
 )

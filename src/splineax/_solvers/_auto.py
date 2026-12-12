@@ -17,21 +17,26 @@ from lineax._solution import RESULTS
 from lineax._solve import AbstractLinearSolver
 
 from splineax import _devices
-from splineax._operators._sparsity_patterns import SparsityPatternLike
+from splineax._operators import SparsityPatternLike
 from splineax._solvers._protocols import SolutionTrackingSolverState, SparseLinearSolver
-from splineax._typing import SolverOptions, SolveStatistics
-
-from .direct._klu import KLU, KLUState
-from .direct._pardiso import Pardiso, PardisoState, is_pardiso_available
-from .direct._spsolve import Spsolve, SpsolveState
-from .direct.cudss._binding import is_cudss_available
-from .direct.cudss._solver import CuDSS
-from .direct.cudss._state import CuDSSState
-from .hybrid._settings import (
+from splineax._solvers.direct import (
+    KLU,
+    CuDSS,
+    CuDSSState,
+    KLUState,
+    Pardiso,
+    PardisoState,
+    Spsolve,
+    SpsolveState,
+    is_cudss_available,
+    is_pardiso_available,
+)
+from splineax._solvers.hybrid import (
     HybridSettings,
     IterativeRefinementSettings,
     create_hybrid_from_settings,
 )
+from splineax._typing import SolverOptions, SolveStatistics
 
 _State = KLUState | PardisoState | SpsolveState | CuDSSState
 """The solver state that each direct solver uses, for each direct solver that

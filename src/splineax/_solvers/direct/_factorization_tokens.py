@@ -16,7 +16,7 @@ from entangle_jax import entangle
 from jaxtyping import Array, Integer, PyTree
 from lineax._solution import Solution
 
-from splineax._profiling._recording import record_operation
+from splineax._profiling import record_operation
 
 
 class CountedToken(Protocol):

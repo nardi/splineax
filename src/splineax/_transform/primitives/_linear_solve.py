@@ -14,12 +14,13 @@ from jaxtyping import Array, PyTree
 from lineax import Solution
 from lineax._solution import RESULTS
 
-from splineax._solvers._linear_solve import linear_solve as splineax_linear_solve
-from splineax._solvers._prepared_solve import (
+from splineax._solvers import (
+    StatefulSolver,
+    TrackableState,
     solve_factorization,
     solve_prepared_tangent,
 )
-from splineax._solvers._protocols import StatefulSolver, TrackableState
+from splineax._solvers import linear_solve as splineax_linear_solve
 from splineax._transform._environment import JaxprEnvironment
 from splineax._transform._equations import (
     JaxprArgs,

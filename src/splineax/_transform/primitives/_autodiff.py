@@ -16,7 +16,7 @@ from jax.extend.core import ClosedJaxpr, Jaxpr, JaxprEqn
 from jax.interpreters.ad import Zero
 from jaxtyping import Array
 
-from splineax._solvers._tangents import create_zero_tangent_array
+from splineax._solvers import create_zero_tangent_array
 from splineax._transform._equations import JaxprArgs, JaxprReturn, JaxprValue
 from splineax._transform._jaxprs import (
     contains_selected_linear_solve,

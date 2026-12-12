@@ -9,25 +9,27 @@ subpackage, the iterative solvers are in `iterative` and `HybridDirectIterative`
 `hybrid`. This package re-exports their public names.
 """
 
-from splineax._operators._sparse_formats import PerformanceWarning as PerformanceWarning
-from splineax._operators._sparsity_pattern_tags import (
-    sparse_indices_sorted as sparse_indices_sorted,
-)
+from splineax._operators import PerformanceWarning as PerformanceWarning
+from splineax._operators import sparse_indices_sorted as sparse_indices_sorted
 
 from ._auto import AutoSparseLinearSolver as AutoSparseLinearSolver
 from ._diagnostics import SolverDiagnostics as SolverDiagnostics
 from ._linear_solve import linear_solve as linear_solve
+from ._prepared_solve import solve_factorization as solve_factorization
+from ._prepared_solve import solve_prepared_tangent as solve_prepared_tangent
 from ._protocols import SolutionTrackingSolverState as SolutionTrackingSolverState
 from ._protocols import SparseLinearSolver as SparseLinearSolver
 from ._protocols import StatefulSolver as StatefulSolver
-from .direct._klu import KLU as KLU
-from .direct._pardiso import Pardiso as Pardiso
-from .direct._spsolve import Spsolve as Spsolve
-from .direct._spsolve import SpsolveReordering as SpsolveReordering
-from .direct.cudss import CuDSS as CuDSS
-from .direct.cudss import CuDSSMatrixType as CuDSSMatrixType
-from .direct.cudss import CuDSSMemory as CuDSSMemory
-from .direct.cudss import CuDSSReordering as CuDSSReordering
+from ._protocols import TrackableState as TrackableState
+from ._tangents import create_zero_tangent_array as create_zero_tangent_array
+from .direct import KLU as KLU
+from .direct import CuDSS as CuDSS
+from .direct import CuDSSMatrixType as CuDSSMatrixType
+from .direct import CuDSSMemory as CuDSSMemory
+from .direct import CuDSSReordering as CuDSSReordering
+from .direct import Pardiso as Pardiso
+from .direct import Spsolve as Spsolve
+from .direct import SpsolveReordering as SpsolveReordering
 from .hybrid import FactorizationReuseOptions as FactorizationReuseOptions
 from .hybrid import HybridDirectIterative as HybridDirectIterative
 from .hybrid import HybridSettings as HybridSettings

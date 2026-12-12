@@ -9,16 +9,18 @@ from typing import Protocol, TypeVar
 
 from lineax import AbstractLinearOperator
 
-from splineax._operators._sparsity_pattern_tags import (
+from splineax._operators import (
     ContentSparsityPatternTag,
-    find_sparsity_pattern_tag,
-)
-from splineax._operators._sparsity_patterns import (
     PatternSource,
+    find_sparsity_pattern_tag,
     read_concrete_sparsity_pattern,
 )
-from splineax._profiling._record import ProfileFields, ProfileValue
-from splineax._profiling._recording import hash_sparsity_pattern, record_operation
+from splineax._profiling import (
+    ProfileFields,
+    ProfileValue,
+    hash_sparsity_pattern,
+    record_operation,
+)
 
 
 def collect_profile_inputs(

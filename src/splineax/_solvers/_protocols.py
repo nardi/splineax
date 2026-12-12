@@ -12,7 +12,7 @@ from jaxtyping import Array, PyTree
 from lineax import AbstractLinearOperator
 from lineax._solution import RESULTS
 
-from splineax._operators._sparsity_patterns import SparsityPatternLike
+from splineax._operators import SparsityPatternLike
 from splineax._solvers._diagnostics import SolverDiagnostics
 from splineax._typing import SolverOptions, SolveStatistics
 

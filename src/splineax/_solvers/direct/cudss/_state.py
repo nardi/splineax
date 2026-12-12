@@ -20,7 +20,7 @@ from lineax import AbstractLinearOperator
 from lineax._solver.misc import PackedStructures
 
 from splineax._dtypes import is_complex_dtype
-from splineax._profiling._recording import EventRecord, record_event
+from splineax._profiling import EventRecord, record_event
 from splineax._solvers._diagnostics import SolverDiagnostics
 from splineax._solvers.direct._factorization_tokens import create_solution_witness
 from splineax._solvers.direct._symbolic_analysis import SymbolicAnalysisOnly

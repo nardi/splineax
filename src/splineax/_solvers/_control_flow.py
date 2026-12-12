@@ -19,7 +19,7 @@ import numpy as np
 from jaxtyping import Array, Bool, Integer, PyTree
 from lineax import AbstractLinearOperator
 
-from splineax._profiling._recording import record_operation
+from splineax._profiling import record_operation
 from splineax._typing import SolverOptions
 
 _StateT = TypeVar("_StateT")

@@ -17,7 +17,7 @@ import jax
 import jax.numpy as jnp
 from jaxtyping import Array, Bool, Float
 
-from splineax._profiling._record import ProfileFields
+from splineax._profiling import ProfileFields
 
 REFACTORIZATION_RCOND_FLOOR = 1e-8
 """The reciprocal condition number estimate below which a refactorization is replaced by

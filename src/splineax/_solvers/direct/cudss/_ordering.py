@@ -17,9 +17,7 @@ import jax.numpy as jnp
 import jax.tree_util as jtu
 from jaxtyping import Array, ArrayLike, Integer, PyTree, Shaped
 
-from splineax._profiling._context import profiling_active
-from splineax._profiling._record import ProfileFields
-from splineax._profiling._recording import record_operation
+from splineax._profiling import ProfileFields, profiling_active, record_operation
 
 
 @runtime_checkable

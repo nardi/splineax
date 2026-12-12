@@ -20,7 +20,7 @@ import jax
 import jax.core
 from jaxtyping import PyTree
 
-from splineax._solvers._protocols import StatefulSolver
+from splineax._solvers import StatefulSolver
 from splineax._transform._equations import SolverFilter
 from splineax._transform._solver_state import NoSolverState
 from splineax._transform._staging import StagingCache

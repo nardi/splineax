@@ -12,13 +12,11 @@ from jax.experimental.sparse import BCSR
 
 import splineax as splx
 from splineax import BCOOLinearOperator, BCSRLinearOperator
-from splineax._operators._sparsity_pattern_tags import (
-    find_sparsity_pattern_tag,
-)
-from splineax._operators._sparsity_patterns import (
+from splineax._operators import (
     AlignedTranspose,
     ReorderedTranspose,
     compare_transposed_patterns,
+    find_sparsity_pattern_tag,
 )
 from splineax._solvers.direct._symbolic_analysis import (
     SymbolicAnalysisOnly,
