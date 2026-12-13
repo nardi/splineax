@@ -140,8 +140,8 @@ stateful API is described in [Stateful solves](../guide/stateful.md).
 
 ## Deprecated names
 
-Version 0.4.3 renamed these public names. The old names still work, but they emit a
-`DeprecationWarning`. Version 0.5.0 will remove them.
+Version 0.4.3 renamed these public names and import paths. The old names still work, but
+they emit a `DeprecationWarning`. Version 0.5.0 will remove them.
 
 | Old name | New name |
 |---|---|
@@ -152,3 +152,4 @@ Version 0.4.3 renamed these public names. The old names still work, but they emi
 | `splineax.TrackingSolverState`, `splineax.solvers.TrackingSolverState` | [`splineax.SolutionTrackingSolverState`][] |
 | `splineax.ReuseOptions`, `splineax.solvers.ReuseOptions` | [`splineax.FactorizationReuseOptions`][] |
 | `splineax.solvers.ReorderingScheme` | [`splineax.solvers.SpsolveReordering`][] |
+| `splineax.operators.X` and `splineax.solvers.X`, for each name `X` that `splineax` exports | `splineax.X` |

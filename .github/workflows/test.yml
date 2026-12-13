@@ -52,3 +52,7 @@ jobs:
 
       - name: Type check
         run: uv run ty check
+
+      # The `pytest` job does not record coverage, so this check skips `PM015`.
+      - name: Check the PresMod convention
+        run: uvx presmod@0.1.0 check

@@ -16,8 +16,8 @@ import numpy as np
 import pytest
 from jax.experimental.sparse import BCSR
 
-import splineax.solvers.direct.cudss._binding as _binding_module
-import splineax.solvers.direct.cudss._solver as _solver_module
+import splineax._solvers.direct.cudss._binding as _binding_module
+import splineax._solvers.direct.cudss._solver as _solver_module
 
 
 class FakeFactorToken(eqx.Module):

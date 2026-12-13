@@ -18,7 +18,7 @@ import jax
 import pytest
 
 import splineax._devices as _devices_module
-import splineax.solvers._auto as _auto_module
+import splineax._solvers._auto as _auto_module
 
 from ..fake_cudss import FakeCuDSS
 
@@ -41,7 +41,11 @@ def _written_script(filename: str) -> str:
 
 @pytest.mark.parametrize("cell", _code_cells())
 def test_notebook_cells_are_valid_python(cell: str) -> None:
-    """Each code cell parses, if the `%%writefile` and `%` magics are removed."""
+    """Each notebook code cell is valid Python.
+
+    A code cell parses with `ast.parse` after the lines that start with `%` are removed.
+    These lines are the `%%writefile` magic and the other `%` magics.
+    """
     lines = [line for line in cell.splitlines() if not line.startswith("%")]
     ast.parse("\n".join(lines))
 
@@ -52,7 +56,13 @@ def test_sanity_check_passes_on_a_fake_gpu(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """The sanity check cell selects `CuDSS` with `AutoSparseLinearSolver`."""
+    """The sanity check passes on a fake GPU.
+
+    The sanity check cell selects `CuDSS` with `AutoSparseLinearSolver`. The script runs
+    with a backend that reports `gpu` and with the fake cuDSS. It prints "iterative
+    refinement around CuDSS" and "cuDSS is installed, selected, and solving on this
+    GPU." The solve reaches the fake cuDSS, which records factorize and solve calls.
+    """
     monkeypatch.setattr(jax, "default_backend", lambda: "gpu")
     monkeypatch.setattr(_auto_module, "is_cudss_available", lambda: True)
     monkeypatch.setattr(_devices_module, "is_cuda_backend_available", lambda: True)
@@ -71,7 +81,12 @@ def test_sanity_check_passes_on_a_fake_gpu(
 def test_sanity_check_fails_without_cudss(
     fake_cudss: FakeCuDSS, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """The assert of the cell fails if `Auto` selects another solver."""
+    """The sanity check fails without cuDSS.
+
+    The assert of the cell fails if `AutoSparseLinearSolver` selects another solver. The
+    test makes `is_cudss_available` return false. The script then raises an
+    `AssertionError` with the message "expected CuDSS".
+    """
     del fake_cudss
     monkeypatch.setattr(_auto_module, "is_cudss_available", lambda: False)
     script = tmp_path / SANITY_CHECK_FILE
