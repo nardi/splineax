@@ -68,358 +68,395 @@ def pardiso_installed(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
-@pytest.mark.cpu_only
-def test_auto_passes_the_inner_diagnostics(pardiso: Pardiso) -> None:
-    """`AutoSparseLinearSolver` reports the diagnostics of the chosen solver.
+class TestSolve:
+    """`AutoSparseLinearSolver` solves like the solver it selects.
 
-    A solve with `AutoSparseLinearSolver` on an indefinite symmetric matrix returns the
-    inertia of that matrix. The `positive` and `negative` counts in the stats equal the
-    counts that `compute_inertia` returns.
+    The selected solver gives the dense solution and supports the stateful API.
     """
-    solution, state = splx.linear_solve(
-        create_symmetric_operator(INDEFINITE_MATRIX),
-        create_diagnostics_right_hand_side(INDEFINITE_MATRIX),
-        AutoSparseLinearSolver(),
-    )
-    state.release()
-    positive, negative = compute_inertia(INDEFINITE_MATRIX)
-    assert read_count(solution.stats["diagnostics"].positive) == positive
-    assert read_count(solution.stats["diagnostics"].negative) == negative
 
+    def test_auto_solve_matches_numpy(
+        self, make_operator: OperatorFactory, enable_x64: None
+    ) -> None:
+        """`AutoSparseLinearSolver` solutions match a dense reference.
 
-@pytest.mark.cpu_only
-def test_dispatch_prefers_pardiso_on_cpu_with_x64(
-    make_operator: OperatorFactory, pardiso_installed: None
-) -> None:
-    """`AutoDispatch` selects `Pardiso` on CPU with x64.
-
-    Without a platform override, `AutoDispatch` selects `Pardiso` on CPU when x64 is
-    enabled. The dispatch needs `pardiso-mkl-jax` to be installed, which the
-    `pardiso_installed` fixture simulates.
-    """
-    operator = make_operator(SQUARE_MATRIX)
-    with jax.enable_x64(True):
-        assert isinstance(AutoDispatch().select_solver(operator), Pardiso)
-
-
-@pytest.mark.cpu_only
-def test_dispatch_falls_back_to_klu_when_pardiso_unavailable(
-    make_operator: OperatorFactory, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """`AutoDispatch` selects `KLU` when `Pardiso` is unavailable.
-
-    The test patches `is_pardiso_available` to return `False`, which simulates a missing
-    `pardiso-mkl-jax`. On CPU with x64 enabled, `AutoDispatch` then selects `KLU`.
-    """
-    monkeypatch.setattr(_auto_module, "is_pardiso_available", lambda: False)
-    operator = make_operator(SQUARE_MATRIX)
-    with jax.enable_x64(True):
-        assert isinstance(AutoDispatch().select_solver(operator), KLU)
-
-
-@pytest.mark.cpu_only
-def test_dispatch_falls_back_to_spsolve_on_cpu_without_x64(
-    make_operator: OperatorFactory, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """`AutoDispatch` selects `Spsolve` on CPU without x64.
-
-    `Pardiso` and `KLU` are double precision only. When x64 is disabled, `AutoDispatch`
-    therefore selects `Spsolve` on CPU, even if `is_pardiso_available` returns `True`.
-    """
-    monkeypatch.setattr(_auto_module, "is_pardiso_available", lambda: True)
-    operator = make_operator(SQUARE_MATRIX)
-    with jax.enable_x64(False):
-        assert isinstance(AutoDispatch().select_solver(operator), Spsolve)
-
-
-def test_dispatch_platform_override(
-    make_operator: OperatorFactory, pardiso_installed: None
-) -> None:
-    """An explicit platform selects the matching direct solver.
-
-    `AutoDispatch` with `platform="cpu"` selects `Pardiso` with x64 and `Spsolve`
-    without x64. With `platform="gpu"`, it selects `CuDSS` on a machine that can run it
-    and `Spsolve` elsewhere. The `"gpu"` branch does not depend on x64. The expected GPU
-    solver comes from the two predicates that `_chosen_solver` checks. No solve runs, so
-    neither a GPU nor a CPU backend is required.
-    """
-    operator = make_operator(SQUARE_MATRIX)
-    gpu_expected = (
-        CuDSS if is_cudss_available() and is_cuda_backend_available() else Spsolve
-    )
-    with jax.enable_x64(True):
-        assert isinstance(AutoDispatch(platform="cpu").select_solver(operator), Pardiso)
-        assert isinstance(
-            AutoDispatch(platform="gpu").select_solver(operator), gpu_expected
-        )
-    with jax.enable_x64(False):
-        assert isinstance(AutoDispatch(platform="cpu").select_solver(operator), Spsolve)
-        assert isinstance(
-            AutoDispatch(platform="gpu").select_solver(operator), gpu_expected
-        )
-
-
-def test_dispatch_prefers_cudss_on_gpu(
-    make_operator: OperatorFactory, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """`AutoDispatch` selects `CuDSS` on the GPU platform.
-
-    With `platform="gpu"` and cuDSS available, `AutoDispatch` selects `CuDSS` with x64
-    disabled. This case needs no x64, unlike `Pardiso` and `KLU`. The test patches the
-    availability check that gates the dispatch branch and the check that
-    `CuDSS.__init__` calls in the cuDSS binding. cuDSS is not installed on a CPU test
-    machine, so both patches are required for the construction to succeed.
-    """
-    monkeypatch.setattr(_auto_module, "is_cudss_available", lambda: True)
-    monkeypatch.setattr(_devices_module, "is_cuda_backend_available", lambda: True)
-    monkeypatch.setattr(
-        "splineax._solvers.direct.cudss._binding.is_cudss_available", lambda: True
-    )
-    operator = make_operator(SQUARE_MATRIX)
-    with jax.enable_x64(False):
-        assert isinstance(AutoDispatch(platform="gpu").select_solver(operator), CuDSS)
-
-
-@pytest.mark.parametrize("diagnostics", [False, True])
-def test_auto_passes_diagnostics_to_cudss(
-    make_operator: OperatorFactory,
-    monkeypatch: pytest.MonkeyPatch,
-    diagnostics: bool,
-) -> None:
-    """`AutoSparseLinearSolver` passes `diagnostics` to `CuDSS`.
-
-    The test runs with `diagnostics` set to `False` and to `True`, and it patches the
-    availability checks so that the `"gpu"` platform selects `CuDSS`. With
-    `iterative=False`, the selected `CuDSS` has the same `diagnostics` value. By
-    default, the `HybridDirectIterative` solver contains an `AutoDispatch` that has this
-    value.
-    """
-    monkeypatch.setattr(_auto_module, "is_cudss_available", lambda: True)
-    monkeypatch.setattr(_devices_module, "is_cuda_backend_available", lambda: True)
-    monkeypatch.setattr(
-        "splineax._solvers.direct.cudss._binding.is_cudss_available", lambda: True
-    )
-    operator = make_operator(SQUARE_MATRIX)
-    plain = AutoSparseLinearSolver(
-        platform="gpu", iterative=False, diagnostics=diagnostics
-    ).select_solver(operator)
-    assert isinstance(plain, AutoDispatch)
-    selected = plain.select_solver(operator)
-    assert isinstance(selected, CuDSS)
-    assert selected.diagnostics is diagnostics
-
-    refined = AutoSparseLinearSolver(platform="gpu", diagnostics=diagnostics)
-    hybrid = refined.select_solver(operator)
-    assert isinstance(hybrid, HybridDirectIterative)
-    assert isinstance(hybrid.direct, AutoDispatch)
-    assert hybrid.direct.diagnostics is diagnostics
-
-
-def test_dispatch_falls_back_to_spsolve_when_cudss_unavailable(
-    make_operator: OperatorFactory, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """`AutoDispatch` selects `Spsolve` on a GPU without cuDSS.
-
-    A CUDA device is visible, but the optional cuDSS dependency is not installed. With
-    `platform="gpu"`, `AutoDispatch` then selects `Spsolve`.
-    """
-    monkeypatch.setattr(_auto_module, "is_cudss_available", lambda: False)
-    monkeypatch.setattr(_devices_module, "is_cuda_backend_available", lambda: True)
-    operator = make_operator(SQUARE_MATRIX)
-    assert isinstance(AutoDispatch(platform="gpu").select_solver(operator), Spsolve)
-
-
-def test_dispatch_falls_back_to_spsolve_on_rocm(
-    make_operator: OperatorFactory, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """`AutoDispatch` selects `Spsolve` on ROCm.
-
-    A ROCm GPU also reports the platform `"gpu"`, but it has no CUDA device. `spineax`
-    registers its FFI targets only on the CUDA platform. Hence `AutoDispatch` selects
-    `Spsolve` and not `CuDSS`, even when cuDSS is installed.
-    """
-    monkeypatch.setattr(_auto_module, "is_cudss_available", lambda: True)
-    monkeypatch.setattr(_devices_module, "is_cuda_backend_available", lambda: False)
-    operator = make_operator(SQUARE_MATRIX)
-    assert isinstance(AutoDispatch(platform="gpu").select_solver(operator), Spsolve)
-
-
-@pytest.mark.cpu_only
-def test_dispatch_cpu_unaffected_by_cudss_availability(
-    make_operator: OperatorFactory,
-    monkeypatch: pytest.MonkeyPatch,
-    pardiso_installed: None,
-) -> None:
-    """The CPU dispatch ignores the availability of `CuDSS`.
-
-    `Pardiso` stays the choice on CPU with x64 enabled, whatever cuDSS and the CUDA
-    backend report.
-    """
-    monkeypatch.setattr(_auto_module, "is_cudss_available", lambda: True)
-    monkeypatch.setattr(_devices_module, "is_cuda_backend_available", lambda: True)
-    operator = make_operator(SQUARE_MATRIX)
-    with jax.enable_x64(True):
-        assert isinstance(AutoDispatch().select_solver(operator), Pardiso)
-
-
-def test_select_solver_returns_exact_solver_with_refinement(
-    make_operator: OperatorFactory, pardiso_installed: None
-) -> None:
-    """`select_solver` returns the solver that runs.
-
-    By default, `AutoSparseLinearSolver.select_solver` returns a `HybridDirectIterative`
-    that contains the chosen direct solver as an `AutoDispatch`. With `iterative=False`,
-    it returns the `AutoDispatch` itself.
-    """
-    operator = make_operator(SQUARE_MATRIX)
-    with jax.enable_x64(True):
-        refined = AutoSparseLinearSolver().select_solver(operator)
-        assert isinstance(refined, HybridDirectIterative)
-        assert isinstance(refined.direct, AutoDispatch)
-
-        plain = AutoSparseLinearSolver(iterative=False).select_solver(operator)
-        assert isinstance(plain, AutoDispatch)
-
-
-def test_auto_solve_matches_numpy(
-    make_operator: OperatorFactory, enable_x64: None
-) -> None:
-    """`AutoSparseLinearSolver` solutions match a dense reference.
-
-    A solve with `AutoSparseLinearSolver` returns a solution within an absolute
-    tolerance of `1e-5` of the dense solution from `jnp.linalg.solve`.
-    """
-    operator = make_operator(SQUARE_MATRIX)
-    solution = lx.linear_solve(
-        operator, RIGHT_HAND_SIDE, solver=AutoSparseLinearSolver()
-    ).value
-    expected = jnp.linalg.solve(np.asarray(SQUARE_MATRIX), np.asarray(RIGHT_HAND_SIDE))
-    assert jnp.allclose(solution, expected, atol=1e-5)
-
-
-def test_auto_stateful_api_solves_and_releases(
-    make_operator: OperatorFactory, enable_x64: None
-) -> None:
-    """`AutoSparseLinearSolver` supports the whole stateful API.
-
-    The stateful API covers `init_symbolic`, `update`, `release`, and the tuple that
-    `splineax.linear_solve` returns. The solution from `splineax.linear_solve` matches
-    the dense solution. A state from `init_symbolic` and `update` also gives the dense
-    solution.
-    """
-    operator = make_operator(SQUARE_MATRIX)
-    solver = AutoSparseLinearSolver()
-    expected = jnp.linalg.solve(np.asarray(SQUARE_MATRIX), np.asarray(RIGHT_HAND_SIDE))
-
-    solution, state = splx.linear_solve(operator, RIGHT_HAND_SIDE, solver)
-    assert jnp.allclose(solution.value, expected, atol=1e-5)
-    state.release()
-
-    symbolic_state = solver.update(
-        solver.init_symbolic(BCOO.fromdense(SQUARE_MATRIX)), operator
-    )
-    reused = lx.linear_solve(
-        operator, RIGHT_HAND_SIDE, solver=solver, state=symbolic_state
-    ).value
-    symbolic_state.release()
-    assert jnp.allclose(reused, expected, atol=1e-5)
-
-
-@pytest.mark.cpu_only
-def test_auto_falls_back_to_klu_for_complex_when_pardiso_chosen(
-    make_operator: OperatorFactory, pardiso_installed: None
-) -> None:
-    """`AutoSparseLinearSolver` uses `KLU` for a complex operator.
-
-    `pardiso_mkl_jax` does not support complex matrices. If `AutoDispatch` selects
-    `Pardiso` for a complex operator, `init` returns a `KLUState` instead. The state
-    after `update` is also a `KLUState`, so every later call on that state uses `KLU`.
-    Both solves match the dense solution. The test sets `iterative=False`, so that the
-    state is the state of the direct solver.
-    """
-    with jax.enable_x64(True):
-        # Built inside the block: `.astype(jnp.complex128)` outside it would truncate to
-        # complex64, since x64 is not enabled yet at that point.
-        complex_matrix = SQUARE_MATRIX.astype(jnp.complex128) * (1 + 1j)
-        right_hand_side = RIGHT_HAND_SIDE.astype(jnp.complex128)
-        operator = make_operator(complex_matrix)
-        expected = jnp.linalg.solve(
-            np.asarray(complex_matrix), np.asarray(right_hand_side)
-        )
-
-        # Disable refinement so the state is the chosen direct solver's own, which this
-        # test inspects to confirm the complex fallback landed on `KLU`.
-        solver = AutoSparseLinearSolver(iterative=False)
-        assert isinstance(AutoDispatch().select_solver(operator), Pardiso)
-
-        state = solver.init(operator, {})
-        assert isinstance(state, KLUState)
+        A solve with `AutoSparseLinearSolver` returns a solution within an absolute
+        tolerance of `1e-5` of the dense solution from `jnp.linalg.solve`.
+        """
+        operator = make_operator(SQUARE_MATRIX)
         solution = lx.linear_solve(
-            operator, right_hand_side, solver=solver, state=state
+            operator, RIGHT_HAND_SIDE, solver=AutoSparseLinearSolver()
         ).value
+        expected = jnp.linalg.solve(
+            np.asarray(SQUARE_MATRIX), np.asarray(RIGHT_HAND_SIDE)
+        )
         assert jnp.allclose(solution, expected, atol=1e-5)
 
-        updated = solver.update(state, operator)
-        assert isinstance(updated, KLUState)
+    def test_auto_stateful_api_solves_and_releases(
+        self, make_operator: OperatorFactory, enable_x64: None
+    ) -> None:
+        """`AutoSparseLinearSolver` supports the whole stateful API.
+
+        The stateful API covers `init_symbolic`, `update`, `release`, and the tuple that
+        `splineax.linear_solve` returns. The solution from `splineax.linear_solve`
+        matches the dense solution. A state from `init_symbolic` and `update` also gives
+        the dense solution.
+        """
+        operator = make_operator(SQUARE_MATRIX)
+        solver = AutoSparseLinearSolver()
+        expected = jnp.linalg.solve(
+            np.asarray(SQUARE_MATRIX), np.asarray(RIGHT_HAND_SIDE)
+        )
+
+        solution, state = splx.linear_solve(operator, RIGHT_HAND_SIDE, solver)
+        assert jnp.allclose(solution.value, expected, atol=1e-5)
+        state.release()
+
+        symbolic_state = solver.update(
+            solver.init_symbolic(BCOO.fromdense(SQUARE_MATRIX)), operator
+        )
         reused = lx.linear_solve(
-            operator, right_hand_side, solver=solver, state=updated
+            operator, RIGHT_HAND_SIDE, solver=solver, state=symbolic_state
         ).value
-        updated.release()
+        symbolic_state.release()
         assert jnp.allclose(reused, expected, atol=1e-5)
 
+    def test_solvers_satisfy_sparse_linear_solver_protocol(
+        self,
+    ) -> None:
+        """All solvers satisfy the `SparseLinearSolver` protocol.
 
-def test_auto_applies_iterative_refinement_by_default(
-    make_operator: OperatorFactory, enable_x64: None
-) -> None:
-    """`AutoSparseLinearSolver` applies iterative refinement by default.
+        The check uses `isinstance`, so the protocol applies structurally and the
+        solvers need no base class. The test covers `KLU`, `Spsolve`,
+        `AutoSparseLinearSolver` and `HybridDirectIterative`. It also covers `Pardiso`
+        and `CuDSS` if each is available.
+        """
+        assert isinstance(KLU(), SparseLinearSolver)
+        assert isinstance(Spsolve(), SparseLinearSolver)
+        assert isinstance(AutoSparseLinearSolver(), SparseLinearSolver)
+        assert isinstance(HybridDirectIterative(KLU()), SparseLinearSolver)
+        if is_pardiso_available():
+            assert isinstance(Pardiso(), SparseLinearSolver)
+        if is_cudss_available():
+            assert isinstance(CuDSS(), SparseLinearSolver)
 
-    The state from `init` is then a `HybridState`. With `iterative=False`, `init`
-    returns the state of the chosen solver, which is not a `HybridState`.
+
+class TestCpuDispatch:
+    """`AutoDispatch` selects a CPU solver from the installed packages.
+
+    `Pardiso` is the first choice, then `KLU`, then `Spsolve`.
     """
-    operator = make_operator(SQUARE_MATRIX)
 
-    refined = AutoSparseLinearSolver().init(operator, {})
-    assert isinstance(refined, HybridState)
+    @pytest.mark.cpu_only
+    def test_dispatch_prefers_pardiso_on_cpu_with_x64(
+        self, make_operator: OperatorFactory, pardiso_installed: None
+    ) -> None:
+        """`AutoDispatch` selects `Pardiso` on CPU with x64.
 
-    plain = AutoSparseLinearSolver(iterative=False).init(operator, {})
-    assert not isinstance(plain, HybridState)
+        Without a platform override, `AutoDispatch` selects `Pardiso` on CPU when x64 is
+        enabled. The dispatch needs `pardiso-mkl-jax` to be installed, which the
+        `pardiso_installed` fixture simulates.
+        """
+        operator = make_operator(SQUARE_MATRIX)
+        with jax.enable_x64(True):
+            assert isinstance(AutoDispatch().select_solver(operator), Pardiso)
+
+    @pytest.mark.cpu_only
+    def test_dispatch_falls_back_to_klu_when_pardiso_unavailable(
+        self, make_operator: OperatorFactory, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """`AutoDispatch` selects `KLU` when `Pardiso` is unavailable.
+
+        The test patches `is_pardiso_available` to return `False`, which simulates a
+        missing `pardiso-mkl-jax`. On CPU with x64 enabled, `AutoDispatch` then selects
+        `KLU`.
+        """
+        monkeypatch.setattr(_auto_module, "is_pardiso_available", lambda: False)
+        operator = make_operator(SQUARE_MATRIX)
+        with jax.enable_x64(True):
+            assert isinstance(AutoDispatch().select_solver(operator), KLU)
+
+    @pytest.mark.cpu_only
+    def test_dispatch_falls_back_to_spsolve_on_cpu_without_x64(
+        self, make_operator: OperatorFactory, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """`AutoDispatch` selects `Spsolve` on CPU without x64.
+
+        `Pardiso` and `KLU` are double precision only. When x64 is disabled,
+        `AutoDispatch` therefore selects `Spsolve` on CPU, even if
+        `is_pardiso_available` returns `True`.
+        """
+        monkeypatch.setattr(_auto_module, "is_pardiso_available", lambda: True)
+        operator = make_operator(SQUARE_MATRIX)
+        with jax.enable_x64(False):
+            assert isinstance(AutoDispatch().select_solver(operator), Spsolve)
+
+    @pytest.mark.cpu_only
+    def test_auto_falls_back_to_klu_for_complex_when_pardiso_chosen(
+        self, make_operator: OperatorFactory, pardiso_installed: None
+    ) -> None:
+        """`AutoSparseLinearSolver` uses `KLU` for a complex operator.
+
+        `pardiso_mkl_jax` does not support complex matrices. If `AutoDispatch` selects
+        `Pardiso` for a complex operator, `init` returns a `KLUState` instead. The state
+        after `update` is also a `KLUState`, so every later call on that state uses
+        `KLU`. Both solves match the dense solution. The test sets `iterative=False`, so
+        that the state is the state of the direct solver.
+        """
+        with jax.enable_x64(True):
+            # Built inside the block: `.astype(jnp.complex128)` outside it would
+            # truncate to complex64, since x64 is not enabled yet at that point.
+            complex_matrix = SQUARE_MATRIX.astype(jnp.complex128) * (1 + 1j)
+            right_hand_side = RIGHT_HAND_SIDE.astype(jnp.complex128)
+            operator = make_operator(complex_matrix)
+            expected = jnp.linalg.solve(
+                np.asarray(complex_matrix), np.asarray(right_hand_side)
+            )
+
+            # Disable refinement so the state is the chosen direct solver's own, which
+            # this test inspects to confirm the complex fallback landed on `KLU`.
+            solver = AutoSparseLinearSolver(iterative=False)
+            assert isinstance(AutoDispatch().select_solver(operator), Pardiso)
+
+            state = solver.init(operator, {})
+            assert isinstance(state, KLUState)
+            solution = lx.linear_solve(
+                operator, right_hand_side, solver=solver, state=state
+            ).value
+            assert jnp.allclose(solution, expected, atol=1e-5)
+
+            updated = solver.update(state, operator)
+            assert isinstance(updated, KLUState)
+            reused = lx.linear_solve(
+                operator, right_hand_side, solver=solver, state=updated
+            ).value
+            updated.release()
+            assert jnp.allclose(reused, expected, atol=1e-5)
+
+    def test_dispatch_platform_override(
+        self, make_operator: OperatorFactory, pardiso_installed: None
+    ) -> None:
+        """An explicit platform selects the matching direct solver.
+
+        `AutoDispatch` with `platform="cpu"` selects `Pardiso` with x64 and `Spsolve`
+        without x64. With `platform="gpu"`, it selects `CuDSS` on a machine that can run
+        it and `Spsolve` elsewhere. The `"gpu"` branch does not depend on x64. The
+        expected GPU solver comes from the two predicates that `_chosen_solver` checks.
+        No solve runs, so neither a GPU nor a CPU backend is required.
+        """
+        operator = make_operator(SQUARE_MATRIX)
+        gpu_expected = (
+            CuDSS if is_cudss_available() and is_cuda_backend_available() else Spsolve
+        )
+        with jax.enable_x64(True):
+            assert isinstance(
+                AutoDispatch(platform="cpu").select_solver(operator), Pardiso
+            )
+            assert isinstance(
+                AutoDispatch(platform="gpu").select_solver(operator), gpu_expected
+            )
+        with jax.enable_x64(False):
+            assert isinstance(
+                AutoDispatch(platform="cpu").select_solver(operator), Spsolve
+            )
+            assert isinstance(
+                AutoDispatch(platform="gpu").select_solver(operator), gpu_expected
+            )
+
+    @pytest.mark.cpu_only
+    def test_dispatch_cpu_unaffected_by_cudss_availability(
+        self,
+        make_operator: OperatorFactory,
+        monkeypatch: pytest.MonkeyPatch,
+        pardiso_installed: None,
+    ) -> None:
+        """The CPU dispatch ignores the availability of `CuDSS`.
+
+        `Pardiso` stays the choice on CPU with x64 enabled, whatever cuDSS and the CUDA
+        backend report.
+        """
+        monkeypatch.setattr(_auto_module, "is_cudss_available", lambda: True)
+        monkeypatch.setattr(_devices_module, "is_cuda_backend_available", lambda: True)
+        operator = make_operator(SQUARE_MATRIX)
+        with jax.enable_x64(True):
+            assert isinstance(AutoDispatch().select_solver(operator), Pardiso)
 
 
-def test_auto_refinement_settings_are_forwarded(
-    make_operator: OperatorFactory, enable_x64: None
-) -> None:
-    """`AutoSparseLinearSolver` passes refinement settings to the solver.
+class TestGpuDispatch:
+    """`AutoDispatch` selects `CuDSS` on a CUDA device.
 
-    An `IterativeRefinementSettings` with `tol=1e-8` and `max_steps=3` reaches the
-    `HybridDirectIterative` that `select_solver` returns. Its `tol` is `1e-8`, and the
-    `max_steps` of its `iterative` solver is 3. The solve with these settings matches
-    the dense solution with an absolute tolerance of `1e-6`.
+    Without `CuDSS` or without a CUDA device, the dispatch selects `Spsolve`.
     """
-    operator = make_operator(SQUARE_MATRIX)
-    settings = IterativeRefinementSettings(tol=1e-8, max_steps=3)
-    solver = AutoSparseLinearSolver(iterative=settings)
-    wrapper = solver.select_solver(operator)
-    assert isinstance(wrapper, HybridDirectIterative)
-    assert wrapper.tol == 1e-8
-    assert wrapper.iterative.max_steps == 3
 
-    expected = jnp.linalg.solve(np.asarray(SQUARE_MATRIX), np.asarray(RIGHT_HAND_SIDE))
-    solution = lx.linear_solve(operator, RIGHT_HAND_SIDE, solver=solver).value
-    assert jnp.allclose(solution, expected, atol=1e-6)
+    def test_dispatch_prefers_cudss_on_gpu(
+        self, make_operator: OperatorFactory, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """`AutoDispatch` selects `CuDSS` on the GPU platform.
+
+        With `platform="gpu"` and cuDSS available, `AutoDispatch` selects `CuDSS` with
+        x64 disabled. This case needs no x64, unlike `Pardiso` and `KLU`. The test
+        patches the availability check that gates the dispatch branch and the check that
+        `CuDSS.__init__` calls in the cuDSS binding. cuDSS is not installed on a CPU
+        test machine, so both patches are required for the construction to succeed.
+        """
+        monkeypatch.setattr(_auto_module, "is_cudss_available", lambda: True)
+        monkeypatch.setattr(_devices_module, "is_cuda_backend_available", lambda: True)
+        monkeypatch.setattr(
+            "splineax._solvers.direct.cudss._binding.is_cudss_available", lambda: True
+        )
+        operator = make_operator(SQUARE_MATRIX)
+        with jax.enable_x64(False):
+            assert isinstance(
+                AutoDispatch(platform="gpu").select_solver(operator), CuDSS
+            )
+
+    def test_dispatch_falls_back_to_spsolve_when_cudss_unavailable(
+        self, make_operator: OperatorFactory, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """`AutoDispatch` selects `Spsolve` on a GPU without cuDSS.
+
+        A CUDA device is visible, but the optional cuDSS dependency is not installed.
+        With `platform="gpu"`, `AutoDispatch` then selects `Spsolve`.
+        """
+        monkeypatch.setattr(_auto_module, "is_cudss_available", lambda: False)
+        monkeypatch.setattr(_devices_module, "is_cuda_backend_available", lambda: True)
+        operator = make_operator(SQUARE_MATRIX)
+        assert isinstance(AutoDispatch(platform="gpu").select_solver(operator), Spsolve)
+
+    def test_dispatch_falls_back_to_spsolve_on_rocm(
+        self, make_operator: OperatorFactory, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """`AutoDispatch` selects `Spsolve` on ROCm.
+
+        A ROCm GPU also reports the platform `"gpu"`, but it has no CUDA device.
+        `spineax` registers its FFI targets only on the CUDA platform. Hence
+        `AutoDispatch` selects `Spsolve` and not `CuDSS`, even when cuDSS is installed.
+        """
+        monkeypatch.setattr(_auto_module, "is_cudss_available", lambda: True)
+        monkeypatch.setattr(_devices_module, "is_cuda_backend_available", lambda: False)
+        operator = make_operator(SQUARE_MATRIX)
+        assert isinstance(AutoDispatch(platform="gpu").select_solver(operator), Spsolve)
 
 
-def test_solvers_satisfy_sparse_linear_solver_protocol() -> None:
-    """All solvers satisfy the `SparseLinearSolver` protocol.
+class TestRefinement:
+    """`AutoSparseLinearSolver` adds iterative refinement.
 
-    The check uses `isinstance`, so the protocol applies structurally and the solvers
-    need no base class. The test covers `KLU`, `Spsolve`, `AutoSparseLinearSolver` and
-    `HybridDirectIterative`. It also covers `Pardiso` and `CuDSS` if each is available.
+    The refinement is on by default, and the settings go to the selected solver.
     """
-    assert isinstance(KLU(), SparseLinearSolver)
-    assert isinstance(Spsolve(), SparseLinearSolver)
-    assert isinstance(AutoSparseLinearSolver(), SparseLinearSolver)
-    assert isinstance(HybridDirectIterative(KLU()), SparseLinearSolver)
-    if is_pardiso_available():
-        assert isinstance(Pardiso(), SparseLinearSolver)
-    if is_cudss_available():
-        assert isinstance(CuDSS(), SparseLinearSolver)
+
+    def test_auto_applies_iterative_refinement_by_default(
+        self, make_operator: OperatorFactory, enable_x64: None
+    ) -> None:
+        """`AutoSparseLinearSolver` applies iterative refinement by default.
+
+        The state from `init` is then a `HybridState`. With `iterative=False`, `init`
+        returns the state of the chosen solver, which is not a `HybridState`.
+        """
+        operator = make_operator(SQUARE_MATRIX)
+
+        refined = AutoSparseLinearSolver().init(operator, {})
+        assert isinstance(refined, HybridState)
+
+        plain = AutoSparseLinearSolver(iterative=False).init(operator, {})
+        assert not isinstance(plain, HybridState)
+
+    def test_auto_refinement_settings_are_forwarded(
+        self, make_operator: OperatorFactory, enable_x64: None
+    ) -> None:
+        """`AutoSparseLinearSolver` passes refinement settings to the solver.
+
+        An `IterativeRefinementSettings` with `tol=1e-8` and `max_steps=3` reaches the
+        `HybridDirectIterative` that `select_solver` returns. Its `tol` is `1e-8`, and
+        the `max_steps` of its `iterative` solver is 3. The solve with these settings
+        matches the dense solution with an absolute tolerance of `1e-6`.
+        """
+        operator = make_operator(SQUARE_MATRIX)
+        settings = IterativeRefinementSettings(tol=1e-8, max_steps=3)
+        solver = AutoSparseLinearSolver(iterative=settings)
+        wrapper = solver.select_solver(operator)
+        assert isinstance(wrapper, HybridDirectIterative)
+        assert wrapper.tol == 1e-8
+        assert wrapper.iterative.max_steps == 3
+
+        expected = jnp.linalg.solve(
+            np.asarray(SQUARE_MATRIX), np.asarray(RIGHT_HAND_SIDE)
+        )
+        solution = lx.linear_solve(operator, RIGHT_HAND_SIDE, solver=solver).value
+        assert jnp.allclose(solution, expected, atol=1e-6)
+
+    def test_select_solver_returns_exact_solver_with_refinement(
+        self, make_operator: OperatorFactory, pardiso_installed: None
+    ) -> None:
+        """`select_solver` returns the solver that runs.
+
+        By default, `AutoSparseLinearSolver.select_solver` returns a
+        `HybridDirectIterative` that contains the chosen direct solver as an
+        `AutoDispatch`. With `iterative=False`, it returns the `AutoDispatch` itself.
+        """
+        operator = make_operator(SQUARE_MATRIX)
+        with jax.enable_x64(True):
+            refined = AutoSparseLinearSolver().select_solver(operator)
+            assert isinstance(refined, HybridDirectIterative)
+            assert isinstance(refined.direct, AutoDispatch)
+
+            plain = AutoSparseLinearSolver(iterative=False).select_solver(operator)
+            assert isinstance(plain, AutoDispatch)
+
+
+class TestDiagnostics:
+    """`AutoSparseLinearSolver` passes on the diagnostics.
+
+    The diagnostics of the selected solver are in the result.
+    """
+
+    @pytest.mark.cpu_only
+    def test_auto_passes_the_inner_diagnostics(self, pardiso: Pardiso) -> None:
+        """`AutoSparseLinearSolver` reports the diagnostics of the chosen solver.
+
+        A solve with `AutoSparseLinearSolver` on an indefinite symmetric matrix returns
+        the inertia of that matrix. The `positive` and `negative` counts in the stats
+        equal the counts that `compute_inertia` returns.
+        """
+        solution, state = splx.linear_solve(
+            create_symmetric_operator(INDEFINITE_MATRIX),
+            create_diagnostics_right_hand_side(INDEFINITE_MATRIX),
+            AutoSparseLinearSolver(),
+        )
+        state.release()
+        positive, negative = compute_inertia(INDEFINITE_MATRIX)
+        assert read_count(solution.stats["diagnostics"].positive) == positive
+        assert read_count(solution.stats["diagnostics"].negative) == negative
+
+    @pytest.mark.parametrize("diagnostics", [False, True])
+    def test_auto_passes_diagnostics_to_cudss(
+        self,
+        make_operator: OperatorFactory,
+        monkeypatch: pytest.MonkeyPatch,
+        diagnostics: bool,
+    ) -> None:
+        """`AutoSparseLinearSolver` passes `diagnostics` to `CuDSS`.
+
+        The test runs with `diagnostics` set to `False` and to `True`, and it patches
+        the availability checks so that the `"gpu"` platform selects `CuDSS`. With
+        `iterative=False`, the selected `CuDSS` has the same `diagnostics` value. By
+        default, the `HybridDirectIterative` solver contains an `AutoDispatch` that has
+        this value.
+        """
+        monkeypatch.setattr(_auto_module, "is_cudss_available", lambda: True)
+        monkeypatch.setattr(_devices_module, "is_cuda_backend_available", lambda: True)
+        monkeypatch.setattr(
+            "splineax._solvers.direct.cudss._binding.is_cudss_available", lambda: True
+        )
+        operator = make_operator(SQUARE_MATRIX)
+        plain = AutoSparseLinearSolver(
+            platform="gpu", iterative=False, diagnostics=diagnostics
+        ).select_solver(operator)
+        assert isinstance(plain, AutoDispatch)
+        selected = plain.select_solver(operator)
+        assert isinstance(selected, CuDSS)
+        assert selected.diagnostics is diagnostics
+
+        refined = AutoSparseLinearSolver(platform="gpu", diagnostics=diagnostics)
+        hybrid = refined.select_solver(operator)
+        assert isinstance(hybrid, HybridDirectIterative)
+        assert isinstance(hybrid.direct, AutoDispatch)
+        assert hybrid.direct.diagnostics is diagnostics
