@@ -17,7 +17,12 @@ from .conftest import banded_function, create_banded_pattern
 
 
 def test_detected_tag_matches_the_known_pattern() -> None:
-    """Detecting the pattern of a function gives the same tag as the known pattern."""
+    """A detected sparsity tag equals the known tag.
+
+    `create_sparsity_coloring_tag` detects the pattern of `banded_function` and gives
+    the same tag as `create_sparsity_pattern_tag` for the known banded pattern. An
+    abstract input of type `jax.ShapeDtypeStruct` gives an equal tag.
+    """
     detected = create_sparsity_coloring_tag(banded_function, jnp.ones(6))
     assert detected == create_sparsity_pattern_tag(create_banded_pattern(6))
     abstract = create_sparsity_coloring_tag(
@@ -27,7 +32,12 @@ def test_detected_tag_matches_the_known_pattern() -> None:
 
 
 def test_detection_ravels_pytrees() -> None:
-    """A function of pytrees is detected on its raveled input and output."""
+    """Detection works for functions of pytrees.
+
+    A function with a dictionary input and a tuple output is detected on its raveled
+    input and output. The detected tag equals the tag of the expected pattern for four
+    inputs and four outputs.
+    """
 
     def function(point: dict[str, jax.Array], args: None) -> tuple[jax.Array, ...]:
         del args
@@ -39,7 +49,11 @@ def test_detection_ravels_pytrees() -> None:
 
 
 def test_traced_pattern_is_rejected() -> None:
-    """A coloring tag needs concrete indices."""
+    """A coloring tag needs a concrete pattern.
+
+    `create_sparsity_coloring_tag` raises a `TypeError` that mentions concrete indices
+    when a `jax.jit` function calls it with a traced `BCOO` matrix.
+    """
 
     @jax.jit
     def build_tag(matrix: BCOO) -> jax.Array:
@@ -51,9 +65,11 @@ def test_traced_pattern_is_rejected() -> None:
 
 
 def test_example_point_replaces_shapes_with_zeros() -> None:
-    """`create_example_point` creates zero arrays for `jax.ShapeDtypeStruct` leaves.
+    """An example point has zeros in place of abstract leaves.
 
-    A leaf that is an array stays an array with the same values.
+    `create_example_point` creates a zero array for each `jax.ShapeDtypeStruct` leaf,
+    with the dtype of the leaf. A leaf that is an array stays an array with the same
+    values.
     """
     point = {
         "abstract": jax.ShapeDtypeStruct((3,), jnp.float32),
@@ -66,16 +82,20 @@ def test_example_point_replaces_shapes_with_zeros() -> None:
 
 
 def test_example_point_converts_integers_to_floating_point() -> None:
-    """An integer leaf is converted to an array with an inexact dtype."""
+    """An example point has no integer leaves.
+
+    `create_example_point` converts an integer leaf to an array with an inexact dtype.
+    """
     example = create_example_point(jnp.array([1, 2]))
     assert jnp.issubdtype(example.dtype, jnp.inexact)
 
 
 def test_flattened_function_maps_a_vector_to_a_vector() -> None:
-    """`flatten_function` ravels the input and the output of a function.
+    """A flattened function maps a flat vector to a flat vector.
 
-    The function of the pytree and the function of the flat vector give the same
-    numbers in the order of the pytree leaves.
+    `flatten_function` ravels the input and the output of a function. The function of
+    the pytree and the function of the flat vector give the same numbers, in the order
+    of the pytree leaves.
     """
 
     def function(point: dict[str, jax.Array]) -> tuple[jax.Array, jax.Array]:

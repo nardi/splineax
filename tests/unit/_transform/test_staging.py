@@ -53,10 +53,12 @@ class _UnhashableSetting:
 
 @pytest.mark.cpu_only
 def test_staging_cache_returns_the_staged_computation_of_a_signature() -> None:
-    """A `StagingCache` stages a call signature once and returns the stored result.
+    """A staging cache returns the staged computation of a signature.
 
-    The staged computation contains the number of output leaves and the structure of the
-    final solver state. A solve creates the state, so the structure has leaves.
+    A `StagingCache` stages a call signature once and returns the stored result. Two
+    `find_staged_computation` calls with one signature return the same object, and the
+    cache holds one entry. The staged computation has one output leaf. A solve creates
+    the final solver state, so the structure of this state has leaves.
     """
     tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
     indices = create_sparse_indices()
@@ -84,7 +86,12 @@ def test_staging_cache_returns_the_staged_computation_of_a_signature() -> None:
 
 @pytest.mark.cpu_only
 def test_caches_the_staged_jaxpr_per_signature() -> None:
-    """Calls with one signature stage once, and a new signature stages again."""
+    """A staged jaxpr is cached for each signature.
+
+    Calls with one signature stage the function once, also if the values of the
+    arguments differ. A call with arrays of the dtype `float32` is a new signature, so
+    it stages the function again. The function is staged two times in total.
+    """
     tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
     indices = create_sparse_indices()
     traces: list[bool] = []
@@ -110,7 +117,12 @@ def test_caches_the_staged_jaxpr_per_signature() -> None:
 
 
 def test_accepts_static_argument_leaves(sparse_solver: SparseSolverCase) -> None:
-    """A tag, a solver, a string and a callable are valid arguments under `jit`."""
+    """Static argument leaves are valid arguments.
+
+    A tag, a solver, a string and a callable are valid arguments of a function that
+    `thread_solver_state` transforms. The output matches the plain function, also when a
+    `jax.jit` function calls the transformed function with these arguments.
+    """
     tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
     function, _ = _static_argument_fn()
     run = thread_solver_state(function)
@@ -139,7 +151,12 @@ def test_accepts_static_argument_leaves(sparse_solver: SparseSolverCase) -> None
 def test_caches_the_staged_jaxpr_per_static_argument(
     sparse_solver: SparseSolverCase,
 ) -> None:
-    """Equal static leaves share a staged jaxpr. A new static value stages again."""
+    """A staged jaxpr is cached for each static argument.
+
+    Equal static leaves share a staged jaxpr. A new static value stages again. A new
+    string stages the function a second time, and the output matches the dense solution.
+    A new callable stages the function a third time.
+    """
     tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
     function, traces = _static_argument_fn()
     run = thread_solver_state(function)
@@ -189,7 +206,12 @@ def test_caches_the_staged_jaxpr_per_static_argument(
 def test_caches_an_unhashable_static_leaf_by_identity(
     sparse_solver: SparseSolverCase,
 ) -> None:
-    """A static leaf that is not hashable shares a staged jaxpr only with itself."""
+    """A staged jaxpr for an unhashable leaf is cached by identity.
+
+    A static leaf that is not hashable shares a staged jaxpr only with itself. Two calls
+    with one instance stage the function once. A call with another instance stages the
+    function again, although the two instances are equal.
+    """
     tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
     function, traces = _static_argument_fn()
     run = thread_solver_state(function)
@@ -226,7 +248,12 @@ def test_caches_an_unhashable_static_leaf_by_identity(
 def test_stages_again_when_a_profile_becomes_active(
     sparse_solver: SparseSolverCase,
 ) -> None:
-    """A jaxpr that was staged without a profile is not used while a profile records."""
+    """A profile that becomes active causes the function to stage again.
+
+    A jaxpr that was staged without a profile is not used while a profile records. After
+    a call without a profile, a call under an active profile stages again, and the
+    profile has one `init` record.
+    """
     tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
     run = thread_solver_state(
         create_two_solve_function(tag, sparse_solver.make_solver())

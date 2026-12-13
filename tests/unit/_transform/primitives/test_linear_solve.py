@@ -1,4 +1,4 @@
-"""Tests for the linear solve handlers in `splineax._transform.primitives._linear_solve`."""
+"""Tests for the handlers in `splineax._transform.primitives._linear_solve`."""
 
 from __future__ import annotations
 
@@ -42,7 +42,8 @@ def test_interpreter_calls_thread_linear_solve_for_each_selected_solve(
 ) -> None:
     """The interpreter calls `thread_linear_solve` for each selected solve.
 
-    The function in this case solves two times, so the handler is called two times.
+    This test solves two times, so the handler is called two times. The output of the
+    transformed function matches the plain function with a tolerance of 1e-8.
     """
     calls: list[JaxprEqn] = []
 
@@ -81,11 +82,12 @@ def test_interpreter_calls_thread_linear_solve_for_each_selected_solve(
 def test_interpreter_calls_thread_batched_linear_solve_for_a_batched_vector(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The interpreter calls `thread_batched_linear_solve` for a solve with a batched
-    vector.
+    """The interpreter calls `thread_batched_linear_solve` for a batched vector.
 
-    The handler returns values, because an earlier solve created the solver state and
-    only the vector is batched.
+    The interpreter calls the handler for a solve with a batched vector. The handler
+    returns values, because an earlier solve created the solver state and only the
+    vector is batched. The test records one call. The batched output matches the plain
+    function.
     """
     results: list[JaxprReturn | None] = []
 
@@ -131,7 +133,11 @@ def test_interpreter_calls_thread_batched_linear_solve_for_a_batched_vector(
 
 @pytest.mark.cpu_only
 def test_reuses_factorization_across_solves() -> None:
-    """Two solves with one pattern give one analysis in the pruned jaxpr."""
+    """Two solves with one pattern share one analysis.
+
+    The pruned jaxpr of the transformed function has one `analyze` equation. The jaxpr
+    of the plain function has two.
+    """
     tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
     fn = create_two_solve_function(tag)
     run = thread_solver_state(fn)
@@ -144,9 +150,13 @@ def test_reuses_factorization_across_solves() -> None:
 
 @pytest.mark.cpu_only
 def test_returned_solution_state_is_the_threaded_state() -> None:
-    """A function that returns the full `Solution`s still analyzes once. Each `Solution`
-    carries the threaded state its solve used, so the `init` `lineax` ran is dead and
-    pruned."""
+    """A function that returns full solutions still analyzes once.
+
+    Each `lineax.Solution` that the function returns carries the threaded state that its
+    solve used. The `init` that `lineax` ran is dead and pruned, so the transformed
+    jaxpr has one `analyze` equation. The values of both solutions match the plain
+    function.
+    """
     tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
     indices = create_sparse_indices()
     solver = splx.KLU()
@@ -171,10 +181,13 @@ def test_returned_solution_state_is_the_threaded_state() -> None:
 
 
 def test_threads_a_solve_that_vmap_batched(sparse_solver: SparseSolverCase) -> None:
-    """A solve with a batched vector uses the factorization of an earlier solve.
+    """A batched solve uses the factorization of an earlier solve.
 
-    Under `jax.vmap` the solve is a batched form of `linear_solve_p`. The transform runs
-    it against the threaded state, so the function analyzes one time.
+    A solve with a batched vector uses the factorization of an earlier solve. Under
+    `jax.vmap` the solve is a batched form of `linear_solve_p`. The transform runs it
+    against the threaded state, so the transformed function analyzes one time. Among the
+    records without a solver name, `init` appears once and `compute` appears twice. The
+    output matches the plain function.
     """
     tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
     solver = sparse_solver.make_solver()
@@ -213,12 +226,14 @@ def test_threads_a_solve_that_vmap_batched(sparse_solver: SparseSolverCase) -> N
 
 @pytest.mark.cpu_only
 def test_explicit_state_is_replaced_for_a_matched_solve() -> None:
-    """A `state=` the function passes to `lineax.linear_solve` is discarded for a
-    threaded solve, and the transform substitutes its own state built from the operator.
+    """The transform replaces an explicit state of a matched solve.
 
-    The function seeds a stale state factored from matrix `a`, then solves matrix `b`.
-    The untransformed run reuses that stale factorization and returns `a`'s solution.
-    The transform ignores the stale state, updates to `b`, and returns `b`'s solution.
+    The transform replaces the `state` argument of a threaded solve. The traced function
+    seeds a stale state that is factored from the first matrix, and then solves the
+    second matrix. The untransformed run reuses the stale factorization and returns the
+    solution of the first matrix. The transform builds its own state from the operator
+    and ignores the stale state. It updates the state to the second matrix and returns
+    the solution of the second matrix.
     """
     indices = create_sparse_indices()
     tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
@@ -249,11 +264,12 @@ def test_explicit_state_is_replaced_for_a_matched_solve() -> None:
 
 
 def test_explicit_state_survives_an_unthreaded_solve() -> None:
-    """A `state=` on a solve the filter skips passes through untouched, so the transform
-    leaves a stale dense factorization in place and returns the same as the plain run.
+    """An explicit state of an unthreaded solve passes through.
 
-    This is the counterpart to a threaded solve, where the same stale state is
-    discarded.
+    A `state` argument on a solve that the filter skips passes through untouched. The
+    transform leaves a stale dense factorization in place, and the result matches the
+    plain run and the solution of the first matrix. A threaded solve is the counterpart,
+    because it discards the same stale state.
     """
     matrix_a = np.asarray(DENSE_MATRIX)
     matrix_b = 2.0 * matrix_a

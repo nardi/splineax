@@ -16,9 +16,11 @@ from splineax.solvers import (
 
 
 def test_solver_options_have_no_deprecation_warning() -> None:
-    """The solver options are only at this path, so they emit no warning.
+    """The solver options emit no deprecation warning.
 
-    The top-level package does not export them.
+    The solver options are only at the path `splineax.solvers`, so reading them emits no
+    warning. The test checks `CuDSSMatrixType`, `CuDSSMemory`, `CuDSSReordering` and
+    `SpsolveReordering`. The top-level package does not export them.
     """
     with warnings.catch_warnings():
         warnings.simplefilter("error")
@@ -41,9 +43,12 @@ def test_solver_options_have_no_deprecation_warning() -> None:
 def test_deprecated_path_returns_the_top_level_object(
     old_name: str, new_name: str
 ) -> None:
-    """A deprecated path returns the top-level object and emits a warning.
+    """A deprecated import path returns the top-level object.
 
-    The lookup is cached, so the test clears the cache before it reads the name.
+    Reading a deprecated name from `splineax.operators` returns the object with the new
+    name from `splineax`. The read emits a `DeprecationWarning` that tells the reader to
+    use the new name. The lookup is cached, so the test clears the cache before it reads
+    the name.
     """
     splineax.solvers.__getattr__.cache_clear()
     with pytest.warns(DeprecationWarning, match=f"Use splineax.{new_name}"):
@@ -52,7 +57,13 @@ def test_deprecated_path_returns_the_top_level_object(
 
 
 def test_reordering_scheme_points_to_spsolve_reordering() -> None:
-    """`ReorderingScheme` is deprecated in favor of `SpsolveReordering` at this path."""
+    """A deprecated name points to `SpsolveReordering`.
+
+    `ReorderingScheme` is deprecated in favor of `SpsolveReordering` at this path.
+    Reading it emits a `DeprecationWarning` that tells the reader to use
+    `splineax.solvers.SpsolveReordering`. The read returns `SpsolveReordering`. The test
+    clears the lookup cache before it reads the name.
+    """
     splineax.solvers.__getattr__.cache_clear()
     with pytest.warns(
         DeprecationWarning, match="Use splineax.solvers.SpsolveReordering"

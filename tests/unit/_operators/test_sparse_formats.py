@@ -44,9 +44,11 @@ def create_unsorted_bcoo() -> BCOO:
 
 
 def test_csr_arrays_are_read_from_a_bcsr() -> None:
-    """`extract_csr_arrays` reads the row pointer, the indices and the values.
+    """CSR arrays are read from a `BCSR` matrix.
 
-    The index arrays have the dtype int32.
+    `extract_csr_arrays` returns the row pointer, the indices and the values. They equal
+    the arrays of the reference matrix from `scipy.sparse.csr_matrix`. The index arrays
+    have the dtype int32.
     """
     matrix = BCSR.fromdense(SQUARE_MATRIX)
     csr: CSRArrays = extract_csr_arrays(matrix)
@@ -60,9 +62,11 @@ def test_csr_arrays_are_read_from_a_bcsr() -> None:
 
 
 def test_gradient_stops_at_the_csr_values() -> None:
-    """The values that `extract_csr_arrays` returns have no gradient.
+    """The CSR values have no gradient.
 
-    The native factorization has no differentiation rule, so the gradient is zero.
+    The gradient of the sum of the values that `extract_csr_arrays` returns is zero for
+    each entry of the data. The native factorization has no differentiation rule, so the
+    gradient stops at the values.
     """
     plain = BCSR.fromdense(SQUARE_MATRIX)
 
@@ -85,9 +89,11 @@ def test_gradient_stops_at_the_csr_values() -> None:
 def test_coo_arrays_are_read_from_an_operator(
     operator: BCOOLinearOperator | BCSRLinearOperator,
 ) -> None:
-    """`extract_coo_arrays` reads the COO arrays and the shape from an operator.
+    """COO arrays are read from a sparse operator.
 
-    The arrays describe the same matrix for both formats.
+    `extract_coo_arrays` returns the rows, the columns, the values and the shape of a
+    `BCOOLinearOperator` and of a `BCSRLinearOperator`. The index arrays have the dtype
+    int32. The arrays describe the same matrix for both formats.
     """
     coo: COOArrays
     coo, shape = extract_coo_arrays(operator)
@@ -101,7 +107,11 @@ def test_coo_arrays_are_read_from_an_operator(
 
 
 def test_sorted_bcoo_is_converted_without_a_warning() -> None:
-    """`sort_to_bcsr` converts a sorted `BCOO` to a `BCSR` and emits no warning."""
+    """A sorted `BCOO` is converted without a warning.
+
+    `sort_to_bcsr` converts the operator of a sorted `BCOO` to a `BCSR` that has the
+    same dense matrix. The call emits no warning.
+    """
     operator = BCOOLinearOperator(BCOO.fromdense(SQUARE_MATRIX))
     with warnings.catch_warnings():
         warnings.simplefilter("error")
@@ -110,7 +120,11 @@ def test_sorted_bcoo_is_converted_without_a_warning() -> None:
 
 
 def test_sorted_bcsr_is_returned_as_it_is() -> None:
-    """`sort_to_bcsr` returns a `BCSR` that is marked as sorted without a change."""
+    """A sorted `BCSR` is returned unchanged.
+
+    `sort_to_bcsr` returns the same object for a `BCSR` that has `indices_sorted` set to
+    true.
+    """
     plain = BCSR.fromdense(SQUARE_MATRIX)
     matrix = BCSR(
         (plain.data, plain.indices, plain.indptr),
@@ -121,9 +135,12 @@ def test_sorted_bcsr_is_returned_as_it_is() -> None:
 
 
 def test_unsorted_matrix_is_sorted_with_a_warning() -> None:
-    """`sort_to_bcsr` sorts an unsorted matrix and emits a `PerformanceWarning`.
+    """An unsorted matrix is sorted with a warning.
 
-    The warning names the solver, because the solver is the code that pays for the sort.
+    `sort_to_bcsr` sorts an unsorted `BCOO` to a `BCSR` and emits a
+    `PerformanceWarning`. The `BCSR` from `fromdense` is not marked as sorted, so the
+    call emits the warning for it as well. The warning names the solver, because the
+    solver is the code that pays for the sort.
     """
     operator = BCOOLinearOperator(create_unsorted_bcoo())
     with pytest.warns(PerformanceWarning, match="`MySolver` received a `BCOO`"):
@@ -135,9 +152,11 @@ def test_unsorted_matrix_is_sorted_with_a_warning() -> None:
 
 
 def test_sorted_tag_suppresses_the_warning() -> None:
-    """An operator with the `sparse_indices_sorted` tag is not checked for a sort.
+    """A sorted tag suppresses the sort warning.
 
-    The tag asserts the order, so `sort_to_bcsr` emits no warning.
+    An operator with the `sparse_indices_sorted` tag is not checked for a sort, even
+    when its indices are in reverse order. The tag asserts the order, so `sort_to_bcsr`
+    emits no warning.
     """
     operator = BCOOLinearOperator(create_unsorted_bcoo(), sparse_indices_sorted)
     with warnings.catch_warnings():
@@ -146,9 +165,11 @@ def test_sorted_tag_suppresses_the_warning() -> None:
 
 
 def test_performance_warning_can_be_an_error() -> None:
-    """A `PerformanceWarning` is a `UserWarning` that a filter can turn into an error.
+    """A `PerformanceWarning` can be turned into an error.
 
-    A caller can use this to find the operators that a solver sorts at each solve.
+    `PerformanceWarning` is a subclass of `UserWarning`. A warning filter with the
+    action `error` makes `sort_to_bcsr` raise it for an unsorted operator. A caller can
+    use this filter to find the operators that a solver sorts at each solve.
     """
     assert issubclass(PerformanceWarning, UserWarning)
     operator = BCOOLinearOperator(create_unsorted_bcoo())
@@ -159,9 +180,12 @@ def test_performance_warning_can_be_an_error() -> None:
 
 
 def test_matrix_pattern_is_converted_to_csr_with_its_values() -> None:
-    """`convert_sparsity_pattern_to_csr` reads a `BCOO` as CSR arrays and a shape.
+    """A matrix is converted to CSR arrays with its values.
 
-    A matrix keeps its values, and the arrays have sorted columns in each row.
+    `convert_sparsity_pattern_to_csr` returns the CSR arrays and the shape of a `BCOO`
+    matrix. The values are the values of the matrix. The arrays equal the arrays of the
+    reference matrix from `scipy.sparse.csr_matrix`, which has sorted columns in each
+    row.
     """
     (indptr, indices, values), shape = convert_sparsity_pattern_to_csr(
         BCOO.fromdense(SQUARE_MATRIX), "Solver"
@@ -174,9 +198,11 @@ def test_matrix_pattern_is_converted_to_csr_with_its_values() -> None:
 
 
 def test_pattern_without_values_is_converted_to_ones(enable_x64: None) -> None:
-    """A pattern that has no values gets the value one at each entry.
+    """A pattern without values is converted with ones.
 
-    The values have the dtype float64, so a symbolic analysis can use them.
+    `convert_sparsity_pattern_to_csr` gives the value one to each entry of a
+    `ContentSparsityPatternTag`. The values have the dtype float64, so a symbolic
+    analysis can use them.
     """
     tag = create_sparsity_pattern_tag(BCOO.fromdense(SQUARE_MATRIX))
     assert isinstance(tag, ContentSparsityPatternTag)
@@ -187,8 +213,9 @@ def test_pattern_without_values_is_converted_to_ones(enable_x64: None) -> None:
 
 
 def test_bcsr_is_transposed_with_sorted_indices() -> None:
-    """`transpose_bcsr` returns the transposed matrix, marked as sorted.
+    """A transposed `BCSR` has sorted indices.
 
+    `transpose_bcsr` returns the transposed matrix with `indices_sorted` set to true.
     JAX has no transpose for a `BCSR`, and the flag lets a solver skip the sort.
     """
     transposed = transpose_bcsr(BCSR.fromdense(SQUARE_MATRIX))
@@ -202,9 +229,12 @@ def test_bcsr_is_transposed_with_sorted_indices() -> None:
     ids=["full_diagonal", "zero_diagonal_entry"],
 )
 def test_upper_triangle_is_gathered_from_csr_arrays(dense: jax.Array) -> None:
-    """`gather_upper_triangle` returns the upper triangle of a sorted CSR matrix.
+    """The upper triangle is gathered from CSR arrays.
 
-    A diagonal entry that the pattern lacks is stored as a zero.
+    `gather_upper_triangle` returns the CSR arrays of the upper triangle of a sorted CSR
+    matrix. The test checks a matrix with a full diagonal and a matrix that lacks one
+    diagonal entry in the pattern. The result equals `numpy.triu` of the dense matrix,
+    so the missing diagonal entry is stored as a zero.
     """
     matrix = BCOO.fromdense(dense, nse=int(jnp.count_nonzero(dense)))
     tag = create_sparsity_pattern_tag(matrix)

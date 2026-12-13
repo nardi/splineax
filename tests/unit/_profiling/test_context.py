@@ -1,4 +1,4 @@
-"""Tests for the profile stack and the thread lookup in `splineax._profiling._context`."""
+"""Tests for the profile stack in `splineax._profiling._context`."""
 
 from __future__ import annotations
 
@@ -50,9 +50,10 @@ def _run_on_another_thread(compiled: Callable[[Array], Array]) -> None:
 
 
 def test_push_and_pop_profile_change_the_active_profile() -> None:
-    """`push_profile` makes a profile the active one, and `pop_profile` removes it.
+    """`push_profile` and `pop_profile` change the active profile.
 
-    The profiles form a stack on each thread, so the innermost profile is the active one.
+    `push_profile` makes a profile the active one, and `pop_profile` removes it. The
+    profiles form a stack on each thread. The innermost profile is the active one.
     """
     outer = splx.create_solve_profile()
     inner = splx.create_solve_profile()
@@ -66,7 +67,10 @@ def test_push_and_pop_profile_change_the_active_profile() -> None:
 
 
 def test_profiling_active_is_true_only_inside_a_profile() -> None:
-    """`profiling_active` returns whether a profile is entered on this thread."""
+    """`profiling_active` is true only inside a profile.
+
+    `profiling_active` returns whether a profile is entered on this thread.
+    """
     assert not profiling_active()
     with splx.create_solve_profile():
         assert profiling_active()
@@ -74,10 +78,11 @@ def test_profiling_active_is_true_only_inside_a_profile() -> None:
 
 
 def test_find_callback_profile_uses_the_profile_open_on_another_thread() -> None:
-    """`find_callback_profile` returns an open profile when the thread has none.
+    """A callback lookup finds a profile open on another thread.
 
-    A thread that entered no profile still finds the profile that another thread
-    entered. The lookup returns None when no profile is open on any thread.
+    `find_callback_profile` returns an open profile when the thread has none. A thread
+    that entered no profile still finds the profile that another thread entered. The
+    lookup returns None when no profile is open on any thread.
     """
     profile = splx.create_solve_profile()
     found: list[object] = []
@@ -90,8 +95,10 @@ def test_find_callback_profile_uses_the_profile_open_on_another_thread() -> None
 
 
 def test_no_active_profile_outside_context() -> None:
-    """With no `SolveProfile` entered there is no active profile, so nothing is ever
-    recorded."""
+    """No profile is active outside a profile context.
+
+    With no `SolveProfile` entered, there is no active profile, so nothing is recorded.
+    """
     assert find_active_profile() is None
     with splx.create_solve_profile():
         assert find_active_profile() is not None
@@ -99,9 +106,12 @@ def test_no_active_profile_outside_context() -> None:
 
 
 def test_callback_on_another_thread_reaches_the_open_profile() -> None:
-    """A callback that fires on a thread with no profile entered still lands in the
-    profile that is open elsewhere. XLA runs larger programs on threads of its own, so
-    this is the normal case for them, not an edge case."""
+    """A callback on another thread reaches the open profile.
+
+    A callback on a thread without a profile reaches the profile open elsewhere. XLA
+    runs larger programs on threads of its own, so this case is the normal one for them,
+    not an edge case.
+    """
     profile = splx.create_solve_profile()
     compiled = _compile_probe_under(profile)
     with profile:
@@ -110,8 +120,11 @@ def test_callback_on_another_thread_reaches_the_open_profile() -> None:
 
 
 def test_callback_after_the_profile_closes_records_nothing() -> None:
-    """Once the `with` block is over no profile is open, so a callback that fires later
-    on any thread is dropped instead of reaching the closed profile."""
+    """A callback after the profile closes records nothing.
+
+    Once the `with` block is over, no profile is open. A callback that fires later on
+    any thread is dropped and does not reach the closed profile.
+    """
     profile = splx.create_solve_profile()
     compiled = _compile_probe_under(profile)
     _run_on_another_thread(compiled)
@@ -119,8 +132,11 @@ def test_callback_after_the_profile_closes_records_nothing() -> None:
 
 
 def test_callback_prefers_the_profile_of_its_own_thread() -> None:
-    """With a profile open on another thread too, a callback that fires on a thread that
-    has its own profile entered appends into that one."""
+    """A callback prefers the profile of its own thread.
+
+    A profile is open on another thread too. A callback that fires on a thread that has
+    its own profile entered appends to that profile.
+    """
     outer = splx.create_solve_profile()
     inner = splx.create_solve_profile()
     compiled = _compile_probe_under(inner)
@@ -133,7 +149,11 @@ def test_callback_prefers_the_profile_of_its_own_thread() -> None:
 
 @pytest.mark.cpu_only
 def test_independent_profiles_do_not_cross_talk(enable_x64: None) -> None:
-    """A second profile, entered after the first exited, gets all the new records."""
+    """Independent profiles do not share records.
+
+    A second profile, entered after the first exited, gets all the new records. The
+    first profile keeps its record count.
+    """
     operator = splx.BCOOLinearOperator(BCOO.fromdense(SQUARE_MATRIX))
 
     profile1 = splx.create_solve_profile()
@@ -153,7 +173,10 @@ def test_independent_profiles_do_not_cross_talk(enable_x64: None) -> None:
 
 @pytest.mark.cpu_only
 def test_reentering_same_profile_accumulates(enable_x64: None) -> None:
-    """If the same `SolveProfile` is entered again, it gets more records."""
+    """A profile that is entered again adds new records.
+
+    If the same `SolveProfile` is entered again, it keeps its records and adds more.
+    """
     operator = splx.BCOOLinearOperator(BCOO.fromdense(SQUARE_MATRIX))
     profile = splx.create_solve_profile()
     with profile:
@@ -170,11 +193,13 @@ def test_reentering_same_profile_accumulates(enable_x64: None) -> None:
 def test_call_outside_block_after_entering_records_nothing_further(
     enable_x64: None,
 ) -> None:
-    """A call to an already-compiled jitted function, made after the profile that
-    compiled it has exited, records nothing further. The callback baked into that
-    compiled executable looks up the active profile fresh each time it fires, so it sees
-    none active and no-ops, rather than keep appending into a profile whose `with` block
-    has already closed."""
+    """A call after the profile exited records nothing.
+
+    A compiled function called after its profile exited records nothing further. The
+    callback in that compiled executable looks up the active profile each time it fires.
+    It finds none and does nothing, so it does not append to a profile whose `with`
+    block has closed.
+    """
     sparsity = BCOO.fromdense(SQUARE_MATRIX)
     indices, shape = sparsity.indices, sparsity.shape
 
@@ -201,8 +226,12 @@ def test_call_outside_block_after_entering_records_nothing_further(
 
 @pytest.mark.cpu_only
 def test_function_compiled_outside_context_records_nothing(enable_x64: None) -> None:
-    """Tracing is applied at profile time, so a function compiled before the block emits
-    nothing when later called inside it (a documented limitation)."""
+    """A function compiled outside a profile records nothing.
+
+    A function compiled before a profile block records nothing when called inside it.
+    Tracing happens at profile time, so the function emits no callbacks when it is later
+    called inside the block. This is a documented limitation.
+    """
     sparsity = BCOO.fromdense(SQUARE_MATRIX)
     indices, shape = sparsity.indices, sparsity.shape
 

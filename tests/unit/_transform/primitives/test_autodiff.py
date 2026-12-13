@@ -102,9 +102,11 @@ def _analysis_count(function, *arguments) -> int:
 def test_interpreter_calls_thread_remat_for_a_remat_with_a_solve(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The interpreter calls `thread_remat` for a `remat` that contains a selected solve.
+    """The interpreter calls `thread_remat` for a remat with a solve.
 
-    The registry maps the primitive name `remat2` to `thread_remat`.
+    The registry maps the primitive name `remat2` to `thread_remat`. A function with a
+    solve inside `jax.checkpoint` causes one call of the handler. The output of the
+    transformed function matches the plain function.
     """
     assert PRIMITIVE_THREADERS["remat2"] is thread_remat
     calls = record_threader_calls(monkeypatch, "remat2")
@@ -121,10 +123,11 @@ def test_interpreter_calls_thread_remat_for_a_remat_with_a_solve(
 def test_interpreter_calls_thread_custom_jvp_call_for_each_custom_jvp_solve(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The interpreter calls `thread_custom_jvp_call` for each `custom_jvp` call.
+    """The interpreter calls `thread_custom_jvp_call` for each custom JVP solve.
 
     The registry maps the primitive name `custom_jvp_call` to `thread_custom_jvp_call`.
-    The function in this case calls the solve two times.
+    This test calls the solve two times, so the handler is called two times. The output
+    matches the plain function.
     """
     assert PRIMITIVE_THREADERS["custom_jvp_call"] is thread_custom_jvp_call
     calls = record_threader_calls(monkeypatch, "custom_jvp_call")
@@ -141,10 +144,11 @@ def test_interpreter_calls_thread_custom_jvp_call_for_each_custom_jvp_solve(
 def test_interpreter_calls_thread_custom_vjp_call_for_each_custom_vjp_solve(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The interpreter calls `thread_custom_vjp_call` for each `custom_vjp` call.
+    """The interpreter calls `thread_custom_vjp_call` for each custom VJP solve.
 
     The registry maps the primitive name `custom_vjp_call` to `thread_custom_vjp_call`.
-    The function in this case calls the solve two times.
+    This test calls the solve two times, so the handler is called two times. The output
+    matches the plain function.
     """
     assert PRIMITIVE_THREADERS["custom_vjp_call"] is thread_custom_vjp_call
     calls = record_threader_calls(monkeypatch, "custom_vjp_call")
@@ -159,7 +163,12 @@ def test_interpreter_calls_thread_custom_vjp_call_for_each_custom_vjp_solve(
 
 @pytest.mark.cpu_only
 def test_remat_without_a_solve_passes_through() -> None:
-    """A `remat` without a matched solve is bound again without a change."""
+    """A remat equation without a solve passes through.
+
+    A `remat` without a matched solve is bound again without a change. The output
+    matches the plain function. The transformed jaxpr still has the rematerialization
+    boundary, which is one `remat` equation.
+    """
     tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
     indices = create_sparse_indices()
 
@@ -184,8 +193,12 @@ def test_remat_without_a_solve_passes_through() -> None:
 
 @pytest.mark.cpu_only
 def test_threads_a_solve_inside_remat() -> None:
-    """A solve inside a `jax.checkpoint` is threaded, so the output matches, the shared
-    pattern analyzes once, and the rematerialization boundary survives."""
+    """A solve inside `jax.checkpoint` is threaded.
+
+    The output of the transformed function matches the plain function. The shared
+    pattern analyzes once, and the rematerialization boundary survives as one `remat2`
+    equation.
+    """
     tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
     fn = _remat_fn(tag)
     run = thread_solver_state(fn)
@@ -203,8 +216,11 @@ def test_threads_a_solve_inside_remat() -> None:
 
 @pytest.mark.cpu_only
 def test_remat_threads_a_first_solve_without_prior_state() -> None:
-    """A `remat` runs once, so a first solve inside it may create the state, unlike a
-    loop. With no prior solve the output still matches the untransformed function."""
+    """A first solve inside a remat can create the solver state.
+
+    A `remat` runs once, so a first solve inside it can create the state, unlike a loop.
+    With no prior solve, the output matches the untransformed function.
+    """
     indices = create_sparse_indices()
 
     def fn(data, b):
@@ -224,8 +240,12 @@ def test_remat_threads_a_first_solve_without_prior_state() -> None:
 
 @pytest.mark.cpu_only
 def test_remat_composes_with_grad() -> None:
-    """`grad` of a function whose `remat` threads a solve matches the plain one, so the
-    rewrite keeps working under the rematerializing backward pass."""
+    """A threaded remat composes with `jax.grad`.
+
+    The `jax.grad` of a function whose `remat` threads a solve matches the plain
+    function, with a tolerance of 1e-6. The rewrite is valid in the backward pass, which
+    rematerializes the solve.
+    """
     tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
     fn = _remat_fn(tag)
     run = thread_solver_state(fn)
@@ -239,7 +259,12 @@ def test_remat_composes_with_grad() -> None:
 
 @pytest.mark.cpu_only
 def test_custom_jvp_solves_thread_one_state_by_default() -> None:
-    """Two calls of a `custom_jvp` solve share one analysis, and the output matches."""
+    """Custom JVP solves share one state by default.
+
+    Two calls of a `custom_jvp` solve share one analysis. The jaxpr of the plain
+    function has two `analyze` equations and the transformed jaxpr has one. The output
+    matches the plain function.
+    """
     tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
     fn = _function_calling_solve_twice(create_custom_jvp_solve(tag))
     run = thread_solver_state(fn)
@@ -260,11 +285,12 @@ def test_custom_jvp_solves_thread_one_state_by_default() -> None:
 
 @pytest.mark.cpu_only
 def test_custom_jvp_threading_keeps_its_rule() -> None:
-    """Derivatives of a threaded `custom_jvp` solve match the plain function in forward
-    mode, in reverse mode, and under `jit`.
+    """A threaded custom JVP solve keeps its rule.
 
-    The rule solves a tangent system. The threaded state depends on the primal values
-    only, so the batched tangents of `jacfwd` and the transposed solve of `grad` work.
+    Derivatives of a threaded `custom_jvp` solve match the plain function in forward
+    mode, in reverse mode and under `jax.jit`. The rule solves a tangent system. The
+    threaded state depends on the primal values only, so the batched tangents of
+    `jax.jacfwd` and the transposed solve of `jax.grad` work.
     """
     tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
     fn = _function_calling_solve_twice(create_custom_jvp_solve(tag))
@@ -289,7 +315,12 @@ def test_custom_jvp_threading_keeps_its_rule() -> None:
 
 @pytest.mark.cpu_only
 def test_custom_jvp_solve_threads_through_a_scan() -> None:
-    """A `custom_jvp` solve in a loop body reuses the carried state on every step."""
+    """A custom JVP solve threads through a scan.
+
+    A `custom_jvp` solve in the body of a `jax.lax.scan` loop reuses the carried state
+    on every step. The output and the `jax.jacfwd` of the transformed function match the
+    plain function.
+    """
     tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
     solve = create_custom_jvp_solve(tag)
 
@@ -315,8 +346,12 @@ def test_custom_jvp_solve_threads_through_a_scan() -> None:
 @pytest.mark.cpu_only
 @pytest.mark.parametrize("symbolic_zeros", [False, True])
 def test_custom_vjp_solves_thread_one_state_by_default(symbolic_zeros: bool) -> None:
-    """Two calls of a `custom_vjp` solve share one analysis, and the gradient through
-    their forward and backward functions matches the plain function."""
+    """Custom VJP solves share one state by default.
+
+    Two calls of a `custom_vjp` solve share one analysis. The gradient through their
+    forward and backward functions matches the plain function. The test runs with and
+    without symbolic zeros.
+    """
     tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
     fn = _function_calling_solve_twice(_custom_vjp_solve(tag, symbolic_zeros))
     run = thread_solver_state(fn)
@@ -337,8 +372,13 @@ def test_custom_vjp_solves_thread_one_state_by_default(symbolic_zeros: bool) -> 
 
 @pytest.mark.cpu_only
 def test_custom_vjp_backward_solves_reuse_the_forward_analysis() -> None:
-    """The backward function solves the transposed system. It is traced, so its solve is
-    found, and the transposed update reuses the analysis of the forward solves."""
+    """A custom VJP backward solve reuses the forward analysis.
+
+    The backward function of a `custom_vjp` solves the transposed system. Because the
+    backward function is traced, its solve is found. The jaxpr of `jax.grad` has four
+    analyses for the plain function and one for the transformed function. The two
+    gradients match.
+    """
     tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
     fn = _function_calling_solve_twice(_custom_vjp_solve(tag, False))
     run = thread_solver_state(fn)
@@ -354,8 +394,12 @@ def test_custom_vjp_backward_solves_reuse_the_forward_analysis() -> None:
 
 @pytest.mark.cpu_only
 def test_custom_vjp_backward_may_branch_on_a_concrete_residual() -> None:
-    """A backward function can branch in Python on a residual that is a concrete value,
-    as the loop adjoints of `equinox` do, so such a residual is not traced."""
+    """A backward function can branch on a concrete residual.
+
+    A backward function can branch in Python on a residual that is a concrete value. The
+    loop adjoints of `equinox` do the same, so such a residual is not traced. The
+    gradient with respect to the right-hand side matches the plain function.
+    """
     indices = create_sparse_indices()
     tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
 

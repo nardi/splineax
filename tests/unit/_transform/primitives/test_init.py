@@ -85,10 +85,12 @@ def read_primitive_names(function: Callable[[jax.Array], jax.Array]) -> set[str]
 
 
 def test_registry_maps_primitive_names_to_handlers() -> None:
-    """`PRIMITIVE_THREADERS` maps the name of a primitive with a body to its handler.
+    """The registry maps primitive names to handlers.
 
-    The registry does not contain the handlers for `linear_solve_p`, because they change
-    the environment of the jaxpr.
+    `PRIMITIVE_THREADERS` maps the name of a primitive with a body to its handler. The
+    names are `cond`, `scan`, `while`, `remat2`, `custom_jvp_call` and
+    `custom_vjp_call`. The registry does not contain a handler for `linear_solve_p`,
+    because such handlers change the environment of the jaxpr.
     """
     assert dict(PRIMITIVE_THREADERS) == {
         "cond": thread_cond,
@@ -101,9 +103,12 @@ def test_registry_maps_primitive_names_to_handlers() -> None:
 
 
 def test_registry_keys_are_the_names_of_the_primitives_in_a_jaxpr() -> None:
-    """Each key of `PRIMITIVE_THREADERS` is the name that a primitive has in a jaxpr.
+    """Registry keys are the names of primitives in a jaxpr.
 
-    The interpreter looks up the handler with the name of the equation primitive.
+    Each key of `PRIMITIVE_THREADERS` is the name that a primitive has in a jaxpr. The
+    test traces one function for each handler and checks that the keys are a subset of
+    the primitive names in these jaxprs. The interpreter looks up the handler with the
+    name of the equation primitive.
     """
     names = set().union(
         read_primitive_names(create_cond_function),

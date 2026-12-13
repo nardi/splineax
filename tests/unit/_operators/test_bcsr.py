@@ -19,8 +19,12 @@ from .conftest import SQUARE_MATRIX
 
 
 def test_bcsr_transpose_carries_a_row_major_tag() -> None:
-    """A transposed `BCSRLinearOperator` sorts its entries, so its tag is sorted too and
-    matches the tag of its own transposed matrix."""
+    """A transposed `BCSRLinearOperator` has a sorted tag.
+
+    The transpose sorts its entries. The tag of the transposed operator equals the tag
+    that `create_sparsity_pattern_tag` creates for the transposed matrix. A second
+    transpose returns an operator with a tag equal to the tag of the original operator.
+    """
     matrix = BCSR.fromdense(SQUARE_MATRIX)
     operator = BCSRLinearOperator(matrix, create_sparsity_pattern_tag(matrix))
     transposed = operator.transpose()
@@ -33,7 +37,15 @@ def test_bcsr_transpose_carries_a_row_major_tag() -> None:
 
 
 def test_bcsr_transpose_keeps_a_valid_coloring() -> None:
-    """Sorting the transposed tag of a `BCSR` operator keeps its coloring valid."""
+    """A transposed `BCSRLinearOperator` keeps a valid coloring.
+
+    The operator has a tag from `create_sparsity_coloring_tag` with the forward
+    direction. The transpose sorts this tag. The tag of the transposed operator is a
+    `ContentSparsityPatternTag` with a coloring. The function
+    `asdex.jacobian_from_coloring` applies the coloring to the transposed matrix. The
+    resulting indices equal the indices of the tag, and the dense Jacobian equals the
+    transposed matrix.
+    """
     matrix = BCSR.fromdense(SQUARE_MATRIX)
     operator = BCSRLinearOperator(
         matrix, create_sparsity_coloring_tag(matrix, jac="fwd")
@@ -49,8 +61,12 @@ def test_bcsr_transpose_keeps_a_valid_coloring() -> None:
 
 
 def test_sorted_bcsr_gets_the_sorted_tag() -> None:
-    """A `BCSR` flagged `indices_sorted` propagates the tag too. `fromdense` leaves the
-    flag unset, so the matrix is rebuilt with it here."""
+    """A sorted `BCSR` gives the operator the sorted tag.
+
+    `fromdense` leaves `indices_sorted` unset, so the test rebuilds the matrix with
+    `indices_sorted` set to true. `BCSRLinearOperator` then has `sparse_indices_sorted`
+    in its tags.
+    """
     plain = BCSR.fromdense(SQUARE_MATRIX)
     matrix = BCSR(
         (plain.data, plain.indices, plain.indptr),
@@ -61,8 +77,12 @@ def test_sorted_bcsr_gets_the_sorted_tag() -> None:
 
 
 def test_conj_keeps_the_index_flags() -> None:
-    """`lineax.conj` of a `BCSRLinearOperator` keeps `indices_sorted` and
-    `unique_indices` of the matrix."""
+    """Conjugation keeps the index flags of a `BCSRLinearOperator`.
+
+    The test creates a `BCSR` with `indices_sorted` and `unique_indices` set to true. A
+    call to `lineax.conj` with a `BCSRLinearOperator` for this matrix returns a
+    `BCSRLinearOperator`. Its matrix has both flags set to true.
+    """
     plain = BCSR.fromdense(SQUARE_MATRIX)
     matrix = BCSR(
         (plain.data, plain.indices, plain.indptr),

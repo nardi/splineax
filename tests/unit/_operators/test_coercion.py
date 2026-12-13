@@ -28,9 +28,11 @@ from .conftest import SQUARE_MATRIX
 
 
 def test_sparse_operators_are_converted_to_themselves() -> None:
-    """A `BCOOLinearOperator` or `BCSRLinearOperator` is returned as it is.
+    """A sparse operator is returned unchanged by the conversion.
 
-    The function does not copy the matrix, because the operator is already sparse.
+    `convert_to_sparse_operator` returns the same object for a `BCOOLinearOperator` and
+    for a `BCSRLinearOperator`. The function does not copy the matrix, because the
+    operator is already sparse.
     """
     bcoo_operator = BCOOLinearOperator(BCOO.fromdense(SQUARE_MATRIX))
     bcsr_operator = BCSRLinearOperator(BCSR.fromdense(SQUARE_MATRIX))
@@ -39,9 +41,11 @@ def test_sparse_operators_are_converted_to_themselves() -> None:
 
 
 def test_tagged_jacobian_operator_is_converted_to_bcoo() -> None:
-    """A tagged `lineax.JacobianLinearOperator` is converted to a sparse operator.
+    """A tagged Jacobian operator is converted to a sparse operator.
 
-    The matrix of the result is the Jacobian of the function at the point.
+    `convert_to_sparse_operator` converts a `lineax.JacobianLinearOperator` that has a
+    tag from `create_sparsity_coloring_tag` to a `BCOOLinearOperator`. The matrix of the
+    result is the Jacobian of the function at the point.
     """
     tag = create_sparsity_coloring_tag(square_function, SQUARE_POINT)
     operator = lx.JacobianLinearOperator(square_function, SQUARE_POINT, tags=tag)
@@ -52,31 +56,44 @@ def test_tagged_jacobian_operator_is_converted_to_bcoo() -> None:
 
 
 def test_unsupported_operator_is_rejected_with_the_solver_name() -> None:
-    """An operator that is not sparse raises a `TypeError` that names the solver.
+    """An operator that is not sparse is rejected with the solver name.
 
-    A `lineax.MatrixLinearOperator` is dense and has no sparsity tag.
+    `convert_to_sparse_operator` raises a `TypeError` for a
+    `lineax.MatrixLinearOperator`, because the operator is dense and has no sparsity
+    tag. The message names the solver that the caller passes, here `MySolver`.
     """
     with pytest.raises(TypeError, match="`MySolver` requires a sparse operator"):
         convert_to_sparse_operator(lx.MatrixLinearOperator(jnp.eye(2)), "MySolver")
 
 
 def test_untagged_lineax_operator_is_rejected(solver) -> None:
-    """`init` raises `TypeError` for a lineax operator without a sparsity tag."""
+    """A solver rejects a Lineax operator without a sparsity tag.
+
+    The `init` method of each solver raises a `TypeError` for a
+    `lineax.JacobianLinearOperator` without a sparsity tag. The message mentions the
+    sparsity-pattern tag.
+    """
     operator = lx.JacobianLinearOperator(square_function, SQUARE_POINT)
     with pytest.raises(TypeError, match="sparsity-pattern tag"):
         solver.init(operator, {})
 
 
 def test_operator_with_array_leaves_is_stored_as_it_is() -> None:
-    """A sparse operator has only array leaves, so the state stores it unchanged."""
+    """An operator with only array leaves is stored unchanged.
+
+    A sparse operator has only array leaves, so `prepare_solver_state_operator` returns
+    the same object.
+    """
     operator = BCOOLinearOperator(BCOO.fromdense(SQUARE_MATRIX))
     assert prepare_solver_state_operator(operator) is operator
 
 
 def test_tagged_jacobian_operator_is_stored_as_a_sparse_matrix() -> None:
-    """A tagged `lineax.JacobianLinearOperator` is stored as a `BCOOLinearOperator`.
+    """A tagged Jacobian operator is stored as a sparse operator.
 
-    The function of the operator is not an array, so the state stores the matrix.
+    `prepare_solver_state_operator` converts a tagged `lineax.JacobianLinearOperator` to
+    a `BCOOLinearOperator`. The function of the Jacobian operator is not an array, so
+    the state stores the matrix. Each leaf of the result is an array.
     """
     tag = create_sparsity_coloring_tag(square_function, SQUARE_POINT)
     operator = lx.JacobianLinearOperator(square_function, SQUARE_POINT, tags=tag)
@@ -86,19 +103,22 @@ def test_tagged_jacobian_operator_is_stored_as_a_sparse_matrix() -> None:
 
 
 def test_untagged_jacobian_operator_is_stored_as_it_is() -> None:
-    """An operator without a sparsity tag cannot be materialized, so it is returned.
+    """An untagged Jacobian operator is stored unchanged.
 
-    The caller then reports the missing tag when the solver reads the operator.
+    An operator without a sparsity tag cannot be materialized, so
+    `prepare_solver_state_operator` returns the same object. The caller then reports the
+    missing tag when the solver reads the operator.
     """
     operator = lx.JacobianLinearOperator(square_function, SQUARE_POINT)
     assert prepare_solver_state_operator(operator) is operator
 
 
 def test_state_holds_only_arrays(solver) -> None:
-    """A state that a solver creates from a tagged operator has only array leaves.
+    """A solver state has only array leaves.
 
-    The function inside a `lineax.JacobianLinearOperator` is not an array, so a state
-    that kept it could not be the carry of a loop.
+    A state that a solver creates from a tagged `lineax.JacobianLinearOperator` has only
+    array leaves. The function inside the operator is not an array, so a state that kept
+    it could not be the carry of a loop.
     """
     tag = create_sparsity_coloring_tag(square_function, SQUARE_POINT)
     point = SQUARE_POINT.astype(jnp.float64)
@@ -110,23 +130,34 @@ def test_state_holds_only_arrays(solver) -> None:
 
 
 def test_operator_and_transpose_share_values() -> None:
-    """A `BCOOLinearOperator` and its transpose contain the same array of values.
+    """An operator and its transpose share values.
 
-    The check is an identity check on the array, so it does not compare numbers.
+    `shares_values` is true for a `BCOOLinearOperator` and its transpose, because they
+    contain the same array of values. The check is an identity check on the array, so it
+    does not compare numbers.
     """
     operator = BCOOLinearOperator(BCOO.fromdense(SQUARE_MATRIX))
     assert shares_values(operator, operator.transpose())
 
 
 def test_equal_values_in_different_arrays_are_not_shared() -> None:
-    """Two operators with equal values in different arrays do not share values."""
+    """Equal values in different arrays are not shared.
+
+    `shares_values` is false for two `BCOOLinearOperator` objects that contain equal
+    values in different arrays.
+    """
     first = BCOOLinearOperator(BCOO.fromdense(SQUARE_MATRIX))
     second = BCOOLinearOperator(BCOO.fromdense(SQUARE_MATRIX))
     assert not shares_values(first, second)
 
 
 def test_operator_without_a_sparse_matrix_shares_no_values() -> None:
-    """An operator that is not a sparse operator never shares values."""
+    """A dense operator shares no values with a sparse operator.
+
+    `shares_values` is false for a `BCOOLinearOperator` and a
+    `lineax.MatrixLinearOperator` in both argument orders. An operator that is not a
+    sparse operator never shares values.
+    """
     sparse = BCOOLinearOperator(BCOO.fromdense(SQUARE_MATRIX))
     dense = lx.MatrixLinearOperator(SQUARE_MATRIX)
     assert not shares_values(sparse, dense)
@@ -134,9 +165,11 @@ def test_operator_without_a_sparse_matrix_shares_no_values() -> None:
 
 
 def test_operator_is_created_from_a_pattern_and_values() -> None:
-    """An operator that has the pattern of a tag and the given values is created.
+    """An operator is created from a pattern and values.
 
-    The operator has the tag, and its matrix has the values at the indices of the tag.
+    `create_operator_from_sparsity_pattern` creates an operator that has the tag and the
+    given values. The matrix of the operator has the values at the indices of the tag
+    and zeros at all other positions.
     """
     tag = create_sparsity_pattern_tag(BCOO.fromdense(SQUARE_MATRIX))
     assert isinstance(tag, ContentSparsityPatternTag)
@@ -149,9 +182,11 @@ def test_operator_is_created_from_a_pattern_and_values() -> None:
 
 
 def test_created_operator_is_sorted_for_row_major_entries() -> None:
-    """The matrix of a created operator is marked as sorted for row-major entries.
+    """A created operator is marked sorted for row-major entries.
 
-    A tag with entries in another order gives a matrix that is not marked as sorted.
+    `create_operator_from_sparsity_pattern` sets `indices_sorted` of the matrix when the
+    entries of the tag are in row-major order. A tag with entries in another order gives
+    a matrix that has `indices_sorted` unset.
     """
     sorted_tag = ContentSparsityPatternTag(np.array([[0, 0], [0, 1], [1, 1]]), (2, 2))
     shuffled_tag = ContentSparsityPatternTag(np.array([[1, 1], [0, 0], [0, 1]]), (2, 2))

@@ -28,19 +28,23 @@ pytestmark = pytest.mark.usefixtures("enable_x64")
 
 
 def test_no_solver_state_is_a_leafless_singleton() -> None:
-    """The state before the first solve is one shared instance without leaves.
+    """`NoSolverState` is a singleton without leaves.
 
-    A loop carry that contains `NoSolverState` keeps its structure, because the
-    instance has no leaves.
+    The state before the first solve is one shared instance, so each call of
+    `NoSolverState()` returns the same object. The instance has no pytree leaves. A loop
+    carry that contains `NoSolverState` keeps its structure, because the instance has no
+    leaves.
     """
     assert NoSolverState() is NoSolverState()
     assert jax.tree_util.tree_leaves(NoSolverState()) == []
 
 
 def test_threaded_solver_state_selects_the_solvers_that_match_its_filter() -> None:
-    """A `ThreadedSolverState` selects a solver if its filter matches the solver.
+    """A threaded state selects the solvers that match its filter.
 
-    A solver class in the filter is matched with `isinstance`.
+    A `ThreadedSolverState` selects a solver if its filter matches the solver. A solver
+    class in the filter is matched with `isinstance`. With the filter `splineax.KLU`,
+    `selects_solver` returns true for a `splineax.KLU` solver and false for `lineax.LU`.
     """
     threaded_state = ThreadedSolverState(splx.KLU, NoSolverState())
     assert threaded_state.selects_solver(splx.KLU())
@@ -48,9 +52,11 @@ def test_threaded_solver_state_selects_the_solvers_that_match_its_filter() -> No
 
 
 def test_require_prior_solver_state_raises_before_the_first_solve() -> None:
-    """A region that needs a prior solver state raises an error if none exists.
+    """A region that needs a prior state raises an error.
 
-    After a solve has created a state, the same check passes.
+    The `require_prior_solver_state` call raises a `NotImplementedError` with a message
+    that names `cond`, while the solver state is `NoSolverState`. After a solve has
+    created a state, the same check passes.
     """
     threaded_state = ThreadedSolverState(splx.KLU, NoSolverState())
     with pytest.raises(NotImplementedError, match="`cond`"):
@@ -62,10 +68,11 @@ def test_require_prior_solver_state_raises_before_the_first_solve() -> None:
 def test_adopt_nested_solver_state_keeps_the_state_if_the_nested_state_is_empty() -> (
     None
 ):
-    """A nested solver state replaces the state, unless the nested state is empty.
+    """An empty nested state does not replace the solver state.
 
-    A nested body that contains no solve returns `NoSolverState`, and the state that
-    exists before the body stays.
+    The `adopt_nested_solver_state` call replaces the solver state with the nested
+    state. A nested body that contains no solve returns `NoSolverState`, and the state
+    that exists before the body stays.
     """
     parent = ThreadedSolverState(splx.KLU, NoSolverState())
     parent.adopt_nested_solver_state(ThreadedSolverState(splx.KLU, {"value": 1}))
@@ -76,8 +83,12 @@ def test_adopt_nested_solver_state_keeps_the_state_if_the_nested_state_is_empty(
 
 @pytest.mark.cpu_only
 def test_cond_without_prior_state_raises() -> None:
-    """Threading into a `cond` needs a state already, so a first solve inside a branch
-    with no prior state raises a clear error."""
+    """A first solve in a `cond` branch raises an error.
+
+    The threading of a `cond` needs a solver state that exists before the `cond`. If no
+    solve comes before the `cond`, `thread_solver_state` raises a `NotImplementedError`
+    with a message that names `cond`.
+    """
     indices = create_sparse_indices()
 
     def fn(data, b, flag):
@@ -96,8 +107,13 @@ def test_cond_without_prior_state_raises() -> None:
 
 @pytest.mark.cpu_only
 def test_filter_solver_skips_a_dense_solve() -> None:
-    """The default filter threads only stateful solvers, so a dense `lineax.LU()` passes
-    through, and a predicate filter works too."""
+    """The default filter skips a dense solve.
+
+    The default filter threads only stateful solvers, so a dense solve with `lineax.LU`
+    passes through and gives the result of `numpy.linalg.solve`. A predicate passed as
+    `filter_solver` also works. For a predicate that selects `splineax.KLU` solvers, the
+    output of a function with two solves matches the plain function.
+    """
 
     def mixed(matrix, b):
         return lx.linear_solve(lx.MatrixLinearOperator(matrix), b, lx.LU()).value

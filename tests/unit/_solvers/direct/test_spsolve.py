@@ -32,10 +32,11 @@ from ...conftest import (
 def test_linear_solve_matches_the_dense_solution(
     make_operator: OperatorFactory,
 ) -> None:
-    """`Spsolve` solves a sparse linear system through `splineax.linear_solve`.
+    """A sparse solve matches the dense solution.
 
-    The solution matches the solution of a dense solve. The operator is a `BCOO` or a
-    `BCSR` matrix.
+    `Spsolve` solves a sparse linear system through `splineax.linear_solve`. The
+    solution matches the solution of a dense solve. The operator is a `BCOO` or a `BCSR`
+    matrix.
     """
     operator = make_operator(SQUARE_MATRIX)
     solution, state = splx.linear_solve(operator, RIGHT_HAND_SIDE, Spsolve())
@@ -46,9 +47,10 @@ def test_linear_solve_matches_the_dense_solution(
 
 
 def test_compute_reuses_the_state_for_more_right_hand_sides() -> None:
-    """A state from `init` solves for more than one right-hand side.
+    """One state solves for several right-hand sides.
 
-    The state has the matrix, so `compute` needs no further operator.
+    A state from `init` solves for more than one right-hand side. The state has the
+    matrix, so `compute` needs no further operator.
     """
     solver = Spsolve()
     state = solver.init(create_tagged_operator(SQUARE_MATRIX), {})
@@ -60,9 +62,10 @@ def test_compute_reuses_the_state_for_more_right_hand_sides() -> None:
 
 
 def test_each_reordering_solves_the_system() -> None:
-    """`Spsolve` accepts each value of `SpsolveReordering`.
+    """Every reordering option solves the system.
 
-    On CPU the reordering has no effect on the solution, because SciPy ignores it.
+    `Spsolve` accepts each value of `SpsolveReordering`. On CPU the reordering has no
+    effect on the solution, because SciPy ignores it.
     """
     operator = create_tagged_operator(SQUARE_MATRIX)
     expected = jnp.linalg.solve(SQUARE_MATRIX, RIGHT_HAND_SIDE)
@@ -75,9 +78,10 @@ def test_each_reordering_solves_the_system() -> None:
 
 
 def test_a_state_ignores_track_and_release() -> None:
-    """`SpsolveState` has no memory to release.
+    """A state has no memory to track or release.
 
-    The `track` method returns the same state, and `release` returns `None`.
+    `SpsolveState` has no memory to release. The `track` method returns the same state,
+    and `release` returns `None`.
     """
     state = Spsolve().init(create_tagged_operator(SQUARE_MATRIX), {})
     assert state.track(jnp.array([1.0])) is state
@@ -85,9 +89,10 @@ def test_a_state_ignores_track_and_release() -> None:
 
 
 def test_update_with_the_same_operator_keeps_the_state() -> None:
-    """`update` returns the same matrix for the operator that the state has.
+    """An update with the same operator keeps the state.
 
-    The profile records the update as a no-operation.
+    `update` returns the same matrix for the operator that the state has. The profile
+    records the update as a no-operation.
     """
     solver = Spsolve()
     operator = create_tagged_operator(SQUARE_MATRIX)
@@ -105,9 +110,10 @@ def test_update_with_the_same_operator_keeps_the_state() -> None:
 
 
 def test_update_with_another_operator_builds_a_new_state() -> None:
-    """`update` builds a new state for another operator.
+    """An update with another operator rebuilds the state.
 
-    `Spsolve` keeps no factorization, so the profile records a rebuilt update.
+    `update` builds a new state for another operator. `Spsolve` keeps no factorization,
+    so the profile records a rebuilt update with the reason "No factorization to reuse".
     """
     solver = Spsolve()
     profile = splx.create_solve_profile()
@@ -123,9 +129,10 @@ def test_update_with_another_operator_builds_a_new_state() -> None:
 
 
 def test_a_symbolic_state_is_filled_by_update() -> None:
-    """`init_symbolic` returns a state without a matrix, which `update` fills.
+    """An update fills a symbolic state with matrix values.
 
-    `Spsolve` cannot analyze a sparsity pattern, so the profile records only an event.
+    `init_symbolic` returns a state without a matrix, which `update` fills. `Spsolve`
+    cannot analyze a sparsity pattern, so the profile records only an event.
     """
     solver = Spsolve()
     profile = splx.create_solve_profile()
@@ -139,9 +146,10 @@ def test_a_symbolic_state_is_filled_by_update() -> None:
 
 
 def test_update_and_compute_solves_with_the_new_operator() -> None:
-    """`update_and_compute` updates the state, then solves in one call.
+    """A combined update and solve uses the new operator.
 
-    The returned state has the new operator.
+    `update_and_compute` updates the state, then solves in one call. The returned state
+    has the new operator.
     """
     solver = Spsolve()
     state = solver.init(create_tagged_operator(SQUARE_MATRIX), {})
@@ -156,9 +164,10 @@ def test_update_and_compute_solves_with_the_new_operator() -> None:
 
 
 def test_transposed_state_solves_the_transposed_system() -> None:
-    """`transpose` returns a state that solves with the transposed matrix.
+    """A transposed state solves the transposed system.
 
-    The matrix is not symmetric, so the transposed solution differs from the original.
+    `transpose` returns a state that solves with the transposed matrix. The matrix is
+    not symmetric, so the transposed solution differs from the original.
     """
     solver = Spsolve()
     state = solver.init(create_tagged_operator(NONSYMMETRIC_MATRIX), {})
@@ -169,9 +178,10 @@ def test_transposed_state_solves_the_transposed_system() -> None:
 
 
 def test_conjugated_state_solves_the_conjugated_system() -> None:
-    """`conj` returns a state that solves with the complex conjugate of the matrix.
+    """A conjugated state solves the conjugated system.
 
-    The matrix has complex entries, so the conjugate changes the solution.
+    `conj` returns a state that solves with the complex conjugate of the matrix. The
+    matrix has complex entries, so the conjugate changes the solution.
     """
     matrix = (NONSYMMETRIC_MATRIX + 1j * jnp.eye(4)).astype(jnp.complex64)
     right_hand_side = (RIGHT_HAND_SIDE + 0j).astype(jnp.complex64)
@@ -184,9 +194,10 @@ def test_conjugated_state_solves_the_conjugated_system() -> None:
 
 
 def test_solve_composes_with_vmap() -> None:
-    """`Spsolve` solves a batch of right-hand sides under `jax.vmap`.
+    """A solve works under `jax.vmap`.
 
-    `spsolve` has no batching rule, so the solver adds a rule that loops over the batch.
+    `Spsolve` solves a batch of right-hand sides under `jax.vmap`. `spsolve` has no
+    batching rule, so the solver adds a rule that loops over the batch.
     """
     solver = Spsolve()
     state = solver.init(create_tagged_operator(SQUARE_MATRIX), {})
@@ -197,17 +208,19 @@ def test_solve_composes_with_vmap() -> None:
 
 
 def test_the_solver_assumes_full_rank() -> None:
-    """`Spsolve` assumes that the operator has full rank.
+    """The solver assumes full rank.
 
-    The solver can only solve with square nonsingular operators.
+    `Spsolve` assumes that the operator has full rank. The solver can only solve with
+    square nonsingular operators.
     """
     assert Spsolve().assume_full_rank() is True
 
 
 def test_a_symbolic_state_cannot_solve() -> None:
-    """`compute` raises `ValueError` for a state from `init_symbolic`.
+    """A symbolic state cannot solve.
 
-    The state has no matrix values, so a solve needs an `update` first.
+    `compute` raises `ValueError` for a state from `init_symbolic`. The state has no
+    matrix values, so a solve needs an `update` first.
     """
     solver = Spsolve()
     state = solver.init_symbolic(BCOO.fromdense(SQUARE_MATRIX), {})
@@ -216,9 +229,10 @@ def test_a_symbolic_state_cannot_solve() -> None:
 
 
 def test_a_rectangular_operator_raises_an_error() -> None:
-    """`init` raises `ValueError` for an operator that is not square.
+    """A rectangular operator raises an error.
 
-    The message names `Spsolve`.
+    `init` raises `ValueError` for an operator that is not square. The message names
+    `Spsolve`.
     """
     operator = BCOOLinearOperator(BCOO.fromdense(WIDE_MATRIX))
     with pytest.raises(ValueError, match="`Spsolve` may only be used"):

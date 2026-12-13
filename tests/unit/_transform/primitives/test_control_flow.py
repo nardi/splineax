@@ -250,9 +250,11 @@ def run_loop(loop_kind: str, step, initial: jax.Array) -> jax.Array:
 def test_interpreter_calls_thread_cond_for_a_cond_with_a_solve(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The interpreter calls `thread_cond` for a `cond` that contains a selected solve.
+    """The interpreter calls `thread_cond` for a `cond` with a solve.
 
-    The registry maps the primitive name `cond` to `thread_cond`.
+    The registry maps the primitive name `cond` to `thread_cond`. The interpreter calls
+    the handler once for a `cond` that contains a selected solve. The output matches the
+    plain function.
     """
     assert PRIMITIVE_THREADERS["cond"] is thread_cond
     calls = record_threader_calls(monkeypatch, "cond")
@@ -274,9 +276,11 @@ def test_interpreter_calls_thread_cond_for_a_cond_with_a_solve(
 def test_interpreter_calls_thread_scan_for_a_scan_with_a_solve(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The interpreter calls `thread_scan` for a `scan` that contains a selected solve.
+    """The interpreter calls `thread_scan` for a `scan` with a solve.
 
-    The registry maps the primitive name `scan` to `thread_scan`.
+    The registry maps the primitive name `scan` to `thread_scan`. The interpreter calls
+    the handler once for a `scan` that contains a selected solve. The output matches the
+    plain function.
     """
     assert PRIMITIVE_THREADERS["scan"] is thread_scan
     calls = record_threader_calls(monkeypatch, "scan")
@@ -296,9 +300,11 @@ def test_interpreter_calls_thread_scan_for_a_scan_with_a_solve(
 def test_interpreter_calls_thread_while_for_a_while_with_a_solve(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The interpreter calls `thread_while` for a `while` that contains a selected solve.
+    """The interpreter calls `thread_while` for a `while` with a solve.
 
-    The registry maps the primitive name `while` to `thread_while`.
+    The registry maps the primitive name `while` to `thread_while`. The interpreter
+    calls the handler once for a `while` with a selected solve. The output matches the
+    plain function.
     """
     assert PRIMITIVE_THREADERS["while"] is thread_while
     calls = record_threader_calls(monkeypatch, "while")
@@ -316,7 +322,11 @@ def test_interpreter_calls_thread_while_for_a_while_with_a_solve(
 @pytest.mark.usefixtures("enable_x64")
 @pytest.mark.cpu_only
 def test_threads_a_solve_inside_cond() -> None:
-    """A solve in a `cond` branch is threaded, and both branches match the plain run."""
+    """A solve in a `cond` branch is threaded.
+
+    The output of the transformed function matches the plain function. The test uses one
+    condition for each branch.
+    """
     tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
     fn = _cond_fn(tag)
     run = thread_solver_state(fn)
@@ -332,8 +342,11 @@ def test_threads_a_solve_inside_cond() -> None:
 @pytest.mark.usefixtures("enable_x64")
 @pytest.mark.cpu_only
 def test_reuses_factorization_across_a_cond() -> None:
-    """The branch solve reuses the state from the solve before the `cond`, so the taken
-    branch analyzes zero extra times and the pruned jaxpr holds one analysis."""
+    """A `cond` branch reuses the state of an earlier solve.
+
+    The branch solve reuses the state from the solve before the `cond`. The taken branch
+    analyzes zero extra times, so the pruned jaxpr has one analysis.
+    """
     tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
     run = thread_solver_state(_cond_fn(tag))
     b1, flag = create_first_right_hand_side(), jnp.array(1.0)
@@ -344,8 +357,12 @@ def test_reuses_factorization_across_a_cond() -> None:
 @pytest.mark.usefixtures("enable_x64")
 @pytest.mark.cpu_only
 def test_cond_composes_with_jit_vmap_and_grad() -> None:
-    """`jit`, `vmap`, and `grad` of a function whose `cond` threads a solve match the
-    plain one, so the branch rewrite composes with the outer transforms."""
+    """A threaded `cond` composes with `jax.jit`, `jax.vmap` and `jax.grad`.
+
+    The functions `jax.jit`, `jax.vmap` and `jax.grad` return the same values for a
+    function with a threaded `cond` as for the plain function. The tolerance is 1e-8 for
+    `jax.jit` and `jax.vmap`, and 1e-6 for `jax.grad`.
+    """
     tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
     fn = _cond_fn(tag)
     run = thread_solver_state(fn)
@@ -381,8 +398,11 @@ def test_cond_composes_with_jit_vmap_and_grad() -> None:
 @pytest.mark.usefixtures("enable_x64")
 @pytest.mark.cpu_only
 def test_threads_a_solve_inside_scan() -> None:
-    """A solve in a `scan` body is threaded, so the output matches and the shared
-    pattern analyzes once across the prior solve and every iteration."""
+    """A solve in a `scan` body is threaded.
+
+    The output matches the plain function. The shared pattern analyzes once across the
+    prior solve and every iteration.
+    """
     tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
     fn = _scan_fn(tag)
     run = thread_solver_state(fn)
@@ -400,8 +420,11 @@ def test_threads_a_solve_inside_scan() -> None:
 @pytest.mark.usefixtures("enable_x64")
 @pytest.mark.cpu_only
 def test_threads_a_solve_inside_while() -> None:
-    """A solve in a `while_loop` body is threaded, so the output matches and the shared
-    pattern analyzes once across the prior solve and every iteration."""
+    """A solve in a `while_loop` body is threaded.
+
+    The output matches the plain function. The shared pattern analyzes once across the
+    prior solve and every iteration.
+    """
     tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
     fn = _while_fn(tag)
     run = thread_solver_state(fn)
@@ -419,8 +442,12 @@ def test_threads_a_solve_inside_while() -> None:
 @pytest.mark.usefixtures("enable_x64")
 @pytest.mark.cpu_only
 def test_scan_composes_with_jit_and_grad() -> None:
-    """`jit` and `grad` of a function whose `scan` threads a solve match the plain one,
-    so the loop-carry rewrite composes with the outer transforms."""
+    """A threaded `scan` composes with `jax.jit` and `jax.grad`.
+
+    The functions `jax.jit` and `jax.grad` return the same values for a function with a
+    threaded `scan` as for the plain function. The rewrite of the loop carry is valid
+    under both transforms.
+    """
     tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
     fn = _scan_fn(tag)
     run = thread_solver_state(fn)
@@ -440,9 +467,12 @@ def test_scan_composes_with_jit_and_grad() -> None:
 @pytest.mark.usefixtures("enable_x64")
 @pytest.mark.cudss_gpu
 def test_cudss_state_threads_through_a_scan_under_jit_and_grad() -> None:
-    """A `CuDSS` solve in a `scan` body is threaded, analyzing once across the prior
-    solve and every iteration, and `jit` and `grad` of the transformed function match
-    the plain one."""
+    """A `CuDSS` state threads through a `scan` on a GPU.
+
+    A `CuDSS` solve in a `scan` body is threaded and analyzes once. The analysis is
+    shared across the prior solve and every iteration. Under `jax.jit` and `jax.grad`,
+    the transformed function matches the plain function.
+    """
     tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
     fn = _scan_fn(tag, splx.CuDSS())
     run = thread_solver_state(fn)
@@ -464,8 +494,12 @@ def test_cudss_state_threads_through_a_scan_under_jit_and_grad() -> None:
 @pytest.mark.usefixtures("enable_x64")
 @pytest.mark.cpu_only
 def test_scan_without_prior_state_threads() -> None:
-    """A `scan` whose only solves are inside it has its first iteration unrolled to
-    create the state, so the output matches and the shared pattern analyzes once."""
+    """A `scan` without a prior state is threaded.
+
+    A `scan` whose only solves are in its body unrolls its first iteration. The unrolled
+    iteration creates the state. The output matches the plain function, and the shared
+    pattern analyzes once.
+    """
     tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
     fn = _loop_only_scan_fn(tag)
     run = thread_solver_state(fn)
@@ -483,8 +517,12 @@ def test_scan_without_prior_state_threads() -> None:
 @pytest.mark.usefixtures("enable_x64")
 @pytest.mark.cpu_only
 def test_while_without_prior_state_threads() -> None:
-    """A `while_loop` whose only solves are inside it unrolls its first iteration behind
-    a guard, so the output matches and the shared pattern analyzes once."""
+    """A `while_loop` without a prior state is threaded.
+
+    A `while_loop` whose only solves are in its body unrolls its first iteration. The
+    first iteration runs behind a guard, so the output matches, and the shared pattern
+    analyzes once.
+    """
     tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
     fn = create_loop_only_while_function(tag)
     run = thread_solver_state(fn)
@@ -502,9 +540,13 @@ def test_while_without_prior_state_threads() -> None:
 @pytest.mark.usefixtures("enable_x64")
 @pytest.mark.cpu_only
 def test_while_without_prior_state_batches_under_a_profile() -> None:
-    """A `vmap` of a loop-only `while_loop` still traces while a profile records, since
-    the loop is guarded by a select and not by a `cond`, which cannot hold the profile's
-    callbacks when it is batched."""
+    """A batched loop without a prior state traces under a profile.
+
+    A `jax.vmap` of a `while_loop` without a prior state still traces while a profile
+    records. The loop is guarded by a select and not by a `cond`. A `cond` cannot hold
+    the callbacks of the profile when it is batched. The output matches the plain
+    function for each batch element.
+    """
     tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
     fn = create_loop_only_while_function(tag)
     run = thread_solver_state(fn)
@@ -525,8 +567,12 @@ def test_while_without_prior_state_batches_under_a_profile() -> None:
 @pytest.mark.usefixtures("enable_x64")
 @pytest.mark.cpu_only
 def test_while_that_runs_zero_times_keeps_its_carry() -> None:
-    """When the loop condition is false at once, the unrolled solve is discarded and the
-    original carry is returned, matching the untransformed function."""
+    """A loop that runs zero times keeps its carry.
+
+    A `while_loop` that runs zero times returns its original carry. When the loop
+    condition is false at once, the unrolled solve is discarded. The result matches the
+    untransformed function.
+    """
     tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
     indices = create_sparse_indices()
 
@@ -553,9 +599,12 @@ def test_while_that_runs_zero_times_keeps_its_carry() -> None:
 @pytest.mark.usefixtures("enable_x64")
 @pytest.mark.cpu_only
 def test_incompatible_seed_state_raises_a_clear_error() -> None:
-    """A state whose structure differs from the loop-carry structure, such as one from
-    `init_symbolic`, cannot be carried, so threading it into a loop raises a clear
-    error."""
+    """An incompatible seed state raises an error.
+
+    A seed state whose structure differs from the loop carry raises a `ValueError` with
+    a message that names the pytree structure. A state from `init_symbolic` is one
+    example, because the loop cannot carry it.
+    """
     tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
     run = thread_solver_state(_loop_only_scan_fn(tag))
     symbolic_state = splx.KLU().init_symbolic(BCOO.fromdense(create_matrix()))
@@ -568,11 +617,13 @@ def test_incompatible_seed_state_raises_a_clear_error() -> None:
 def test_stateful_transform_sorts_loop_records_by_iteration(
     enable_x64: None, sparse_solver: SparseSolverCase, loop: str, batched: bool
 ) -> None:
-    """The records of a threaded loop are in the order of the same solves in a Python
-    loop.
+    """Loop records are sorted by iteration.
 
+    The records of a threaded loop are in the order of the same solves in a Python loop.
     The state that each iteration passes on makes the records of an iteration depend on
-    the records of the previous iteration, also under `vmap`.
+    the records of the previous iteration, also under `jax.vmap`. The test compares a
+    `scan` and a `while` loop with the unrolled Python loop. The reference has four
+    `compute` records.
     """
     if batched and sparse_solver.solver_name == "Pardiso":
         pytest.skip("The `factor` call of `pardiso_mkl_jax` has no batching rule.")
@@ -598,8 +649,14 @@ def test_stateful_transform_sorts_loop_records_by_iteration(
 def test_stateful_transform_sorts_an_unrolled_iteration_first(
     enable_x64: None, sparse_solver: SparseSolverCase
 ) -> None:
-    """A loop without a prior state has its first iteration unrolled, and the records of
-    that iteration come before the records of the other iterations."""
+    """The records of an unrolled first iteration come first.
+
+    A loop without a prior state has its first iteration unrolled. The records of that
+    iteration come before the records of the other iterations. For a `scan` with three
+    solves, the records without a solver name are `init`, `compute`, `track`, and then
+    `update`, `compute`, `track` two times. The last record is `release`, except for
+    `CuDSS`, which records `release` as an event without a fixed position.
+    """
     sparsity = BCOO.fromdense(SQUARE_MATRIX)
     tag = splx.create_sparsity_pattern_tag(sparsity)
     values = jnp.asarray(sparsity.data, dtype=jnp.float64)
@@ -646,8 +703,12 @@ def test_stateful_transform_sorts_an_unrolled_iteration_first(
 def test_transform_threads_a_tagged_operator_through_a_loop(
     solver, operator_kind: str, loop_kind: str
 ) -> None:
-    """`thread_solver_state` carries a solver state through a loop whose solves use a
-    tagged Jacobian or function operator, and the result matches the plain loop."""
+    """A tagged operator threads through a loop.
+
+    The function `thread_solver_state` threads a tagged operator through a `scan` and
+    through a `while_loop`. The solves use a tagged Jacobian operator or a tagged
+    function operator. The result matches the plain loop, also under `jax.jit`.
+    """
     tag = create_sparsity_coloring_tag(square_function, SQUARE_POINT)
 
     def newton_step(point: jax.Array) -> jax.Array:
@@ -669,8 +730,14 @@ def test_transform_threads_a_tagged_operator_through_a_loop(
 def test_transform_threads_a_tagged_operator_through_a_hybrid_loop(
     enable_x64: None,
 ) -> None:
-    """The state of `HybridDirectIterative` keeps the operator it solves, so it stores
-    the sparse equivalent of a tagged operator as well."""
+    """A hybrid solver state keeps a tagged operator through a loop.
+
+    The state of `HybridDirectIterative` keeps the operator that its solve uses. The
+    state also stores the sparse equivalent of a tagged operator. A jitted `scan` of
+    Newton steps matches the plain loop with a tolerance of 1e-10. The threaded state
+    reuses a stale factorization and refines it iteratively, so the two loops differ
+    slightly at the tolerance.
+    """
     tag = create_sparsity_coloring_tag(square_function, SQUARE_POINT)
     hybrid = splx.HybridDirectIterative(
         KLU(), splx.RichardsonOptions(max_steps_stale=8)

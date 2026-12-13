@@ -41,9 +41,10 @@ def create_wide_coloring(mode: Literal["fwd", "rev"]) -> ColoredPattern:
 
 
 def test_direction_is_converted_to_the_asdex_mode() -> None:
-    """A Lineax direction is converted to the mode name that asdex uses.
+    """A Lineax direction is converted to an asdex mode.
 
-    The direction `"bwd"` is the mode `"rev"`, and None stays None.
+    `convert_direction_to_asdex_mode` returns the mode `"fwd"` for the direction `"fwd"`
+    and the mode `"rev"` for the direction `"bwd"`. A direction of `None` stays `None`.
     """
     assert convert_direction_to_asdex_mode("fwd") == "fwd"
     assert convert_direction_to_asdex_mode("bwd") == "rev"
@@ -51,13 +52,21 @@ def test_direction_is_converted_to_the_asdex_mode() -> None:
 
 
 def test_asdex_mode_is_converted_to_the_direction() -> None:
-    """An asdex mode name is converted back to the Lineax direction."""
+    """An asdex mode is converted to a Lineax direction.
+
+    `convert_asdex_mode_to_direction` returns the direction `"fwd"` for the mode `"fwd"`
+    and the direction `"bwd"` for the mode `"rev"`.
+    """
     assert convert_asdex_mode_to_direction("fwd") == "fwd"
     assert convert_asdex_mode_to_direction("rev") == "bwd"
 
 
 def test_unknown_asdex_mode_is_rejected() -> None:
-    """A mode name other than `"fwd"` and `"rev"` raises a `ValueError`."""
+    """An unknown asdex mode is rejected.
+
+    `convert_asdex_mode_to_direction` raises a `ValueError` for the mode name `"sym"`.
+    The message names the valid modes `fwd` and `rev`.
+    """
     with pytest.raises(ValueError, match="must have mode `fwd` or `rev`"):
         convert_asdex_mode_to_direction("sym")
 
@@ -68,14 +77,19 @@ def test_unknown_asdex_mode_is_rejected() -> None:
 def test_direction_is_transposed(
     direction: JacobianDirection | None, expected: JacobianDirection | None
 ) -> None:
-    """A transposed direction swaps `"fwd"` and `"bwd"` and keeps None."""
+    """A direction is transposed by swapping its two names.
+
+    `transpose_direction` returns `"bwd"` for `"fwd"` and `"fwd"` for `"bwd"`. A
+    direction of `None` stays `None`. A second transpose returns the original direction.
+    """
     assert transpose_direction(direction) == expected
     assert transpose_direction(transpose_direction(direction)) == direction
 
 
 def test_directions_are_the_names_that_lineax_uses() -> None:
-    """A `JacobianDirection` is `"fwd"` or `"bwd"`, as in `lineax.JacobianLinearOperator`.
+    """The direction names are the names that Lineax uses.
 
+    A `JacobianDirection` is `"fwd"` or `"bwd"`, as in `lineax.JacobianLinearOperator`.
     Each direction converts to an asdex mode and back to the same direction.
     """
     directions: list[JacobianDirection] = ["fwd", "bwd"]
@@ -86,9 +100,11 @@ def test_directions_are_the_names_that_lineax_uses() -> None:
 
 
 def test_coloring_indices_are_read_as_numpy_data() -> None:
-    """The indices and the shape of a coloring are read as concrete numpy data.
+    """The indices of a coloring are read as numpy data.
 
-    The entries are the entries of the pattern that the coloring was computed for.
+    `read_coloring_indices` returns the indices as a `numpy.ndarray` and the shape of
+    the pattern. The entries are the entries of the pattern that the coloring was
+    computed for. The test uses a banded pattern of size six.
     """
     pattern = create_banded_pattern(6)
     coloring = asdex.jacobian_coloring_from_sparsity(
@@ -108,9 +124,11 @@ def test_coloring_indices_are_read_as_numpy_data() -> None:
 
 
 def test_coloring_moves_to_a_new_entry_order() -> None:
-    """A coloring moves to a new list of entries and keeps its colors.
+    """A coloring moves to a new entry order and keeps its colors.
 
-    The colors belong to columns here, so reversing the entries does not change them.
+    `move_coloring_to_entries` moves a coloring to the reversed list of entries. The
+    colors belong to columns in this test, so reversing the entries does not change
+    them. The mode of the result is `"fwd"`.
     """
     coloring = create_wide_coloring("fwd")
     indices, shape = read_coloring_indices(coloring)
@@ -121,13 +139,21 @@ def test_coloring_moves_to_a_new_entry_order() -> None:
 
 
 def test_plain_colorings_have_a_reusable_mode() -> None:
-    """A plain column or row coloring has a reusable mode that is its own mode."""
+    """A plain coloring has a reusable mode.
+
+    `find_reusable_mode` returns the own mode of a plain column coloring and of a plain
+    row coloring. These modes are `"fwd"` and `"rev"`.
+    """
     assert find_reusable_mode(create_wide_coloring("fwd")) == "fwd"
     assert find_reusable_mode(create_wide_coloring("rev")) == "rev"
 
 
 def test_symmetric_coloring_has_no_reusable_mode() -> None:
-    """A symmetric coloring has no reusable mode, because it is tied to its entries."""
+    """A symmetric coloring has no reusable mode.
+
+    `find_reusable_mode` returns `None` for a symmetric coloring, because the coloring
+    is tied to its entries. `transpose_coloring` returns `None` for the same coloring.
+    """
     pattern = asdex.SparsityPattern.from_coo(
         np.array([0, 1, 1, 2, 0, 2]), np.array([0, 1, 2, 2, 2, 0]), (3, 3)
     )
@@ -141,9 +167,11 @@ def test_symmetric_coloring_has_no_reusable_mode() -> None:
 def test_coloring_is_transposed_with_the_mode_swapped(
     mode: Literal["fwd", "rev"],
 ) -> None:
-    """A transposed coloring has the transposed pattern and the colors of the original.
+    """A transposed coloring swaps the mode and keeps the colors.
 
-    A column coloring of a matrix is a row coloring of its transpose.
+    `transpose_coloring` returns a coloring with the transposed pattern and the colors
+    of the original. The mode changes from `"fwd"` to `"rev"` or the reverse. A column
+    coloring of a matrix is a row coloring of its transpose.
     """
     coloring = create_wide_coloring(mode)
     transposed = transpose_coloring(coloring)
@@ -164,7 +192,10 @@ def test_coloring_is_transposed_with_the_mode_swapped(
 def test_transposed_coloring_reuses_the_colors(jac: JacobianDirection) -> None:
     """A transposed tag reuses the colors with the direction swapped.
 
-    The result computes the transposed Jacobian.
+    The test creates a tag with `create_sparsity_coloring_tag` for a random sparse
+    matrix in each direction. The coloring of the transposed tag has the swapped mode
+    and the same colors. With this coloring, `asdex.jacobian_from_coloring` computes the
+    transposed matrix.
     """
     matrix = jnp.asarray(np.random.default_rng(0).normal(size=(4, 5)))
     matrix = matrix * (jnp.abs(matrix) > 0.5)

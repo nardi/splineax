@@ -26,7 +26,12 @@ from ..jacobi_solver import create_jacobi_refinement
 
 
 def test_richardson_solves_with_a_preconditioner(enable_x64: None) -> None:
-    """`Richardson` is a lineax solver that takes the preconditioner as an option."""
+    """`Richardson` solves with a preconditioner.
+
+    `Richardson` is a lineax solver and takes a preconditioner as an option. The solve
+    takes more than zero steps. The solution matches the dense solution with an absolute
+    tolerance of `1e-8`.
+    """
     matrix = jnp.asarray(SQUARE_MATRIX, dtype=jnp.float64)
     operator = lx.MatrixLinearOperator(matrix)
     approximate_inverse = lx.MatrixLinearOperator(
@@ -49,10 +54,14 @@ def test_richardson_solves_with_a_preconditioner(enable_x64: None) -> None:
 
 
 def test_iterative_refinement_records_steps(enable_x64: None) -> None:
-    """Iterative refinement records one `refine_start`, one `refine_step` per correction
-    with an increasing step and a non-increasing residual, and a converged
-    `refine_result`, all as `IterativeRefinement.*` operations nested under a single
-    `compute`."""
+    """Iterative refinement records its steps.
+
+    Iterative refinement records its steps as `IterativeRefinement.*` operations. It
+    records one `refine_start`, then one `refine_step` per correction, with an
+    increasing step and a non-increasing residual. It also records a converged
+    `refine_result`. They all nest under a single `compute`. The solution matches the
+    dense solution.
+    """
     # A solve records only if a profile is active when JAX traces it. Another test can
     # trace the same solve without a profile, so the compiled solve is removed first.
     jax.clear_caches()
@@ -87,9 +96,12 @@ def test_iterative_refinement_records_steps(enable_x64: None) -> None:
 
 @pytest.mark.cpu_only
 def test_refinement_needing_no_correction_records_nothing(enable_x64: None) -> None:
-    """A refinement whose initial solve already meets the tolerance records no
-    `IterativeRefinement` operations at all, so the profile looks as if refinement
-    was not used."""
+    """A refinement without a correction records nothing.
+
+    A refinement whose initial solve meets the tolerance records no
+    `IterativeRefinement` operations. The profile then has no operation that starts with
+    `refine`. Only the plain `KLU` operations run, and the profile has one `compute`.
+    """
     operator = splx.BCOOLinearOperator(BCOO.fromdense(SQUARE_MATRIX))
     solver = IterativeRefinement(splx.KLU(), tol=1e-2, max_steps=5)
     profile = splx.create_solve_profile()
@@ -104,9 +116,13 @@ def test_refinement_needing_no_correction_records_nothing(enable_x64: None) -> N
 
 
 def test_refinement_exhausting_steps_still_records(enable_x64: None) -> None:
-    """A refinement that exhausts `max_steps` without converging still records its
-    `refine_start`, every `refine_step`, and a `refine_result` with
-    `converged=False`."""
+    """A refinement that exhausts its steps still records.
+
+    A refinement that exhausts `max_steps` without converging still records its steps.
+    It records `refine_start`, every `refine_step` and a `refine_result` with
+    `converged=False`. The solution has the result `max_steps_reached` and contains only
+    NaN.
+    """
     solver = create_jacobi_refinement(tol=1e-14, max_steps=3)
     operator = splx.BCOOLinearOperator(BCOO.fromdense(SQUARE_MATRIX))
     profile = splx.create_solve_profile()

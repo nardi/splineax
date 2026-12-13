@@ -28,9 +28,11 @@ pytestmark = pytest.mark.usefixtures("enable_x64")
 
 
 def test_interpreter_evaluates_a_jaxpr_without_a_solve_like_eval_jaxpr() -> None:
-    """The interpreter returns the same values as `jax.core.eval_jaxpr`.
+    """The interpreter matches `jax.core.eval_jaxpr` without a solve.
 
-    A jaxpr without a solve has nothing to thread, so the solver state stays empty.
+    For a jaxpr without a solve, `StateThreadingInterpreter` returns the same values as
+    `jax.core.eval_jaxpr`. Such a jaxpr has nothing to thread, so the solver state stays
+    `NoSolverState`.
     """
     closed = make_jaxpr(lambda x: jnp.sin(x) * 2.0)(jnp.arange(3.0))
     interpreter = StateThreadingInterpreter(
@@ -44,9 +46,11 @@ def test_interpreter_evaluates_a_jaxpr_without_a_solve_like_eval_jaxpr() -> None
 
 @pytest.mark.cpu_only
 def test_interpreter_threads_the_state_of_a_selected_solve() -> None:
-    """The interpreter stores the solver state that a selected solve creates.
+    """The interpreter threads the state of a selected solve.
 
-    The solve is inside a `pjit` equation, which the interpreter evaluates in place.
+    The solve is in the body of a `while_loop` and has no solve before it. After the
+    interpretation, the solver state of the interpreter is not `NoSolverState`. The
+    output matches the plain function with a tolerance of 1e-8.
     """
     tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
     function = create_loop_only_while_function(tag)
@@ -68,9 +72,11 @@ def test_interpreter_threads_the_state_of_a_selected_solve() -> None:
 
 
 def test_create_child_interpreter_has_a_separate_solver_state() -> None:
-    """A child interpreter has the filter of its parent and its own solver state.
+    """A child interpreter has its own solver state.
 
-    A change to the state of the child does not change the state of the parent.
+    The `create_child` call returns an interpreter with the filter of its parent and the
+    solver state that the call receives. A change to the state of the child does not
+    change the state of the parent, which stays `NoSolverState`.
     """
     parent = StateThreadingInterpreter(ThreadedSolverState(splx.KLU, NoSolverState()))
     child = parent.create_child({"value": 1})
@@ -81,8 +87,12 @@ def test_create_child_interpreter_has_a_separate_solver_state() -> None:
 
 @pytest.mark.cpu_only
 def test_transform_leaves_a_jitted_function_unchanged() -> None:
-    """Transforming a call of a jitted loop does not rewrite the loop the jit has
-    cached, so calling the jitted function afterwards still gives the plain result."""
+    """A transform leaves a jitted function unchanged.
+
+    The function that `thread_solver_state` transforms calls a jitted loop. Its result
+    matches the plain function. A call of the jitted function afterwards also returns
+    the plain result, so the transform does not change the cached loop.
+    """
     tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
     fn = create_loop_only_while_function(tag)
     jitted = jax.jit(fn)
@@ -102,7 +112,12 @@ def test_transform_leaves_a_jitted_function_unchanged() -> None:
 def test_keeps_the_records_of_a_solve_that_the_filter_rejects(
     sparse_solver: SparseSolverCase,
 ) -> None:
-    """A solve that the transform does not thread keeps the records of its `init`."""
+    """A solve that the filter rejects keeps its records.
+
+    The function `thread_solver_state` receives a `filter_solver` that always returns
+    false, so the transform does not thread the solve. Under an active profile, the
+    operations `init` and `compute` each appear once.
+    """
     dense, tag = create_fresh_system(6)
     solver = sparse_solver.make_solver()
     indices = BCOO.fromdense(dense).indices

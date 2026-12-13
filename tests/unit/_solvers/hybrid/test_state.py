@@ -28,9 +28,11 @@ def create_state_without_operator(
 
 
 def test_initial_state_has_a_factorization_for_the_operator() -> None:
-    """`create_initial_hybrid_state` creates a state that is not stale.
+    """An initial hybrid state is not stale.
 
-    The state has no reuses and does not ask for a new factorization.
+    `create_initial_hybrid_state` creates a state that is not stale. The state has no
+    reuses and does not ask for a new factorization. It stores the operator, and the
+    state is not transposed.
     """
     first, _ = create_shared_pattern_operators()
 
@@ -45,9 +47,10 @@ def test_initial_state_has_a_factorization_for_the_operator() -> None:
 
 
 def test_initial_state_without_an_operator_has_no_matrix_values() -> None:
-    """A state from `init_symbolic` has no operator.
+    """A state without an operator has no matrix values.
 
-    A solve needs an `update` with an operator first.
+    A state from `init_symbolic` has no operator. A solve needs an `update` with an
+    operator first.
     """
     state = create_state_without_operator(jnp.zeros(1))
 
@@ -58,9 +61,10 @@ def test_initial_state_without_an_operator_has_no_matrix_values() -> None:
 def test_state_releases_and_tracks_the_direct_state(
     direct: splx.SparseLinearSolver,
 ) -> None:
-    """`HybridState` forwards `track`, `release` and `diagnostics` to the direct state.
+    """A hybrid state forwards calls to the direct state.
 
-    It satisfies `SolutionTrackingSolverState` if the direct state does.
+    `HybridState` forwards `track`, `release` and `diagnostics` to the direct state. It
+    satisfies `SolutionTrackingSolverState` if the direct state does.
     """
     first, _ = create_shared_pattern_operators()
     inner_state = direct.init(first, {})
@@ -75,9 +79,10 @@ def test_state_releases_and_tracks_the_direct_state(
 
 
 def test_state_without_a_tracking_direct_state_does_nothing() -> None:
-    """A direct state that is not a `SolutionTrackingSolverState` is not changed.
+    """A direct state without tracking is not changed.
 
-    The diagnostics of such a state have no values.
+    A direct state that is not a `SolutionTrackingSolverState` is not changed by `track`
+    and `release`. The diagnostics of such a state have no values.
     """
     inner_state = jnp.zeros(1)
     state = create_state_without_operator(inner_state)
@@ -90,9 +95,10 @@ def test_state_without_a_tracking_direct_state_does_nothing() -> None:
 
 
 def test_state_type_is_generic_in_the_direct_state() -> None:
-    """`HybridState` is generic in the type `DirectStateT` of the direct state.
+    """A hybrid state is generic in the direct state.
 
-    A subscript with `DirectStateT` gives the state class back as the origin.
+    `HybridState` is generic in the type `DirectStateT` of the direct state. A subscript
+    with `DirectStateT` has the state class as its origin.
     """
     parametrized = HybridState[DirectStateT]
 

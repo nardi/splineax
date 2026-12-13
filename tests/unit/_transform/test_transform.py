@@ -72,7 +72,12 @@ def _check_gradient_of_root(make_solver) -> None:
 @pytest.mark.usefixtures("enable_x64")
 @pytest.mark.cpu_only
 def test_output_matches_untransformed() -> None:
-    """The transform returns the output of the function, with no state by default."""
+    """The transform returns the output of the function.
+
+    By default, `thread_solver_state` returns the output of the function with no state.
+    For a function with two solves, both outputs match the plain function with a
+    tolerance of 1e-8.
+    """
     fn = create_two_solve_function(
         splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
     )
@@ -94,7 +99,12 @@ def test_output_matches_untransformed() -> None:
 @pytest.mark.usefixtures("enable_x64")
 @pytest.mark.cpu_only
 def test_composes_with_jit_vmap_and_diff() -> None:
-    """`jit`, `vmap`, `jacfwd` and `jacrev` of the transform match the function."""
+    """The transform composes with `jax.jit`, `jax.vmap` and derivatives.
+
+    The functions `jax.jit`, `jax.vmap`, `jax.jacfwd` and `jax.jacrev` return the same
+    values for the transformed function and for the plain function, with a tolerance of
+    1e-8. The test applies them to the first output of a function with two solves.
+    """
     tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
     fn = create_two_solve_function(tag)
     run = thread_solver_state(fn)
@@ -134,7 +144,12 @@ def test_composes_with_jit_vmap_and_diff() -> None:
 @pytest.mark.usefixtures("enable_x64")
 @pytest.mark.cpu_only
 def test_differentiates_through_the_matrix() -> None:
-    """A gradient with respect to the matrix values matches the plain function."""
+    """A gradient with respect to the matrix values matches.
+
+    The `jax.grad` of the squared sum of the first output returns the same gradient for
+    the transformed and the plain function. The gradient is with respect to the matrix
+    values, and the tolerance is 1e-6.
+    """
     tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
     fn = create_two_solve_function(tag)
     run = thread_solver_state(fn)
@@ -155,7 +170,12 @@ def test_differentiates_through_the_matrix() -> None:
 @pytest.mark.usefixtures("enable_x64")
 @pytest.mark.cpu_only
 def test_vmap_over_operators_agrees_both_ways() -> None:
-    """A transform of a `vmap` and a `vmap` of a transform give the same result."""
+    """The order of `jax.vmap` and the transform does not matter.
+
+    The test batches the matrix values with three scale factors. A `jax.vmap` of the
+    transformed function matches a `jax.vmap` of the plain function. A transform of a
+    `jax.vmap` of the function matches it too. The tolerance is 1e-8.
+    """
     tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
     indices = create_sparse_indices()
 
@@ -184,10 +204,13 @@ def test_vmap_over_operators_agrees_both_ways() -> None:
 @pytest.mark.usefixtures("enable_x64")
 @pytest.mark.cpu_only
 def test_vmap_over_operators_while_profiling() -> None:
-    """A `vmap` of a transform with a batched operator runs while a profile is active.
+    """A batched operator runs while a profile is active.
 
-    `KLU` has no batching rule for `analyze`. The records of `init` must not batch the
-    indices of the matrix, which are the same for each element of the batch.
+    A `jax.vmap` of the transformed function with a batched operator runs while a
+    profile is active. `KLU` has no batching rule for `analyze`. The records of `init`
+    do not batch the indices of the matrix, which are equal for each element of the
+    batch. The output matches the plain function, and the profile has one `analyze`
+    record.
     """
     tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
     indices = create_sparse_indices()
@@ -210,8 +233,12 @@ def test_vmap_over_operators_while_profiling() -> None:
 @pytest.mark.usefixtures("enable_x64")
 @pytest.mark.cudss_gpu
 def test_cudss_state_threads_through_the_transform() -> None:
-    """On a GPU the transform threads a `CuDSS` state like any other. The output matches
-    the plain function, and two solves sharing a pattern analyze once."""
+    """A `CuDSS` state threads through the transform on a GPU.
+
+    On a GPU, the transform threads a `CuDSS` state like any other state. The output
+    matches the plain function. Two solves with one pattern analyze it once, so the
+    transformed jaxpr has one `CuDSS` analyze call and the plain jaxpr has two.
+    """
     tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
     fn = create_two_solve_function(tag, splx.CuDSS())
     run = thread_solver_state(fn)
@@ -238,10 +265,14 @@ def test_cudss_state_threads_through_the_transform() -> None:
 @pytest.mark.usefixtures("enable_x64")
 @pytest.mark.cpu_only
 def test_return_final_state_paths() -> None:
-    """`return_final_state` controls whether the state is handed back or released.
+    """`return_final_state` controls whether the state is returned.
 
-    A single-output `fn` keeps the two shapes, an array alone versus an `(array, state)`
-    pair, unambiguous.
+    The argument chooses between returning the final state and releasing it. For a
+    function with one output, the two shapes stay unambiguous, which are an array alone
+    and an array with the state. With no initial state and the default argument, the
+    output is an array alone. With `return_final_state=True`, or with a state passed at
+    call time, the output is paired with the state. With `return_final_state=False`, the
+    output is an array alone, although a state was threaded.
     """
     tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
     indices = create_sparse_indices()
@@ -283,11 +314,13 @@ def test_return_final_state_paths() -> None:
 def test_release_frees_the_factorization_of_a_tangent_solve(
     sparse_solver: SparseSolverCase,
 ) -> None:
-    """The final state contains the factorization that a tangent solve uses.
+    """The final state contains the factorization of a tangent solve.
 
     The tangent solve of the rule refactors the threaded state. The `release` at the end
     of the function reads the state from after that refactor. The solver then does not
-    rebuild a factorization that the `release` freed too early.
+    rebuild a factorization that the `release` freed too early. The test checks that a
+    second call of the jitted `jax.jacfwd` adds no rebuild and returns the inverse of
+    the matrix.
     """
     tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
     solve = create_custom_jvp_solve(tag, sparse_solver.make_solver())
@@ -309,7 +342,12 @@ def test_release_frees_the_factorization_of_a_tangent_solve(
 def test_kept_state_releases_after_a_derivative(
     transformation, sparse_solver: SparseSolverCase
 ) -> None:
-    """A kept final state that is tracked with a Jacobian releases after its solves."""
+    """A kept final state releases after a derivative.
+
+    The transform keeps the final state with `return_final_state=True`. The test tracks
+    the state with the Jacobian and releases it after the solves, for `jax.jacfwd` and
+    `jax.jacrev`. A second call adds no rebuild and returns the inverse of the matrix.
+    """
     tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
     solve = create_custom_jvp_solve(tag, sparse_solver.make_solver())
     run = thread_solver_state(lambda data, b: solve(data, b), return_final_state=True)
@@ -333,7 +371,12 @@ def test_kept_state_releases_after_a_derivative(
 
 @pytest.mark.usefixtures("enable_x64")
 def test_reverse_mode_of_an_implicit_adjoint(sparse_solver: SparseSolverCase) -> None:
-    """The gradient of a root solve is correct when a sparse solver does both solves."""
+    """Reverse mode through an implicit adjoint is correct.
+
+    A sparse solver does both solves of a root find, which are the Newton step and the
+    implicit adjoint. The jitted `jax.grad` of the sum of the root equals the sum of the
+    columns of the inverse of the matrix. The tolerance is 1e-8.
+    """
     _check_gradient_of_root(sparse_solver.make_solver)
 
 
@@ -343,7 +386,13 @@ def test_reverse_mode_of_an_implicit_adjoint(sparse_solver: SparseSolverCase) ->
 def test_reverse_mode_of_an_implicit_adjoint_with_the_default_solver(
     iterative: bool,
 ) -> None:
-    """The gradient of a root solve is correct when its solves refine iteratively."""
+    """Reverse mode works with the default sparse solver.
+
+    The `splineax.AutoSparseLinearSolver` does both solves of a root find, with the
+    argument `iterative` set to true and to false. The jitted `jax.grad` of the sum of
+    the root equals the sum of the columns of the inverse of the matrix. The tolerance
+    is 1e-8.
+    """
     _check_gradient_of_root(lambda: splx.AutoSparseLinearSolver(iterative=iterative))
 
 
@@ -352,10 +401,13 @@ def test_reverse_mode_of_an_implicit_adjoint_with_the_default_solver(
 def test_jacobian_inside_the_transform_does_not_rebuild(
     transformation, sparse_solver: SparseSolverCase
 ) -> None:
-    """A root find with an implicit adjoint reuses its factorization below a Jacobian.
+    """A Jacobian inside the transform does not rebuild a factorization.
 
-    The solve of the adjoint is batched by the Jacobian transformation. The transform
-    threads it, so the last factorization is freed and no call builds it again.
+    A root find with an implicit adjoint reuses its factorization below a Jacobian. The
+    Jacobian transformation batches the solve of the adjoint. The transform threads it,
+    so the last factorization is freed and no call builds it again. A second jitted call
+    adds no rebuild and matches the untransformed function. For `jax.jacfwd`, the
+    profile of a new function has one `init` record without a solver name.
     """
     optx = pytest.importorskip("optimistix")
     size = 4
@@ -399,11 +451,12 @@ def test_jacobian_inside_the_transform_does_not_rebuild(
 def test_jacrev_inside_the_transform_records_one_state(
     sparse_solver: SparseSolverCase,
 ) -> None:
-    """The profile of a root find below `jax.jacrev` has one `init`.
+    """A `jax.jacrev` inside the transform records one state.
 
-    The backward pass of `jax.jacrev` holds the `init` of the adjoint solve in a
-    different jaxpr than the solve. The transform replaces that `init`, so nothing uses
-    its result and the compiler removes its records.
+    The profile of a root find below `jax.jacrev` has one sequence. The backward pass of
+    `jax.jacrev` holds the `init` of the adjoint solve in a different jaxpr than the
+    solve. The transform replaces that `init`, so nothing uses its result and the
+    compiler removes its records.
     """
     optx = pytest.importorskip("optimistix")
     size = 5
@@ -432,10 +485,14 @@ def test_jacrev_inside_the_transform_records_one_state(
 def test_stateful_transform_profiles_one_sequence_in_program_order(
     enable_x64: None,
 ) -> None:
-    """A jitted `thread_solver_state` of two naive `lineax.linear_solve` calls records
-    one sequence in program order. The `init` that `lineax` runs itself has no record.
-    The transform uses the threaded state instead of the state of this `init`, so the
-    `init` is removed."""
+    """A jitted transform records one sequence in program order.
+
+    A jitted `thread_solver_state` function calls `lineax.linear_solve` directly for two
+    solves. The profile has one sequence. The records without a solver name are `init`,
+    `compute`, `track`, `update`, `compute`, `track` and `release`, in this order, and
+    `analyze` appears once. The `init` that `lineax` runs itself has no record, because
+    the transform uses the threaded state instead and removes this `init`.
+    """
     sparsity = BCOO.fromdense(SQUARE_MATRIX)
     tag = splx.create_sparsity_pattern_tag(sparsity)
     first = splx.BCOOLinearOperator(sparsity, tags=tag)
@@ -487,9 +544,14 @@ def test_stateful_transform_profile_matches_hand_written_solves(
     transform: Callable[[Callable[[Array, Array], Array]], Callable[..., Any]],
     batch_rhs: bool,
 ) -> None:
-    """A `thread_solver_state` of naive `lineax.linear_solve` calls records the same
-    operations, in the same order, as the same solves written by hand with
-    `splineax.linear_solve`, under `jit`, `vmap`, `jacfwd`, and `grad`."""
+    """A transform records the same operations as hand-written solves.
+
+    Direct `lineax.linear_solve` calls that `thread_solver_state` transforms record the
+    same operations as stateful solves. The stateful solves call `splineax.linear_solve`
+    with a state, and the transform threads a state through the direct calls. The
+    operations are in the same order. The comparison runs under `equinox.filter_jit`,
+    `jax.vmap`, `jax.jacfwd` and `jax.grad`.
+    """
     sparsity = BCOO.fromdense(SQUARE_MATRIX)
     tag = splx.create_sparsity_pattern_tag(sparsity)
 

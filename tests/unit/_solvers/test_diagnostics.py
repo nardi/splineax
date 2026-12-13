@@ -69,7 +69,11 @@ def _shifted_operator_factory(dense: np.ndarray):
 
 
 def test_empty_diagnostics_has_no_leaves() -> None:
-    """An all-`None` instance has no leaves, so it does not change a loop carry."""
+    """An empty `SolverDiagnostics` has no leaves.
+
+    A `SolverDiagnostics` without values has no pytree leaves. An all-`None` instance
+    does not change a loop carry.
+    """
     assert jax.tree.leaves(SolverDiagnostics()) == []
 
 
@@ -81,7 +85,11 @@ def test_solvers_without_diagnostics_report_none(
     make_operator: OperatorFactory,
     enable_x64: None,
 ) -> None:
-    """`Spsolve` and `KLU` hold empty diagnostics in the state and the stats."""
+    """Solvers without diagnostics report empty diagnostics.
+
+    `Spsolve` and `KLU` report an empty `SolverDiagnostics`. The state and the stats
+    both contain an instance for which `has_no_diagnostics` is true.
+    """
     operator = make_operator(SQUARE_MATRIX)
     solution, state = splx.linear_solve(operator, RIGHT_HAND_SIDE, solver_type())
     state.release()
@@ -94,7 +102,12 @@ def test_solvers_without_diagnostics_report_none(
 def test_diagnostics_in_stats_survive_grad(
     make_operator: OperatorFactory, enable_x64: None
 ) -> None:
-    """Differentiating a solve works with the diagnostics in the stats."""
+    """A solve with diagnostics in the stats is differentiable.
+
+    `jax.grad` differentiates a loss that contains a solve with `Spsolve`. The solve
+    returns diagnostics in the stats, and the gradient has the shape of the right-hand
+    side.
+    """
     operator = make_operator(SQUARE_MATRIX)
 
     def loss(vector: jax.Array) -> jax.Array:
@@ -112,8 +125,14 @@ def test_diagnostics_in_stats_survive_grad(
 def test_counts_match_eigenvalues(
     diagnostics_solver: splx.SparseLinearSolver, dense: np.ndarray
 ) -> None:
-    """The counts of a symmetric solver equal the signs of the eigenvalues, and the
-    solve is still correct."""
+    """The inertia counts equal the signs of the eigenvalues.
+
+    The test runs on a definite and on an indefinite symmetric matrix. The `positive`
+    and `negative` counts equal the numbers of positive and negative eigenvalues. The
+    `perturbed_pivots` count is 0, and `positive_definite` is true if no eigenvalue is
+    negative. The state reports the same `positive` count, and the solution matches the
+    dense solution.
+    """
     operator = create_symmetric_operator(dense)
     solution, state = splx.linear_solve(
         operator, create_diagnostics_right_hand_side(dense), diagnostics_solver
@@ -136,7 +155,13 @@ def test_counts_match_eigenvalues(
 def test_refactor_updates_the_counts(
     diagnostics_solver: splx.SparseLinearSolver,
 ) -> None:
-    """A new operator on the same pattern gives the counts of its own matrix."""
+    """`update` refreshes the inertia counts.
+
+    A state from `init` on a definite matrix has `positive_definite` set. `update` with
+    a new operator on the same pattern then gives the counts of that operator. The test
+    updates with a tridiagonal matrix that has other values and then with the definite
+    matrix again.
+    """
     first = create_symmetric_operator(DEFINITE_MATRIX)
     state = diagnostics_solver.init(first, {})
     assert bool(state.diagnostics.positive_definite)
@@ -156,8 +181,12 @@ def test_refactor_updates_the_counts(
 def test_shift_search_in_a_jitted_loop(
     diagnostics_solver: splx.SparseLinearSolver,
 ) -> None:
-    """A `while_loop` under `jit` raises a shift until `positive_definite` holds,
-    carrying the state and reading the flag from the stats."""
+    """A shift search runs in a jitted loop.
+
+    A `while_loop` under `jit` raises the shift until `positive_definite` holds. The
+    loop passes the state through its carry and reads the flag from the stats. The
+    returned shift equals the result of `_smallest_definite_shift`.
+    """
     dense = create_tridiagonal_matrix([2.0, 1.0, 3.0, 0.5, 2.5, 1.5]) - 2.6 * np.eye(6)
     operator_at = _shifted_operator_factory(dense)
     shifts = jnp.asarray(_SHIFTS)
@@ -193,8 +222,12 @@ def test_shift_search_in_a_jitted_loop(
 def test_shift_search_through_the_transform(
     diagnostics_solver: splx.SparseLinearSolver,
 ) -> None:
-    """The same search written with `lineax.linear_solve` reads the flag from the stats
-    inside `thread_solver_state`."""
+    """`thread_solver_state` runs a shift search.
+
+    The search is written with `lineax.linear_solve` and reads the `positive_definite`
+    flag from the stats. `thread_solver_state` threads the solver state through it under
+    `jit`. The returned shift equals the result of `_smallest_definite_shift`.
+    """
     dense = create_tridiagonal_matrix([2.0, 1.0, 3.0, 0.5, 2.5, 1.5]) - 2.6 * np.eye(6)
     operator_at = _shifted_operator_factory(dense)
     shifts = jnp.asarray(_SHIFTS)

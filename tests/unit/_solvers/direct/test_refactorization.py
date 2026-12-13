@@ -17,10 +17,12 @@ def factorize_again() -> jax.Array:
 
 
 def test_stable_pivots_keep_the_refactorized_token() -> None:
-    """`refactorize_or_factorize` keeps the refactorized token for stable pivots.
+    """Stable pivots keep the refactorized token.
 
-    A reciprocal condition number above the floor means that the previous pivots are
-    still good for the new values.
+    `refactorize_or_factorize` returns the refactorized token if the reciprocal
+    condition number is above the floor. The previous pivots are still good for the new
+    values. The record has the operation `refactor`, the solver `Stub`, the output
+    `reused` set to `True` and a reason that contains "Pivots stable".
     """
     profile = splx.create_solve_profile()
     with profile:
@@ -42,10 +44,12 @@ def test_stable_pivots_keep_the_refactorized_token() -> None:
 
 
 def test_a_small_reciprocal_condition_number_factorizes_again() -> None:
-    """`refactorize_or_factorize` returns the new factorization for a small `rcond`.
+    """A small reciprocal condition number triggers a new factorization.
 
-    A reciprocal condition number below the floor means that the previous pivots are
-    unstable for the new values.
+    `refactorize_or_factorize` returns the new factorization for a small `rcond`. A
+    reciprocal condition number below the floor means that the previous pivots are
+    unstable for the new values. The record has the output `reused` set to `False` and a
+    reason that contains "Pivots unstable".
     """
     profile = splx.create_solve_profile()
     with profile:
@@ -65,9 +69,10 @@ def test_a_small_reciprocal_condition_number_factorizes_again() -> None:
 
 
 def test_a_failed_refactorization_factorizes_again() -> None:
-    """`refactorize_or_factorize` factorizes again if the refactorization failed.
+    """A failed refactorization triggers a new factorization.
 
-    The failure has priority over a large reciprocal condition number.
+    `refactorize_or_factorize` factorizes again if the refactorization failed. The
+    failure has priority over a large reciprocal condition number.
     """
     token = refactorize_or_factorize(
         jnp.array(1.0),
@@ -82,9 +87,10 @@ def test_a_failed_refactorization_factorizes_again() -> None:
 
 
 def test_a_batch_with_one_unstable_index_factorizes_the_whole_batch() -> None:
-    """Under `jax.vmap`, one unstable batch index selects the new factorization.
+    """One unstable batch index selects the new factorization.
 
-    The choice reduces over the batch dimension, so the stable batch indices use the new
+    Under `jax.vmap`, one unstable batch index selects the new factorization. The choice
+    reduces over the batch dimension, so the stable batch indices use the new
     factorization as well.
     """
 
@@ -103,10 +109,10 @@ def test_a_batch_with_one_unstable_index_factorizes_the_whole_batch() -> None:
 
 
 def test_the_dynamic_fields_reach_the_record() -> None:
-    """`refactorize_or_factorize` writes the extra values and their converted fields.
+    """Dynamic fields appear in the record.
 
-    The `convert_dynamic_fields` argument replaces the raw values by fields for the
-    record.
+    `refactorize_or_factorize` writes the extra values and their converted fields. The
+    `convert_dynamic_fields` argument replaces the raw values by fields for the record.
     """
     profile = splx.create_solve_profile()
     with profile:

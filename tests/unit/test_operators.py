@@ -19,9 +19,12 @@ import splineax.operators
 def test_deprecated_path_returns_the_top_level_object(
     old_name: str, new_name: str
 ) -> None:
-    """A deprecated path returns the top-level object and emits a warning.
+    """A deprecated import path returns the top-level object.
 
-    The lookup is cached, so the test clears the cache before it reads the name.
+    Reading a deprecated name from `splineax.operators` returns the object with the new
+    name from `splineax`. The read emits a `DeprecationWarning` that tells the reader to
+    use the new name. The lookup is cached, so the test clears the cache before it reads
+    the name.
     """
     splineax.operators.__getattr__.cache_clear()
     with pytest.warns(DeprecationWarning, match=f"Use splineax.{new_name}"):

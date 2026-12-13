@@ -21,9 +21,11 @@ from ..conftest import (
 def test_exact_factorization_needs_no_iterative_step(
     direct: splx.SparseLinearSolver,
 ) -> None:
-    """The solve with the factorization for the operator reaches the threshold.
+    """An exact factorization needs no iterative step.
 
-    The initial guess is already within the threshold, so no iterative pass runs.
+    A solve with the factorization for the operator reaches the threshold. The initial
+    guess is already within the threshold, so no iterative pass runs and
+    `iterate_with_factorization` returns zero steps.
     """
     operators, matrices = create_perturbed_operators([0.0])
     inner_state = direct.init(operators[0], {})
@@ -49,9 +51,11 @@ def test_exact_factorization_needs_no_iterative_step(
 def test_stale_factorization_is_the_preconditioner(
     direct: splx.SparseLinearSolver,
 ) -> None:
-    """A factorization for an earlier operator is a preconditioner for the iteration.
+    """A stale factorization preconditions the iteration.
 
-    The iteration corrects the initial guess, so it needs at least one step.
+    A factorization for an earlier operator is a preconditioner for the iteration. The
+    iteration corrects the initial guess, so it needs at least one step. The solution
+    then has a residual within `REFINEMENT_TOLERANCE`.
     """
     operators, matrices = create_perturbed_operators([0.0, 0.05])
     inner_state = direct.init(operators[0], {})

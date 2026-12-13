@@ -35,9 +35,10 @@ def create_tagged_operator() -> tuple[splx.BCOOLinearOperator, object]:
 
 
 def test_collect_profile_inputs_reads_the_pattern() -> None:
-    """`collect_profile_inputs` returns the shape, the entry count and the hash.
+    """Profile inputs describe the sparsity pattern.
 
-    The shape comes from the operator, and the hash comes from the tag.
+    `collect_profile_inputs` returns the shape, the entry count and the hash. The shape
+    comes from the operator, and the hash comes from the tag.
     """
     operator, tag = create_tagged_operator()
     inputs = collect_profile_inputs(operator, tag)
@@ -47,9 +48,10 @@ def test_collect_profile_inputs_reads_the_pattern() -> None:
 
 
 def test_collect_profile_inputs_prefers_the_given_shape() -> None:
-    """A `shape` argument replaces the shape that the pattern has.
+    """A given shape replaces the pattern shape.
 
-    This is the case when the caller knows the shape of a transposed operator.
+    A `shape` argument replaces the shape that the pattern has. This is the case when
+    the caller knows the shape of a transposed operator.
     """
     operator, tag = create_tagged_operator()
     inputs = collect_profile_inputs(operator, tag, (7, 5))
@@ -57,9 +59,10 @@ def test_collect_profile_inputs_prefers_the_given_shape() -> None:
 
 
 def test_record_init_writes_an_init_record() -> None:
-    """`record_init` writes an `init` record with the inputs of the operator.
+    """An `init` record contains the operator inputs.
 
-    The record has no outputs, because the outcome of an `init` is always the same.
+    `record_init` writes an `init` record with the inputs of the operator. The record
+    has no outputs, because the outcome of an `init` is always the same.
     """
     operator, tag = create_tagged_operator()
     profile = splx.create_solve_profile()
@@ -73,9 +76,10 @@ def test_record_init_writes_an_init_record() -> None:
 
 
 def test_record_reused_update_writes_a_reused_outcome() -> None:
-    """`record_reused_update` writes an `update` record with the outcome `reused`.
+    """A reused update appears in the profile.
 
-    The record names the identical sparsity tag as the reason.
+    `record_reused_update` writes an `update` record with the outcome `reused`. The
+    record names the identical sparsity tag as the reason.
     """
     operator, tag = create_tagged_operator()
     profile = splx.create_solve_profile()
@@ -88,9 +92,10 @@ def test_record_reused_update_writes_a_reused_outcome() -> None:
 
 
 def test_record_unchanged_update_writes_a_noop_outcome() -> None:
-    """`record_unchanged_update` writes an `update` record with the outcome `noop`.
+    """An unchanged update appears in the profile.
 
-    The record applies when the state already has the operator that the update received.
+    `record_unchanged_update` writes an `update` record with the outcome `noop`. The
+    record applies when the state already has the operator that the update received.
     """
     operator, _ = create_tagged_operator()
     profile = splx.create_solve_profile()
@@ -102,9 +107,10 @@ def test_record_unchanged_update_writes_a_noop_outcome() -> None:
 
 
 def test_record_rebuilt_update_writes_the_given_reason() -> None:
-    """`record_rebuilt_update` writes an `update` record with the outcome `rebuilt`.
+    """A rebuilt update records the given reason.
 
-    The `reason` argument is the reason in the record.
+    `record_rebuilt_update` writes an `update` record with the outcome `rebuilt`. The
+    `reason` argument is the reason in the record.
     """
     operator, tag = create_tagged_operator()
     profile = splx.create_solve_profile()
@@ -119,9 +125,13 @@ def test_record_rebuilt_update_writes_the_given_reason() -> None:
 
 @pytest.mark.cpu_only
 def test_update_reuses_analysis_on_shared_pattern(enable_x64: None) -> None:
-    """`update` on a shared tag from `create_sparsity_pattern_tag` records a `reused`
-    outcome and a `KLU.refactor` carrying a finite `rcond`, rather than a fresh
-    analyze."""
+    """A shared sparsity tag reuses the analysis.
+
+    An `update` on a shared tag records a `reused` outcome. The shared tag comes from
+    `create_sparsity_pattern_tag`. The record is a `refactor` of `KLU` that has a
+    positive `rcond`, rather than a fresh `analyze`. The profile contains exactly one
+    `analyze` operation.
+    """
     sparsity = BCOO.fromdense(SQUARE_MATRIX)
     tag = splx.create_sparsity_pattern_tag(sparsity)
     first = splx.BCOOLinearOperator(sparsity, tags=tag)
@@ -148,8 +158,11 @@ def test_update_reuses_analysis_on_shared_pattern(enable_x64: None) -> None:
 
 @pytest.mark.parametrize("solver_name", ["Spsolve", "Pardiso"])
 def test_init_symbolic_is_recorded_when_no_result_uses_it(solver_name: str) -> None:
-    """The record of `init_symbolic` of `Spsolve` and `Pardiso` is a side effect. It is
-    written each time the compiled function runs, also when no result uses the state."""
+    """A symbolic initialization appears in the profile.
+
+    `init_symbolic` in `Spsolve` and `Pardiso` records a side effect. The record is
+    written each time the compiled function runs, also when no result uses the state.
+    """
     if solver_name == "Pardiso":
         pytest.importorskip("pardiso_mkl_jax")
     solver = getattr(splx, solver_name)()
@@ -169,8 +182,12 @@ def test_init_symbolic_is_recorded_when_no_result_uses_it(solver_name: str) -> N
 
 @pytest.mark.cpu_only
 def test_symbolic_state_records_factor_reason(enable_x64: None) -> None:
-    """A first `update` on a symbolic-only state factors (there is no numeric to
-    refactor), and the profile says so."""
+    """A first update on a symbolic state records a reason.
+
+    A first `update` on a symbolic-only state records a factor reason. No numeric
+    factorization exists to refactor, so the update factors. The profile records this
+    with the reason "No prior factorization".
+    """
     sparsity = BCOO.fromdense(SQUARE_MATRIX)
     tag = splx.create_sparsity_pattern_tag(sparsity)
     operator = splx.BCOOLinearOperator(sparsity, tags=tag)
@@ -187,8 +204,13 @@ def test_symbolic_state_records_factor_reason(enable_x64: None) -> None:
 
 @pytest.mark.cpu_only
 def test_update_rebuilds_on_changed_pattern(enable_x64: None) -> None:
-    """`update` with a different sparsity pattern records a `rebuilt` outcome and
-    re-analyzes, so a lost reuse is explicit in the log."""
+    """A changed sparsity pattern rebuilds the state.
+
+    An `update` with a different sparsity pattern records a `rebuilt` outcome. It
+    analyzes again, so a lost reuse is explicit in the log. The reason contains "tag",
+    because neither operator has a sparsity tag. The profile has two `analyze`
+    operations in one sequence.
+    """
     first = splx.BCOOLinearOperator(BCOO.fromdense(SQUARE_MATRIX))
     # A different sparsity pattern (reversed rows), so the tags cannot match.
     second = splx.BCOOLinearOperator(BCOO.fromdense(SQUARE_MATRIX[::-1]))

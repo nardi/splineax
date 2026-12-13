@@ -15,7 +15,13 @@ from .conftest import SQUARE_MATRIX, WIDE_MATRIX
 
 
 def test_bcoo_transpose_carries_the_transposed_tag() -> None:
-    """A transposed `BCOOLinearOperator` has the tag of the transposed matrix."""
+    """A transposed `BCOOLinearOperator` has the correct tag.
+
+    The operator holds a wide matrix and a tag from `create_sparsity_pattern_tag`. The
+    tag of the transposed operator equals the tag that `create_sparsity_pattern_tag`
+    creates for the transposed matrix. A second transpose returns an operator with a tag
+    equal to the tag of the original operator.
+    """
     matrix = BCOO.fromdense(WIDE_MATRIX)
     operator = BCOOLinearOperator(matrix, create_sparsity_pattern_tag(matrix))
     transposed = operator.transpose()
@@ -28,16 +34,25 @@ def test_bcoo_transpose_carries_the_transposed_tag() -> None:
 
 
 def test_sorted_bcoo_gets_the_sorted_tag() -> None:
-    """A `BCOO` from `fromdense` is sorted, so the operator carries the
-    `sparse_indices_sorted` tag automatically, which lets a solver skip its sort."""
+    """A sorted `BCOO` gives the operator the sorted tag.
+
+    A `BCOO` from `fromdense` is sorted, so `BCOOLinearOperator` has the
+    `sparse_indices_sorted` tag without an explicit argument. The tag lets a solver skip
+    its sort.
+    """
     matrix = BCOO.fromdense(SQUARE_MATRIX)
     assert matrix.indices_sorted is True
     assert sparse_indices_sorted in BCOOLinearOperator(matrix).tags
 
 
 def test_unsorted_matrix_omits_the_sorted_tag() -> None:
-    """A `BCOO` whose entries are not row-major sorted reports `indices_sorted` as
-    `False`, so the operator must not claim the sort was already done."""
+    """An unsorted `BCOO` does not give the operator the sorted tag.
+
+    The test reverses the data and the indices of a sorted `BCOO` to create a matrix
+    that is not sorted in row-major order. This matrix reports `indices_sorted` as
+    `False`. The operator does not have `sparse_indices_sorted` in its tags, because it
+    does not claim that the sort is done.
+    """
     sorted_matrix = BCOO.fromdense(SQUARE_MATRIX)
     reversed_matrix = BCOO(
         (sorted_matrix.data[::-1], sorted_matrix.indices[::-1]),
@@ -49,8 +64,12 @@ def test_unsorted_matrix_omits_the_sorted_tag() -> None:
 
 
 def test_integer_promotion_keeps_the_sorted_tag() -> None:
-    """Promoting an integer matrix to floating rebuilds the array, so the rebuild must
-    carry `indices_sorted` forward, keeping the tag."""
+    """Promotion from integer to floating keeps the sorted tag.
+
+    The test creates a sorted `BCOO` from an integer matrix. `BCOOLinearOperator`
+    promotes the matrix to a floating dtype and rebuilds the array. The rebuild keeps
+    `indices_sorted`, so `sparse_indices_sorted` stays in the tags.
+    """
     integer_matrix = BCOO.fromdense(jnp.array([[1, 2], [3, 4]], dtype=jnp.int32))
     assert integer_matrix.indices_sorted is True
     operator = BCOOLinearOperator(integer_matrix)
@@ -59,8 +78,12 @@ def test_integer_promotion_keeps_the_sorted_tag() -> None:
 
 
 def test_conj_keeps_the_index_flags() -> None:
-    """`lineax.conj` of a `BCOOLinearOperator` keeps `indices_sorted` and
-    `unique_indices` of the matrix."""
+    """Conjugation keeps the index flags of a `BCOOLinearOperator`.
+
+    A call to `lineax.conj` with a `BCOOLinearOperator` returns a `BCOOLinearOperator`.
+    The matrix of the result has `indices_sorted` and `unique_indices` set to true. The
+    test creates the input matrix with `sort_indices`.
+    """
     matrix = BCOO.fromdense(SQUARE_MATRIX).sort_indices()
     conjugated = lx.conj(BCOOLinearOperator(matrix))
     assert isinstance(conjugated, BCOOLinearOperator)

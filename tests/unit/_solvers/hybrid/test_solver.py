@@ -82,7 +82,11 @@ def _symmetric_operators(
 def test_gmres_converges_on_a_stale_factorization(
     direct: splx.SparseLinearSolver,
 ) -> None:
-    """GMRES reaches the tolerance with the old factorization after a larger change."""
+    """GMRES converges with a stale factorization.
+
+    GMRES reaches the tolerance with the old factorization after a larger change. The
+    solve succeeds and reports `reused`.
+    """
     operators, matrices = create_perturbed_operators([0.0, 0.1])
     solver = HybridDirectIterative(direct, GMRESOptions(max_steps_stale=20))
 
@@ -108,7 +112,11 @@ def test_solution_meets_the_tolerance_for_any_change(
     scale: float,
     iterative: RichardsonOptions | GMRESOptions | BiCGStabOptions,
 ) -> None:
-    """Whatever the size of the change, a successful solve is within the tolerance."""
+    """A successful solve meets the tolerance for any change.
+
+    Whatever the size of the change, a successful solve is within the tolerance. The
+    test runs Richardson, GMRES and BiCGStab with changes of 1e-4, 1e-2, 0.3 and 1.0.
+    """
     operators, matrices = create_perturbed_operators([0.0, scale], seed=3)
     solver = HybridDirectIterative(direct, iterative)
 
@@ -123,7 +131,11 @@ def test_solution_meets_the_tolerance_for_any_change(
 
 @pytest.mark.cpu_only
 def test_state_threads_through_scan(direct: splx.SparseLinearSolver) -> None:
-    """A state carried through `lax.scan` keeps one structure across solves."""
+    """A state passes through a scan.
+
+    A state carried through `lax.scan` keeps one structure across solves. Each solve in
+    the scan and the first solve have a residual within `REFINEMENT_TOLERANCE`.
+    """
     operators, matrices = create_perturbed_operators([0.0, 1e-3, 1e-3, 1e-3], seed=5)
     solver = HybridDirectIterative(direct, RichardsonOptions(max_steps_stale=8))
     tag = operators[0].tags
@@ -157,7 +169,11 @@ def test_state_threads_through_scan(direct: splx.SparseLinearSolver) -> None:
 
 @pytest.mark.cpu_only
 def test_gradient_matches_dense_solve(direct: splx.SparseLinearSolver) -> None:
-    """Derivatives of a reused solve match the derivatives of a dense solve."""
+    """Derivatives of a reused solve match a dense solve.
+
+    The derivatives with respect to the matrix values and the right-hand side match the
+    derivatives of a dense solve. The solve uses a state with an old factorization.
+    """
     operators, matrices = create_perturbed_operators([0.0, 1e-3])
     solver = HybridDirectIterative(direct, RichardsonOptions(max_steps_stale=8))
     operator = operators[1]
@@ -190,7 +206,12 @@ def test_gradient_matches_dense_solve(direct: splx.SparseLinearSolver) -> None:
 
 @pytest.mark.cpu_only
 def test_vmap_over_right_hand_sides(direct: splx.SparseLinearSolver) -> None:
-    """A batch of right-hand sides solves against one state."""
+    """A batch of right-hand sides solves against one state.
+
+    A `jax.vmap` over two right-hand sides solves each of them against one state. The
+    solutions match a dense solve. The test skips `Pardiso`, which has no batching rule
+    for its solve.
+    """
     if isinstance(direct, splx.Pardiso):
         pytest.skip("`Pardiso` has no batching rule for its solve.")
     operators, matrices = create_perturbed_operators([0.0, 1e-3])
@@ -217,12 +238,12 @@ def test_vmap_over_right_hand_sides(direct: splx.SparseLinearSolver) -> None:
 def test_vmap_over_operators_keeps_the_branches(
     direct: splx.SparseLinearSolver,
 ) -> None:
-    """A batch of operators solves each index correctly, with the same `cond`s as one.
+    """A batch of operators keeps the branches of one solve.
 
-    One index is close enough to reuse the factorization and the other is not, so the
-    batch dimension disagrees on whether to refactor and to run the fresh solve. A
-    predicate left batched would turn each `cond` into a select, which removes it from
-    the jaxpr.
+    A batch of operators solves each index with the same `cond` count as one solve. One
+    index is close enough to reuse the factorization and the other is not. A batched
+    predicate would turn each `cond` into a select, which removes it from the jaxpr. The
+    test skips `Pardiso`.
     """
     if isinstance(direct, splx.Pardiso):
         pytest.skip("`Pardiso` has no batching rule for its solve.")
@@ -260,7 +281,11 @@ def test_vmap_over_operators_keeps_the_branches(
 def test_transposed_stale_state_solves_the_transposed_system(
     direct: splx.SparseLinearSolver,
 ) -> None:
-    """Transposing a state that kept an old factorization gives the transposed solve."""
+    """A transposed stale state solves the transposed system.
+
+    Transposing a state that kept an old factorization gives a solve of the transposed
+    system. The solve succeeds and matches a dense solve with the transposed matrix.
+    """
     operators, matrices = create_perturbed_operators([0.0, 1e-3])
     solver = HybridDirectIterative(direct, RichardsonOptions(max_steps_stale=8))
     state = solver.init(operators[0], {})
@@ -280,7 +305,11 @@ def test_transposed_stale_state_solves_the_transposed_system(
 
 @pytest.mark.cpu_only
 def test_gradient_through_a_stale_state(direct: splx.SparseLinearSolver) -> None:
-    """A derivative is correct with a state that has an old factorization."""
+    """A derivative through a stale state is correct.
+
+    A derivative with respect to the matrix values matches a dense solve. The solve uses
+    a state that has an old factorization.
+    """
     operators, _ = create_perturbed_operators([0.0, 1e-3, 2e-3])
     solver = HybridDirectIterative(direct, RichardsonOptions(max_steps_stale=8))
     state = solver.init(operators[0], {})
@@ -322,7 +351,11 @@ def test_gradient_through_a_stale_state(direct: splx.SparseLinearSolver) -> None
 def test_cg_reuses_the_factorization_of_a_symmetric_operator(
     direct: splx.SparseLinearSolver,
 ) -> None:
-    """Conjugate gradients reaches the tolerance with a stale factorization."""
+    """Conjugate gradients reuses a symmetric factorization.
+
+    Conjugate gradients reaches the tolerance with a stale factorization of a symmetric
+    operator. The solve succeeds and reports `reused`.
+    """
     operators, matrices = _symmetric_operators([0.0, 1e-3])
     solver = HybridDirectIterative(direct, CGOptions(max_steps_stale=20))
 
@@ -340,8 +373,12 @@ def test_cg_reuses_the_factorization_of_a_symmetric_operator(
 def test_cg_reuses_the_factorization_of_a_negative_semidefinite_operator(
     direct: splx.SparseLinearSolver,
 ) -> None:
-    """Conjugate gradients reaches the tolerance with a stale factorization of a negative
-    semidefinite operator, because the preconditioner is the negated inverse."""
+    """Conjugate gradients reuses a negative semidefinite factorization.
+
+    Conjugate gradients reaches the tolerance with a stale factorization of a negative
+    semidefinite operator. The solve succeeds and reports `reused`. The stale
+    factorization works because the preconditioner is the negated inverse.
+    """
     positive_operators, positive_matrices = _symmetric_operators([0.0, 1e-3])
     matrices = [-matrix for matrix in positive_matrices]
     tag = splx.find_sparsity_pattern_tag(positive_operators[0])
@@ -368,7 +405,11 @@ def test_cg_reuses_the_factorization_of_a_negative_semidefinite_operator(
 def test_nonfinite_vector_gives_the_nonfinite_input_result(
     direct: splx.SparseLinearSolver,
 ) -> None:
-    """A right-hand side with a NaN is reported as such, not as a failed iteration."""
+    """A non-finite right-hand side gives a non-finite input result.
+
+    A right-hand side with a NaN is reported as `nonfinite_input`, not as a failed
+    iteration.
+    """
     operators, _ = create_perturbed_operators([0.0])
     solver = HybridDirectIterative(direct)
     vector = create_float64_right_hand_side().copy()
@@ -382,8 +423,12 @@ def test_nonfinite_vector_gives_the_nonfinite_input_result(
 
 @pytest.mark.cpu_only
 def test_hybrid_reports_the_stale_factorization(pardiso: Pardiso) -> None:
-    """While a nearby operator is solved with the old factorization, the diagnostics are
-    the ones of that factorization, and a refactorization replaces them."""
+    """A stale solve reports the old diagnostics.
+
+    While a nearby operator is solved with the old factorization, the diagnostics come
+    from that factorization. A refactorization replaces them. The test checks the
+    inertia counts of the diagnostics in both cases.
+    """
     solver = HybridDirectIterative(pardiso, splx.RichardsonOptions(max_steps_stale=8))
     first = create_symmetric_operator(DEFINITE_MATRIX)
     nearby = create_symmetric_operator(
@@ -416,8 +461,11 @@ def test_hybrid_reports_the_stale_factorization(pardiso: Pardiso) -> None:
 
 @pytest.mark.cpu_only
 def test_conj_conjugates_the_operator_of_the_state(enable_x64: None) -> None:
-    """`conj` of `HybridDirectIterative` returns a state whose operator is `conj(A)`,
-    and `compute` on that state solves with `conj(A)`."""
+    """A conjugated state holds the conjugate operator.
+
+    `conj` of `HybridDirectIterative` returns a state with the operator `conj(A)`.
+    `compute` on that state solves with `conj(A)`.
+    """
     complex_matrix = COMPLEX_MATRIX.astype(jnp.complex128)
     operator = BCOOLinearOperator(BCOO.fromdense(complex_matrix))
     solver = HybridDirectIterative(KLU())

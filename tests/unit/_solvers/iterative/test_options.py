@@ -18,10 +18,12 @@ from splineax._solvers.iterative._richardson import Richardson
 
 
 def test_richardson_options_build_a_richardson_solver() -> None:
-    """`RichardsonOptions.build` creates `Richardson` with the tolerance and the steps.
+    """`RichardsonOptions.build` creates a `Richardson` solver.
 
-    The options have a small number of steps, because each step is cheap and the
-    iteration converges only if the factorization is close to the operator.
+    The solver has the `rtol` and the `max_steps` that `build` receives. The default
+    options have `max_steps` 10, `max_steps_stale` 3 and `max_restarts` 0. The number of
+    steps is small, because each step is cheap and the iteration converges only if the
+    factorization is close to the operator.
     """
     options = RichardsonOptions()
 
@@ -38,7 +40,11 @@ def test_richardson_options_build_a_richardson_solver() -> None:
 
 
 def test_gmres_options_build_a_gmres_solver() -> None:
-    """`GMRESOptions.build` creates `lineax.GMRES` with the restart settings."""
+    """`GMRESOptions.build` creates a `lineax.GMRES` solver.
+
+    The solver has the `rtol` and the `max_steps` that `build` receives. It also has the
+    restart settings `restart` and `stagnation_iters` of the options.
+    """
     options = GMRESOptions(restart=5, stagnation_iters=4)
 
     solver = options.build(1e-6, 30)
@@ -51,7 +57,11 @@ def test_gmres_options_build_a_gmres_solver() -> None:
 
 
 def test_cg_options_build_a_cg_solver() -> None:
-    """`CGOptions.build` creates `lineax.CG` with an absolute tolerance of zero."""
+    """`CGOptions.build` creates a `lineax.CG` solver.
+
+    The solver has an `atol` of zero. Its `rtol` and `max_steps` are the values that
+    `build` receives.
+    """
     solver = CGOptions().build(1e-6, 30)
 
     assert isinstance(solver, lx.CG)
@@ -61,7 +71,11 @@ def test_cg_options_build_a_cg_solver() -> None:
 
 
 def test_bicgstab_options_build_a_bicgstab_solver() -> None:
-    """`BiCGStabOptions.build` creates `lineax.BiCGStab` without an absolute tolerance."""
+    """`BiCGStabOptions.build` creates a `lineax.BiCGStab` solver.
+
+    The solver has an `atol` of zero, so it has no absolute tolerance. Its `rtol` and
+    `max_steps` are the values that `build` receives.
+    """
     solver = BiCGStabOptions().build(1e-6, 30)
 
     assert isinstance(solver, lx.BiCGStab)
@@ -78,10 +92,11 @@ def test_bicgstab_options_build_a_bicgstab_solver() -> None:
 def test_each_option_class_satisfies_the_options_protocol(
     options: SupportedIterativeOptions,
 ) -> None:
-    """Each option class satisfies `IterativeOptions`.
+    """Each options class satisfies the options protocols.
 
-    Each class is also a `SupportedIterativeOptions`. The solver that an option class
-    builds solves a system with a matrix close to the identity.
+    Each class satisfies `IterativeOptions` and `SupportedIterativeOptions`. The solver
+    that an options class builds solves a system with a matrix close to the identity.
+    The solution is the vector of ones within an absolute tolerance of `1e-5`.
     """
     matrix = jnp.diag(jnp.array([0.8, 1.2]))
     solver = options.build(1e-6, 20)

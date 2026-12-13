@@ -23,9 +23,10 @@ class StubToken(eqx.Module):
 
 
 def test_a_witness_has_the_values_of_a_solution() -> None:
-    """`create_solution_witness` returns the values of a Lineax `Solution`.
+    """A solution witness contains the solution values.
 
-    The same call accepts a plain array of solution values.
+    `create_solution_witness` returns the values of a Lineax `Solution`. The same call
+    accepts a plain array of solution values.
     """
     operator = lx.MatrixLinearOperator(jnp.diag(jnp.array([2.0, 4.0])))
     solution = lx.linear_solve(operator, jnp.array([2.0, 4.0]))
@@ -38,10 +39,11 @@ def test_a_witness_has_the_values_of_a_solution() -> None:
 
 
 def test_a_witness_records_a_track_operation() -> None:
-    """`create_solution_witness` records the `track` operation in an active profile.
+    """A solution witness appears in the profile.
 
-    The default `record` argument writes the record, so a solve profile shows each
-    tracked solution.
+    In an active profile, `create_solution_witness` records the `track` operation. The
+    default `record` argument writes the record, so a solve profile shows each tracked
+    solution.
     """
     profile = splx.create_solve_profile()
     with profile:
@@ -51,10 +53,10 @@ def test_a_witness_records_a_track_operation() -> None:
 
 
 def test_a_witness_stops_the_gradient() -> None:
-    """A witness has no gradient with respect to the solution values.
+    """A solution witness blocks gradients.
 
-    The stopped gradient keeps a tracked solver state free of tangents inside
-    `jax.grad`.
+    A witness has no gradient with respect to the solution values. The stopped gradient
+    keeps a tracked solver state free of tangents inside `jax.grad`.
     """
 
     def sum_witness(values: jax.Array) -> jax.Array:
@@ -66,9 +68,10 @@ def test_a_witness_stops_the_gradient() -> None:
 
 
 def test_a_dependency_counts_one_more_solution() -> None:
-    """`add_solution_dependency` increments the count of dependent solutions by one.
+    """A dependency increases the solution count.
 
-    The returned token is a new token, and the argument token has the old count.
+    `add_solution_dependency` increments the count of dependent solutions by one. The
+    returned token is a new token, and the argument token keeps the old count.
     """
     token = StubToken(jnp.int32(2))
     witness = jnp.array([1.0, 2.0])
@@ -79,10 +82,10 @@ def test_a_dependency_counts_one_more_solution() -> None:
 
 
 def test_a_dependency_composes_with_jit() -> None:
-    """`add_solution_dependency` counts the solutions of a jitted function.
+    """A dependency count works under `jax.jit`.
 
-    Each call in the function adds one to the count, and the function returns the final
-    token.
+    `add_solution_dependency` counts the solutions of a jitted function. Each call in
+    the function adds one to the count, and the function returns the final token.
     """
 
     @jax.jit

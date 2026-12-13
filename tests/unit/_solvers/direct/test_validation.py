@@ -15,18 +15,20 @@ from splineax._solvers.direct._validation import (
 
 
 def test_a_square_operator_passes_the_check() -> None:
-    """`check_square_operator` returns without an error for a square operator.
+    """A square operator passes the check.
 
-    The check compares the input size and the output size.
+    `check_square_operator` returns without an error for a square operator. The check
+    compares the input size and the output size.
     """
     operator = lx.MatrixLinearOperator(jnp.eye(3))
     assert check_square_operator(operator, "Stub") is None
 
 
 def test_a_rectangular_operator_raises_an_error() -> None:
-    """`check_square_operator` raises `ValueError` for a rectangular operator.
+    """A rectangular operator raises an error.
 
-    The message names the solver.
+    `check_square_operator` raises `ValueError` for a rectangular operator. The message
+    names the solver.
     """
     operator = lx.MatrixLinearOperator(jnp.ones((2, 3)))
     with pytest.raises(ValueError, match="`Stub` may only be used"):
@@ -34,26 +36,29 @@ def test_a_rectangular_operator_raises_an_error() -> None:
 
 
 def test_a_square_sparsity_pattern_passes_the_check() -> None:
-    """`check_square_sparsity_pattern` returns without an error for a square shape.
+    """A square sparsity pattern passes the check.
 
-    The check applies to the shape of the sparsity pattern in `init_symbolic`.
+    `check_square_sparsity_pattern` returns without an error for a square shape. The
+    check applies to the shape of the sparsity pattern in `init_symbolic`.
     """
     assert check_square_sparsity_pattern((4, 4), "Stub") is None
 
 
 def test_a_rectangular_sparsity_pattern_raises_an_error() -> None:
-    """`check_square_sparsity_pattern` raises `ValueError` for a rectangular shape.
+    """A rectangular sparsity pattern raises an error.
 
-    The message names the solver and contains the shape.
+    `check_square_sparsity_pattern` raises `ValueError` for a rectangular shape. The
+    message names the solver and contains the shape.
     """
     with pytest.raises(ValueError, match=r"`Stub.init_symbolic`.*\(2, 3\)"):
         check_square_sparsity_pattern((2, 3), "Stub")
 
 
 def test_a_numeric_factorization_is_returned_as_it_is() -> None:
-    """`check_numeric_factorization` returns a factorization that has matrix values.
+    """A numeric factorization passes the check unchanged.
 
-    The returned object is the argument.
+    `check_numeric_factorization` returns a factorization that has matrix values. The
+    returned object is the argument.
     """
     factorization = object()
     assert check_numeric_factorization(factorization, "Stub") is factorization
@@ -63,9 +68,10 @@ def test_a_numeric_factorization_is_returned_as_it_is() -> None:
 def test_a_state_without_matrix_values_raises_an_error(
     factorization: SymbolicAnalysisOnly | None,
 ) -> None:
-    """`check_numeric_factorization` raises `ValueError` for a state without values.
+    """A state without matrix values raises an error.
 
-    A symbolic-only state and the `None` of a hybrid state have no matrix values, so the
+    `check_numeric_factorization` raises `ValueError` for a state without values. A
+    symbolic-only state and the `None` of a hybrid state have no matrix values, so the
     message asks for an `update` with an operator.
     """
     with pytest.raises(ValueError, match="cannot solve with a symbolic-only state"):

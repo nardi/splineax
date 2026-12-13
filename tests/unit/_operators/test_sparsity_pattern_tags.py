@@ -34,7 +34,12 @@ from .conftest import (
 
 
 def test_content_tag_transposes_twice_to_an_equal_tag() -> None:
-    """Transposing a content tag swaps its pattern, and a second transpose undoes it."""
+    """A content tag transposes twice to an equal tag.
+
+    The transpose of a content tag swaps its pattern. The transposed tag differs from
+    the original and equals the tag of the transposed matrix. A second transpose returns
+    a tag equal to the original.
+    """
     tag = create_sparsity_pattern_tag(BCOO.fromdense(SQUARE_MATRIX))
     transposed = tag.transpose()
     assert transposed != tag
@@ -43,10 +48,11 @@ def test_content_tag_transposes_twice_to_an_equal_tag() -> None:
 
 
 def test_sorted_tag_is_a_named_tag() -> None:
-    """`sparse_indices_sorted` is a tag that an operator can have.
+    """`sparse_indices_sorted` is a named tag.
 
     The tag has no content, so its name is its representation. A `BCOOLinearOperator`
-    adds the tag when its matrix has sorted indices.
+    adds the tag when its matrix has sorted indices. An operator that receives the tag
+    as an argument has this tag as its only tag.
     """
     assert repr(sparse_indices_sorted) == "sparse_indices_sorted"
     sorted_operator = BCOOLinearOperator(BCOO.fromdense(SQUARE_MATRIX))
@@ -58,9 +64,10 @@ def test_sorted_tag_is_a_named_tag() -> None:
 
 
 def test_content_tag_selected_from_a_set_of_tags() -> None:
-    """`select_sparsity_pattern_tag` returns the pattern tag among other tags.
+    """A pattern tag is selected from a set of tags.
 
-    It returns None if the set has no pattern tag.
+    `select_sparsity_pattern_tag` returns the pattern tag among other tags. It returns
+    `None` if the set has no pattern tag.
     """
     tag = create_sparsity_pattern_tag(create_banded_pattern(4))
     assert select_sparsity_pattern_tag(frozenset({lx.symmetric_tag, tag})) == tag
@@ -68,10 +75,10 @@ def test_content_tag_selected_from_a_set_of_tags() -> None:
 
 
 def test_tag_is_found_on_an_operator() -> None:
-    """`find_sparsity_pattern_tag` returns the pattern tag that an operator has.
+    """A pattern tag is found on an operator.
 
-    It returns None for an operator without a pattern tag, and for an object that has
-    no tags.
+    `find_sparsity_pattern_tag` returns the pattern tag that an operator has. It returns
+    `None` for an operator without a pattern tag and for an object that has no tags.
     """
     tag = create_sparsity_pattern_tag(create_banded_pattern(4))
     tagged = lx.TaggedLinearOperator(lx.MatrixLinearOperator(jnp.eye(4)), tag)
@@ -82,9 +89,12 @@ def test_tag_is_found_on_an_operator() -> None:
 
 
 def test_tag_is_created_from_a_coloring() -> None:
-    """`create_tag_from_coloring` creates a content tag that contains the coloring.
+    """A tag is created from a coloring.
 
-    The entries of the tag are the entries of the coloring, in the same order.
+    `create_tag_from_coloring` creates a `ContentSparsityPatternTag` that contains the
+    coloring. The entries of the tag are the entries of the coloring, in the same order.
+    The tag equals the tag that `create_sparsity_pattern_tag` creates for the same
+    pattern.
     """
     coloring = asdex.jacobian_coloring_from_sparsity(
         create_banded_pattern(6), mode="fwd"
@@ -97,9 +107,12 @@ def test_tag_is_created_from_a_coloring() -> None:
 
 
 def test_identity_tag_is_equal_to_a_copy_with_the_same_identifier() -> None:
-    """An `IdentitySparsityPatternTag` compares by its identifier.
+    """An identity tag is equal to a copy with the same identifier.
 
-    Two tags that have no identifier get random identifiers, so they are not equal.
+    An `IdentitySparsityPatternTag` compares by its identifier. Two tags with the same
+    identifier are equal and have the same hash. Two tags with different identifiers are
+    not equal. Two tags that have no identifier get random identifiers, so they are not
+    equal.
     """
     tag = IdentitySparsityPatternTag(identifier=7)
     assert tag == IdentitySparsityPatternTag(identifier=7)
@@ -116,14 +129,22 @@ def test_identity_tag_is_equal_to_a_copy_with_the_same_identifier() -> None:
     ],
 )
 def test_both_kinds_of_tag_are_sparsity_pattern_tags(tag: SparsityPatternTag) -> None:
-    """A `SparsityPatternTag` is a content tag or an identity tag."""
+    """Content tags and identity tags are sparsity pattern tags.
+
+    A `ContentSparsityPatternTag` and an `IdentitySparsityPatternTag` are instances of
+    `SparsityPatternTag`. A tag such as `lineax.symmetric_tag` is not.
+    """
     assert isinstance(tag, SparsityPatternTag)
     assert not isinstance(lx.symmetric_tag, SparsityPatternTag)
 
 
 def test_identity_tag_transposes_twice_to_an_equal_tag() -> None:
-    """An identity tag has no indices, so its transpose is a distinct tag that compares
-    equal to every other transpose of the same tag."""
+    """An identity tag transposes twice to an equal tag.
+
+    An identity tag has no indices, so its transpose is a distinct tag object. Every
+    transpose of the same tag is equal and has the same hash. A second transpose returns
+    a tag equal to the original.
+    """
     tag = create_sparsity_pattern_tag()
     transposed = tag.transpose()
     assert transposed != tag
@@ -133,7 +154,12 @@ def test_identity_tag_transposes_twice_to_an_equal_tag() -> None:
 
 
 def test_symmetric_operator_keeps_its_tag() -> None:
-    """A symmetric operator is its own transpose, so its tag does not change."""
+    """A symmetric operator keeps its tag when it is transposed.
+
+    A symmetric operator is its own transpose. The `transpose` method of a
+    `BCOOLinearOperator` with a pattern tag and `lineax.symmetric_tag` returns the same
+    object.
+    """
     symmetric = SQUARE_MATRIX + SQUARE_MATRIX.T
     matrix = BCOO.fromdense(symmetric)
     tag = create_sparsity_pattern_tag(matrix)
@@ -142,7 +168,12 @@ def test_symmetric_operator_keeps_its_tag() -> None:
 
 
 def test_lineax_operators_carry_the_transposed_tag() -> None:
-    """lineax's own operators transpose their tags through `lineax.transpose_tags`."""
+    """Lineax operators transpose their sparsity pattern tags.
+
+    Lineax operators transpose their tags with `lineax.transpose_tags`. The test checks
+    a `lineax.FunctionLinearOperator` and a `lineax.TaggedLinearOperator` that have a
+    pattern tag. The tags of the transposed operator contain the transposed pattern tag.
+    """
     matrix = BCOO.fromdense(WIDE_MATRIX)
     tag = create_sparsity_pattern_tag(matrix)
     operator = lx.FunctionLinearOperator(
@@ -156,7 +187,11 @@ def test_lineax_operators_carry_the_transposed_tag() -> None:
 
 
 def test_transposed_tag_keeps_the_entry_order() -> None:
-    """The transposed tag swaps the index columns without reordering the entries."""
+    """A transposed tag keeps the entry order.
+
+    The transposed tag swaps the index columns and does not reorder the entries. The
+    shape of the transposed tag is the swapped shape of the matrix.
+    """
     indices = np.array([[1, 0], [0, 2], [0, 0]])
     matrix = BCOO((jnp.ones(3), jnp.asarray(indices)), shape=(2, 3))
     transposed = create_sparsity_pattern_tag(matrix).transpose()
@@ -166,8 +201,12 @@ def test_transposed_tag_keeps_the_entry_order() -> None:
 
 
 def test_coloring_tag_equals_the_plain_tag() -> None:
-    """A tag with a coloring compares equal to the plain tag of the same pattern, so the
-    two share a factorization."""
+    """A tag with a coloring equals the plain tag.
+
+    A tag with a coloring is equal to the plain tag of the same pattern and has the same
+    hash. The two share a factorization. The tag from `create_sparsity_coloring_tag` has
+    a coloring.
+    """
     pattern = create_banded_pattern(6)
     colored = create_sparsity_coloring_tag(pattern)
     plain = create_sparsity_pattern_tag(pattern)
@@ -180,7 +219,12 @@ def test_coloring_tag_equals_the_plain_tag() -> None:
 def test_lazy_coloring_follows_jac_and_is_cached(
     jac: JacobianDirection, mode: str
 ) -> None:
-    """A plain tag colors on first use in the direction asked for, then reuses it."""
+    """A plain tag creates and caches its coloring on first use.
+
+    `get_jacobian_coloring` creates a coloring in the requested direction. The mode is
+    `"fwd"` for the direction `"fwd"` and `"rev"` for the direction `"bwd"`. A second
+    call with the same direction returns the same coloring object.
+    """
     tag = create_sparsity_pattern_tag(create_banded_pattern(6))
     assert isinstance(tag, ContentSparsityPatternTag)
     coloring = tag.get_jacobian_coloring(jac)
@@ -189,14 +233,24 @@ def test_lazy_coloring_follows_jac_and_is_cached(
 
 
 def test_fixed_coloring_wins_over_jac() -> None:
-    """A coloring fixed up front is used whatever direction is asked for."""
+    """A fixed coloring takes precedence over the requested direction.
+
+    A tag from `create_sparsity_coloring_tag` with the direction `"fwd"` has a coloring.
+    `get_jacobian_coloring` returns this coloring for the direction `"bwd"`, and its
+    mode stays `"fwd"`.
+    """
     tag = create_sparsity_coloring_tag(create_banded_pattern(6), jac="fwd")
     assert tag.get_jacobian_coloring("bwd") is tag.coloring
     assert tag.get_jacobian_coloring("bwd").mode == "fwd"
 
 
 def test_colored_pattern_with_another_direction_is_rejected() -> None:
-    """A precomputed coloring cannot be relabeled with another direction."""
+    """A coloring cannot be used with another direction.
+
+    `create_sparsity_coloring_tag` raises a `ValueError` when the direction `"bwd"` does
+    not match a precomputed coloring with the mode `"fwd"`. The message says that the
+    two do not match.
+    """
     coloring = asdex.jacobian_coloring_from_sparsity(
         create_banded_pattern(6), mode="fwd"
     )
@@ -205,7 +259,12 @@ def test_colored_pattern_with_another_direction_is_rejected() -> None:
 
 
 def test_lazy_colorings_carry_over_to_the_transpose() -> None:
-    """A coloring cached for one direction is cached for the other on the transpose."""
+    """A cached coloring is available on the transpose.
+
+    A coloring that a tag caches for one direction is cached for the other direction on
+    the transposed tag. The transposed tag returns a coloring with the mode `"rev"` and
+    the same colors for the direction `"bwd"`.
+    """
     tag = create_sparsity_pattern_tag(create_banded_pattern(6))
     assert isinstance(tag, ContentSparsityPatternTag)
     forward = tag.get_jacobian_coloring("fwd")
@@ -216,8 +275,12 @@ def test_lazy_colorings_carry_over_to_the_transpose() -> None:
 
 
 def test_colored_pattern_tag_materializes_the_jacobian() -> None:
-    """A tag built from an `asdex.ColoredPattern` keeps that coloring, so a Jacobian
-    operator with the tag materializes to the dense Jacobian of the function."""
+    """A tag from a coloring materializes the Jacobian.
+
+    A tag from an `asdex.ColoredPattern` keeps that coloring. A
+    `lineax.JacobianLinearOperator` with this tag materializes with
+    `materialise_as_bcoo` to the dense Jacobian of `banded_function`.
+    """
     coloring = asdex.jacobian_coloring_from_sparsity(
         create_banded_pattern(6), mode="fwd"
     )

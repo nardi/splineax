@@ -44,9 +44,11 @@ pytestmark = pytest.mark.usefixtures("enable_x64")
 
 
 def test_solver_filter_is_a_solver_class_or_a_predicate() -> None:
-    """A `SolverFilter` is a solver class or a predicate that takes a solver.
+    """A solver filter is a solver class or a predicate.
 
-    Both forms select the same solver in this case.
+    A `SolverFilter` is a solver class or a predicate that takes a solver. In this test,
+    `matches_solver_filter` selects a `splineax.KLU` solver with the class
+    `splineax.KLU` and with a predicate function. Both forms select the same solver.
     """
 
     def select_klu(solver: lx.AbstractLinearSolver) -> bool:
@@ -61,18 +63,24 @@ def test_solver_filter_is_a_solver_class_or_a_predicate() -> None:
 def test_matches_solver_filter_rejects_a_solver_that_the_filter_does_not_select() -> (
     None
 ):
-    """A solver filter rejects each solver that it does not select.
+    """A solver filter rejects a solver that it does not select.
 
-    The default dense solver `lineax.LU` is not a `splineax.KLU`.
+    The default dense solver `lineax.LU` is not a `splineax.KLU`. The
+    `matches_solver_filter` call returns false for `lineax.LU` with the class
+    `splineax.KLU` as filter. It also returns false with a predicate that always returns
+    false.
     """
     assert not matches_solver_filter(lx.LU(), splx.KLU)
     assert not matches_solver_filter(lx.LU(), lambda solver: False)
 
 
 def test_jaxpr_aliases_describe_the_values_of_an_equation() -> None:
-    """The jaxpr aliases are lists of values that an equation reads and writes.
+    """The jaxpr aliases describe the values of an equation.
 
-    A value is an array or a Python scalar from a literal.
+    `JaxprArgs` and `JaxprReturn` are lists of values that an equation reads and writes.
+    A `JaxprValue` is an array or a Python scalar from a literal. The test creates a
+    `JaxprArgs` list of an array and a scalar. For this list, `collect_runtime_values`
+    returns a `JaxprReturn` list with one value.
     """
     value: JaxprValue = jnp.ones(2)
     operands: JaxprArgs = [value, 2.0]
@@ -82,9 +90,11 @@ def test_jaxpr_aliases_describe_the_values_of_an_equation() -> None:
 
 
 def test_collect_runtime_values_returns_the_array_leaves() -> None:
-    """The array leaves of a pytree are the runtime values.
+    """Runtime values are the array leaves of a pytree.
 
-    A Python scalar and a string leaf are not runtime values.
+    Given a dictionary with an array, a Python scalar and a string,
+    `collect_runtime_values` returns a list with the array only. The scalar and the
+    string leaf are not runtime values.
     """
     tree = {"array": jnp.ones(2), "scalar": 3.0, "label": "text"}
     values = collect_runtime_values(tree)
@@ -94,9 +104,10 @@ def test_collect_runtime_values_returns_the_array_leaves() -> None:
 
 @pytest.mark.cpu_only
 def test_find_linear_solve_equation_returns_a_solve_equation() -> None:
-    """A `linear_solve_p` equation is its own solve equation.
+    """A solve equation is its own linear solve equation.
 
-    An equation of another primitive has none.
+    For a `linear_solve_p` equation, `find_linear_solve_equation` returns the equation
+    itself. For an `add` equation, which has another primitive, it returns `None`.
     """
     tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
     function = create_two_solve_function(tag)
@@ -111,9 +122,11 @@ def test_find_linear_solve_equation_returns_a_solve_equation() -> None:
 
 @pytest.mark.cpu_only
 def test_find_linear_solve_equation_unwraps_a_batched_solve() -> None:
-    """A solve that `jax.vmap` batched is an equation of the primitive `vprim`.
+    """A batched solve is unwrapped to a linear solve equation.
 
-    The function returns an equation of `linear_solve_p` with the same operands.
+    A solve that `jax.vmap` batched is an equation of the primitive `vprim` in the body
+    of the `pjit` equation. The `find_linear_solve_equation` call returns an equation of
+    `linear_solve_p` with the same operands.
     """
     tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
     function = create_two_solve_function(tag)
@@ -133,11 +146,13 @@ def test_find_linear_solve_equation_unwraps_a_batched_solve() -> None:
 
 @pytest.mark.cpu_only
 def test_reconstruct_solve_arguments_recovers_the_static_solver() -> None:
-    """The reconstructed arguments of a solve equation contain the six solve arguments.
+    """Reconstructed solve arguments contain the static solver.
 
-    The solver is static, so it is available when the operands are placeholders. The
-    operands must have the same count as the equation operands. A test of this function
-    also checks the private encoding of `equinox`, so a change in `equinox` fails here.
+    The `reconstruct_solve_arguments` call returns the six solve arguments of a solve
+    equation. The fifth argument is the `splineax.KLU` solver. The solver is static, so
+    it is available when each operand is `None`. The list of operands has the same
+    length as the list of equation operands. This test checks the private encoding of
+    `equinox`, so a change in `equinox` fails here.
     """
     tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
     function = create_two_solve_function(tag)
@@ -156,10 +171,11 @@ def test_reconstruct_solve_arguments_recovers_the_static_solver() -> None:
 
 @pytest.mark.cpu_only
 def test_bind_linear_solve_returns_the_solution_the_result_and_the_statistics() -> None:
-    """Binding the reconstructed arguments reproduces the solve.
+    """`bind_linear_solve` reproduces a solve from its arguments.
 
-    The first output is the solution, and the function returns the result code and the
-    statistics after it.
+    The `bind_linear_solve` call takes the reconstructed arguments of a solve equation.
+    The first output is the solution, and the result code and the statistics follow it.
+    The test compares the solution with `numpy.linalg.solve`, with a tolerance of 1e-8.
     """
     tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
     function = create_two_solve_function(tag)
@@ -178,7 +194,9 @@ def test_bind_linear_solve_returns_the_solution_the_result_and_the_statistics() 
 def test_is_selected_linear_solve_applies_the_filter_to_the_solver() -> None:
     """A solve equation is selected if the filter selects its solver.
 
-    An equation of another primitive is never selected.
+    The `is_selected_linear_solve` call returns true for a solve equation with the
+    filter `splineax.KLU`. It returns false with the filter `lineax.LU`. An equation of
+    another primitive, such as `add`, is never selected.
     """
     tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
     function = create_two_solve_function(tag)
@@ -194,9 +212,12 @@ def test_is_selected_linear_solve_applies_the_filter_to_the_solver() -> None:
 
 @pytest.mark.cpu_only
 def test_operator_depends_on_tangent_reads_the_flags_of_the_operator_operands() -> None:
-    """The operator depends on a tangent if one of its operands is flagged.
+    """An operator depends on a tangent through its operands.
 
-    A flag on the vector alone does not make the operator depend on a tangent.
+    The `operator_depends_on_tangent` call takes a solve equation and one flag for each
+    operand. It returns false if no flag is set. It returns false if only the flag of
+    the vector is set. A flag on the vector alone does not make the operator depend on a
+    tangent. It returns true if all flags are set.
     """
     tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
     function = create_two_solve_function(tag)
@@ -216,10 +237,12 @@ def test_operator_depends_on_tangent_reads_the_flags_of_the_operator_operands() 
 
 @pytest.mark.cpu_only
 def test_find_state_substitutions_maps_the_state_operands_to_the_new_state() -> None:
-    """Each state operand of a solve is mapped to the leaf of the new state.
+    """State operands map to the leaves of the new state.
 
-    A new state with another structure gives an empty map, so the state that `lineax`
-    created is kept.
+    The `find_state_substitutions` call maps each state operand of a solve equation to
+    the leaf of the new state. The keys of the map are operands of the equation. A new
+    state of `None` has another structure and gives an empty map, so the state that
+    `lineax` created is kept.
     """
     tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
     function = create_two_solve_function(tag)
@@ -235,8 +258,14 @@ def test_find_state_substitutions_maps_the_state_operands_to_the_new_state() -> 
 
 @pytest.mark.cpu_only
 def test_filter_primitive_round_trip() -> None:
-    """Reconstructing and rebinding a `linear_solve_p` equation reproduces the solve, so
-    a change in equinox's private encoding is caught here."""
+    """A solve equation is reproduced by reconstruction and binding.
+
+    The interpreter reconstructs the arguments of a `linear_solve_p` equation and binds
+    the solve again. With a filter that selects no solver, the output matches the plain
+    function with a tolerance of 1e-8. The reconstruction also recovers the static
+    solver `splineax.KLU` from a solve equation with `None` operands. A change in the
+    private encoding of `equinox` fails this test.
+    """
     from lineax._solve import linear_solve_p
 
     indices = create_sparse_indices()

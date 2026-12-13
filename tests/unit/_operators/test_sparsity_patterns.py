@@ -100,9 +100,11 @@ def create_tagged_jacobian_operator(tag: object) -> lx.JacobianLinearOperator:
 def test_sparse_matrices_are_read_with_their_values(
     sparsity: SparsityPatternLike,
 ) -> None:
-    """`read_sparsity_pattern` reads the coordinates and the values of a sparse matrix.
+    """A sparse matrix is read with its values.
 
-    A `BCOO`, a `BCSR` and the operators that contain them give the same entries.
+    `read_sparsity_pattern` returns `SparseMatrixCoordinates` with the rows, the
+    columns, the values and the shape of a sparse matrix. A `BCOO`, a `BCSR` and the
+    operators that contain them give the same entries. The rows have the dtype int32.
     """
     coordinates = read_sparsity_pattern(sparsity, "Solver")
     assert isinstance(coordinates, SparseMatrixCoordinates)
@@ -129,9 +131,11 @@ def test_sparse_matrices_are_read_with_their_values(
 def test_patterns_without_values_are_read_as_coordinates(
     sparsity: SparsityPatternLike,
 ) -> None:
-    """`read_sparsity_pattern` reads a pattern that has no values as coordinates.
+    """A pattern without values is read as coordinates.
 
-    A tag, a coloring and a tagged operator contain the pattern as host-side data.
+    `read_sparsity_pattern` returns `SparsityPatternCoordinates` for a tag, a coloring
+    and a tagged operator. These objects contain the pattern as host-side data. The
+    coordinates have the shape `(4, 4)` and the entries of the banded pattern.
     """
     coordinates = read_sparsity_pattern(sparsity, "Solver")
     assert isinstance(coordinates, SparsityPatternCoordinates)
@@ -143,9 +147,11 @@ def test_patterns_without_values_are_read_as_coordinates(
 
 
 def test_pattern_without_concrete_indices_is_rejected() -> None:
-    """A tagged operator without concrete indices raises a `TypeError`.
+    """A pattern without concrete indices is rejected.
 
-    The message names the solver, so the caller sees which solver rejected it.
+    `read_sparsity_pattern` raises a `TypeError` for a tagged operator that has an
+    `IdentitySparsityPatternTag`. The message names the solver, so the caller sees which
+    solver rejected the operator.
     """
     operator = create_tagged_jacobian_operator(IdentitySparsityPatternTag())
     with pytest.raises(TypeError, match="`MySolver.init_symbolic` needs"):
@@ -153,7 +159,11 @@ def test_pattern_without_concrete_indices_is_rejected() -> None:
 
 
 def test_unsupported_pattern_is_rejected() -> None:
-    """An input that is not a sparsity pattern raises a `TypeError`."""
+    """An input that is not a sparsity pattern is rejected.
+
+    `read_sparsity_pattern` raises a `TypeError` for a dense array. The message names
+    the solver.
+    """
     not_a_pattern = cast(SparsityPatternLike, jnp.eye(2))
     with pytest.raises(TypeError, match="`MySolver.init_symbolic` requires"):
         read_sparsity_pattern(not_a_pattern, "MySolver")
@@ -187,9 +197,12 @@ def test_unsupported_pattern_is_rejected() -> None:
 def test_concrete_pattern_is_read_from_each_source(
     pattern: PatternSource | ContentSparsityPatternTag | TaggedOperator,
 ) -> None:
-    """`read_concrete_sparsity_pattern` reads the indices and the shape as numpy data.
+    """A concrete pattern is read from each source.
 
-    Each source of the same pattern gives the same set of entries.
+    `read_concrete_sparsity_pattern` returns the indices as a `numpy.ndarray` and the
+    shape of the pattern. The test uses a mask, an asdex pattern, a coloring, a `BCOO`,
+    a `BCSR`, an operator, a tag and a tagged operator. Each source of the same pattern
+    gives the same set of entries.
     """
     indices, shape = read_concrete_sparsity_pattern(pattern)
     assert isinstance(indices, np.ndarray)
@@ -200,10 +213,11 @@ def test_concrete_pattern_is_read_from_each_source(
 
 
 def test_pattern_sources_and_tagged_operators_are_distinct_types() -> None:
-    """A `PatternSource` is a pattern without a function, and a `TaggedOperator` is not.
+    """Pattern sources and tagged operators are distinct types.
 
-    A tagged `lineax.JacobianLinearOperator` is a `TaggedOperator`, and a `BCOO` is a
-    `PatternSource`. A function is neither of them.
+    A `PatternSource` is a pattern without a function, and a `TaggedOperator` is not. A
+    tagged `lineax.JacobianLinearOperator` is a `TaggedOperator` and not a
+    `PatternSource`. A `BCOO` is a `PatternSource` and not a `TaggedOperator`.
     """
     tagged = create_tagged_jacobian_operator(IdentitySparsityPatternTag())
     assert isinstance(tagged, TaggedOperator)
@@ -213,9 +227,10 @@ def test_pattern_sources_and_tagged_operators_are_distinct_types() -> None:
 
 
 def test_traced_pattern_has_no_concrete_indices() -> None:
-    """A pattern with traced indices reads as `(None, None)`.
+    """A traced pattern has no concrete indices.
 
-    Under `jax.jit` the indices of a `BCOO` are abstract, so they cannot be read.
+    `read_concrete_sparsity_pattern` returns `(None, None)` for a `BCOO` under
+    `jax.jit`. The indices are abstract there, so the function cannot read them.
     """
 
     @jax.jit
@@ -227,7 +242,12 @@ def test_traced_pattern_has_no_concrete_indices() -> None:
 
 
 def test_operator_without_indices_has_no_concrete_pattern() -> None:
-    """A lineax operator without a content tag reads as `(None, None)`."""
+    """An operator without indices has no concrete pattern.
+
+    `read_concrete_sparsity_pattern` returns `(None, None)` for a Lineax operator
+    without a content tag. This holds for an untagged operator, for an operator with an
+    `IdentitySparsityPatternTag` and for a `lineax.IdentityLinearOperator`.
+    """
     untagged = create_tagged_jacobian_operator(())
     identity = create_tagged_jacobian_operator(IdentitySparsityPatternTag())
     assert read_concrete_sparsity_pattern(untagged) == (None, None)
@@ -238,9 +258,11 @@ def test_operator_without_indices_has_no_concrete_pattern() -> None:
 
 
 def test_tag_is_created_from_a_concrete_pattern() -> None:
-    """`create_sparsity_pattern_tag` creates a tag that is equal for equal patterns.
+    """Equal concrete patterns give equal tags.
 
-    Two operators that are tagged separately get equal tags.
+    `create_sparsity_pattern_tag` creates a `ContentSparsityPatternTag` for a `BCOO`. A
+    `BCSR` with the same pattern gives an equal tag, so two operators that are tagged
+    separately get equal tags.
     """
     first = create_sparsity_pattern_tag(BCOO.fromdense(BANDED_MATRIX))
     second = create_sparsity_pattern_tag(BCSR.fromdense(BANDED_MATRIX))
@@ -249,9 +271,11 @@ def test_tag_is_created_from_a_concrete_pattern() -> None:
 
 
 def test_tag_without_a_pattern_has_an_identity() -> None:
-    """A tag without an argument contains a random identifier.
+    """A tag without a pattern has an identity.
 
-    Two such tags are not equal, and a traced pattern also gives an identity tag.
+    `create_sparsity_pattern_tag` without an argument returns an
+    `IdentitySparsityPatternTag` with a random identifier. Two such tags are not equal.
+    A call with a traced `BCOO` under `jax.jit` also returns an identity tag.
     """
     first = create_sparsity_pattern_tag()
     assert isinstance(first, IdentitySparsityPatternTag)
@@ -267,9 +291,11 @@ def test_tag_without_a_pattern_has_an_identity() -> None:
 
 
 def test_existing_tag_is_returned_as_it_is() -> None:
-    """A tag, and an operator that has a tag, give back the same tag.
+    """An existing tag is returned unchanged.
 
-    A coloring gives a tag that contains the coloring.
+    `create_sparsity_pattern_tag` returns the same tag for a tag and for an operator
+    that has the tag. A coloring gives a `ContentSparsityPatternTag` that contains the
+    coloring.
     """
     tag = create_sparsity_coloring_tag(BCOO.fromdense(BANDED_MATRIX))
     assert create_sparsity_pattern_tag(tag) is tag
@@ -289,8 +315,14 @@ def test_existing_tag_is_returned_as_it_is() -> None:
 def test_select_upper_triangle(
     make: Callable[..., SparseOperator], dense: np.ndarray
 ) -> None:
-    """The selection gathers the upper triangle of the sorted CSR values, with a zero
-    for every diagonal entry that the pattern lacks."""
+    """The upper triangle selection gathers the upper triangle.
+
+    `select_upper_triangle` returns the row pointer, the indices and the gather indices
+    for the upper triangle of the sorted CSR values. The entries are the upper triangle
+    entries of the matrix and the full diagonal. A diagonal entry that the pattern lacks
+    gets a zero. The test uses a definite matrix, an indefinite matrix and a matrix with
+    a missing diagonal entry, in a `BCOO` and a `BCSR` operator.
+    """
     operator = create_symmetric_operator(dense, make)
     selection = select_upper_triangle(create_sparsity_pattern_tag(operator))
     size = len(dense)
@@ -307,9 +339,11 @@ def test_select_upper_triangle(
 
 
 def test_selection_is_an_upper_triangle_selection() -> None:
-    """`select_upper_triangle` returns an `UpperTriangleSelection` of read-only arrays.
+    """A selection has read-only arrays.
 
-    The arrays are constants on the host, so a caller cannot change the cached result.
+    `select_upper_triangle` returns an `UpperTriangleSelection`. Its row pointer and
+    gather arrays are not writeable. The arrays are constants on the host, so a caller
+    cannot change the cached result.
     """
     tag = create_sparsity_pattern_tag(BCOO.fromdense(BANDED_MATRIX))
     assert isinstance(tag, ContentSparsityPatternTag)
@@ -320,14 +354,22 @@ def test_selection_is_an_upper_triangle_selection() -> None:
 
 
 def test_select_upper_triangle_is_cached() -> None:
-    """Equal tags share one selection, so it is computed once per pattern."""
+    """Equal tags share one selection.
+
+    `select_upper_triangle` returns the same object for two equal tags. The selection is
+    computed once for each pattern.
+    """
     first = create_sparsity_pattern_tag(create_symmetric_operator(DEFINITE_MATRIX))
     second = create_sparsity_pattern_tag(create_symmetric_operator(DEFINITE_MATRIX))
     assert select_upper_triangle(first) is select_upper_triangle(second)
 
 
 def test_a_tag_and_its_transpose_have_aligned_entries() -> None:
-    """A tag and its transpose compare as an `AlignedTranspose`."""
+    """A tag and its transpose have aligned entries.
+
+    `compare_transposed_patterns` returns an `AlignedTranspose` for a tag and the
+    transpose of the same tag.
+    """
     tag = select_content_tag(create_tagged_operator(NONSYMMETRIC_MATRIX))
     assert isinstance(
         compare_transposed_patterns(tag, tag.transpose()), AlignedTranspose
@@ -335,7 +377,11 @@ def test_a_tag_and_its_transpose_have_aligned_entries() -> None:
 
 
 def test_a_tag_is_not_its_own_transpose_pattern() -> None:
-    """A nonsymmetric tag is `NotTransposed` against itself and against no tag."""
+    """A nonsymmetric tag is not its own transpose.
+
+    `compare_transposed_patterns` returns `NotTransposed` for a nonsymmetric tag and the
+    same tag. It returns `NotTransposed` also when one of the two arguments is `None`.
+    """
     tag = select_content_tag(create_tagged_operator(NONSYMMETRIC_MATRIX))
     assert isinstance(compare_transposed_patterns(tag, tag), NotTransposed)
     assert isinstance(compare_transposed_patterns(None, tag), NotTransposed)
@@ -343,8 +389,13 @@ def test_a_tag_is_not_its_own_transpose_pattern() -> None:
 
 
 def test_entries_in_another_order_are_matched_by_position() -> None:
-    """The order maps each entry of the state's matrix to the operator entry that holds
-    its value, whatever order the transpose is stored in."""
+    """Entries in another order are matched by position.
+
+    The operator stores the transpose of a nonsymmetric matrix in a `BCSR`, so its
+    entries have another order than the entries of the state tag.
+    `compare_transposed_patterns` returns a `ReorderedTranspose`. Its entry order maps
+    each entry of the state matrix to the operator entry that holds its value.
+    """
     state_tag = select_content_tag(create_tagged_operator(NONSYMMETRIC_MATRIX))
     stored = BCSR.fromdense(NONSYMMETRIC_MATRIX.T)
     operator_tag = create_sparsity_pattern_tag(stored)
@@ -356,7 +407,11 @@ def test_entries_in_another_order_are_matched_by_position() -> None:
 
 
 def test_unrelated_patterns_do_not_match() -> None:
-    """Two unrelated sparsity patterns compare as `NotTransposed`."""
+    """Unrelated sparsity patterns do not match.
+
+    `compare_transposed_patterns` returns `NotTransposed` for the tag of a nonsymmetric
+    matrix and the tag of an upper triangular matrix.
+    """
     state_tag = select_content_tag(create_tagged_operator(NONSYMMETRIC_MATRIX))
     unrelated_tag = select_content_tag(create_tagged_operator(TRIANGULAR_MATRIX))
     assert isinstance(

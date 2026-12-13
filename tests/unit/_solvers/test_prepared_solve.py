@@ -19,9 +19,10 @@ from .conftest import EXPECTED_SOLUTION, create_shared_pattern_operators
 def test_solve_factorization_solves_with_the_given_state(
     solver: splx.SparseLinearSolver,
 ) -> None:
-    """`solve_factorization` solves with a state that has the factorization.
+    """`solve_factorization` solves with a given state.
 
-    The state comes from `init`, so it has the factorization for the operator.
+    The state comes from `init`, so it has the factorization for the operator. The
+    result is `lx.RESULTS.successful`, and the value matches `EXPECTED_SOLUTION`.
     """
     first, _ = create_shared_pattern_operators()
     state = solver.init(first, {})
@@ -38,10 +39,11 @@ def test_solve_factorization_solves_with_the_given_state(
 def test_solve_prepared_tangent_updates_the_state_first(
     solver: splx.SparseLinearSolver,
 ) -> None:
-    """`solve_prepared_tangent` solves for the new operator, not for the old one.
+    """`solve_prepared_tangent` updates the state before it solves.
 
     The state has the factorization for the first operator. The function updates it for
-    the second operator before it solves. The returned `Solution` has the updated state.
+    the second operator before it solves, so the value is the solution for the second
+    operator and not for the first. The returned `Solution` has the updated state.
     """
     first, second = create_shared_pattern_operators()
     state = solver.init(first, {})
@@ -58,7 +60,8 @@ def test_update_then_compute_returns_the_updated_state(
 ) -> None:
     """`update_then_compute` returns the solution and the updated state.
 
-    The state solves the new operator again without a new update.
+    The solution and the result are for the new operator. The updated state solves the
+    new operator again with `lineax.linear_solve`, without a new update.
     """
     first, second = create_shared_pattern_operators()
     state = solver.init(first, {})
@@ -78,8 +81,11 @@ def test_update_then_compute_returns_the_updated_state(
 def test_update_and_compute_matches_update_then_solve(
     solver: splx.SparseLinearSolver,
 ) -> None:
-    """`update_and_compute` returns the solution for the new operator and a state that
-    solves that operator again."""
+    """`update_and_compute` matches an update followed by a solve.
+
+    `update_and_compute` returns the solution for the new operator and a state that
+    solves that operator again. The result is `lx.RESULTS.successful`.
+    """
     first, second = create_shared_pattern_operators()
     state = solver.init(first, {})
     solution, result, _, updated = solver.update_and_compute(

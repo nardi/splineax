@@ -20,10 +20,12 @@ from ...conftest import create_shared_pattern_operators
 
 
 def test_the_ordered_leaves_exclude_the_structure_arrays(fake_cudss: FakeCuDSS) -> None:
-    """`select_ordered_leaves` selects each array leaf except `offsets` and `columns`.
+    """The ordered leaves exclude the structure arrays.
 
-    The filter keeps the CSR structure arrays out of `entangle`, so they keep their
-    buffers.
+    `select_ordered_leaves` selects each array leaf of a token except `offsets` and
+    `columns`. For the token of a state from `CuDSS.init`, the leaves `id` and `values`
+    are selected and the CSR structure arrays are not. The filter keeps the structure
+    arrays out of `entangle`, so they keep their buffers.
     """
     first, _ = create_shared_pattern_operators()
     state = CuDSS().init(first, {})
@@ -36,10 +38,11 @@ def test_the_ordered_leaves_exclude_the_structure_arrays(fake_cudss: FakeCuDSS) 
 
 
 def test_a_record_without_a_profile_returns_the_carrier(fake_cudss: FakeCuDSS) -> None:
-    """`record_operation_keeping_structure` returns the carrier without a profile.
+    """A record without a profile returns the carrier.
 
-    This is the behavior of `record_operation`, so the call costs nothing when no
-    profile is active.
+    Given no active profile, `record_operation_keeping_structure` returns the same token
+    object that it receives. This is the behavior of `record_operation`, so the call
+    costs nothing when no profile is active.
     """
     first, _ = create_shared_pattern_operators()
     state = CuDSS().init(first, {})
@@ -48,10 +51,11 @@ def test_a_record_without_a_profile_returns_the_carrier(fake_cudss: FakeCuDSS) -
 
 
 def test_a_record_keeps_the_structure_arrays(fake_cudss: FakeCuDSS) -> None:
-    """`record_operation_keeping_structure` writes a record and keeps the structure.
+    """A record keeps the structure arrays.
 
-    The returned token has the same `offsets` and `columns` objects as the argument
-    token.
+    Given an active profile, `record_operation_keeping_structure` writes one record with
+    the operation `stub` and the solver `Stub`. The returned token has the same
+    `offsets` and `columns` objects as the argument token.
     """
     first, _ = create_shared_pattern_operators()
     state = CuDSS().init(first, {})
@@ -68,9 +72,11 @@ def test_a_record_keeps_the_structure_arrays(fake_cudss: FakeCuDSS) -> None:
 
 
 def test_an_ordering_witness_is_the_sum_of_the_values() -> None:
-    """`create_ordering_witness` returns a scalar that depends on each value.
+    """An ordering witness is the sum of the values.
 
-    The scalar is the sum of the values.
+    `create_ordering_witness` returns a scalar that depends on each value. For the
+    values 1, 2 and 3, the scalar has the shape `()` and the value 6, which is the sum
+    of the values.
     """
     witness = create_ordering_witness(jnp.array([1.0, 2.0, 3.0]))
     assert witness.shape == ()
@@ -78,9 +84,11 @@ def test_an_ordering_witness_is_the_sum_of_the_values() -> None:
 
 
 def test_an_ordering_witness_has_no_batch_dimension() -> None:
-    """Under `jax.vmap`, `create_ordering_witness` returns a scalar for the whole batch.
+    """An ordering witness has no batch dimension.
 
-    The scalar depends on each element in the batch, so `out_axes=None` is valid.
+    Under `jax.vmap`, `create_ordering_witness` returns a scalar for the whole batch.
+    The scalar depends on each element in the batch, so `out_axes=None` is valid. For
+    the batch `[[1, 2], [3, 4]]`, the scalar is 10.
     """
     values = jnp.array([[1.0, 2.0], [3.0, 4.0]])
     witness = jax.vmap(create_ordering_witness, out_axes=None)(values)
@@ -91,11 +99,13 @@ def test_an_ordering_witness_has_no_batch_dimension() -> None:
 def test_track_keeps_an_unbatched_state_unbatched_under_vmap(
     fake_cudss: FakeCuDSS,
 ) -> None:
-    """A batched solution does not batch the token of the state that it is tracked into.
+    """`track` keeps an unbatched state unbatched under `jax.vmap`.
 
-    A real token with a batched `id` is a batch of factorizations. The next `update` of
-    a state that was analyzed for one matrix would then fail in cuDSS. `out_axes=None`
-    makes `jax.vmap` raise an error when the `id` is batched.
+    A batched solution leaves the token of the tracked state unbatched. A real token
+    with a batched `id` is a batch of factorizations. The next `update` of a state that
+    was analyzed for one matrix would then fail in cuDSS. With `out_axes=None`,
+    `jax.vmap` raises an error when the `id` is batched. The test maps `track` over two
+    solutions and checks that the returned `id` equals the `id` of the state.
     """
     first, _ = create_shared_pattern_operators()
     state = CuDSS().init(first, {})

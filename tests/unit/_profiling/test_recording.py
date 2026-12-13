@@ -35,9 +35,10 @@ from ..conftest import (
 
 
 def test_record_operation_writes_a_record_with_its_fields() -> None:
-    """`record_operation` writes one record with the fields that the caller passes.
+    """An operation record contains the given fields.
 
-    The runtime values in `dynamic` are converted on the host and merged into the output
+    `record_operation` writes one record with the fields that the caller passes. The
+    runtime values in `dynamic` are converted on the host and merged into the output
     fields. The call returns the carrier with the same values.
     """
     profile = splx.create_solve_profile()
@@ -59,9 +60,10 @@ def test_record_operation_writes_a_record_with_its_fields() -> None:
 
 
 def test_record_operation_builds_outputs_from_the_runtime_values() -> None:
-    """`record_operation` calls a function in `outputs` with the converted runtime values.
+    """An operation record can compute outputs from runtime values.
 
-    The function runs on the host, so a field can depend on a runtime branch.
+    `record_operation` calls a function in `outputs` with the converted values. The
+    function runs on the host, so a field can depend on a runtime branch.
     """
 
     def double_count(values: ProfileFields) -> ProfileFields:
@@ -81,18 +83,20 @@ def test_record_operation_builds_outputs_from_the_runtime_values() -> None:
 
 
 def test_record_operation_without_profile_returns_the_carrier() -> None:
-    """`record_operation` returns the carrier unchanged when no profile is active.
+    """A record call without an active profile adds nothing.
 
-    The traced program then contains no callback, so profiling costs nothing.
+    `record_operation` returns the carrier unchanged when no profile is active. The
+    traced program then contains no callback.
     """
     carrier = jnp.ones(3)
     assert record_operation(carrier, "factor") is carrier
 
 
 def test_record_operation_skips_a_false_condition() -> None:
-    """`record_operation` writes no record when `condition` is false at runtime.
+    """A false condition suppresses the record.
 
-    An operation that runs only for some values is recorded only when it runs.
+    `record_operation` writes no record when `condition` is false at runtime. An
+    operation that runs only for some values is recorded only when it runs.
     """
     profile = splx.create_solve_profile()
     with profile:
@@ -106,10 +110,11 @@ def test_record_operation_skips_a_false_condition() -> None:
 
 
 def test_record_operation_under_vmap_writes_a_record_for_each_element() -> None:
-    """`record_operation` appends one record for each batch element under `jax.vmap`.
+    """A record call under `vmap` writes one record for each element.
 
-    The callback fires one time, and a runtime value that is batched gives one record
-    for each of its elements.
+    `record_operation` appends one record for each batch element under `jax.vmap`. The
+    callback fires one time, and a runtime value that is batched gives one record for
+    each of its elements.
     """
     profile = splx.create_solve_profile()
 
@@ -126,10 +131,11 @@ def test_record_operation_under_vmap_writes_a_record_for_each_element() -> None:
 
 
 def test_record_event_writes_the_events_in_order() -> None:
-    """`record_event` writes one record for each event, in the order of the arguments.
+    """Events are recorded in order.
 
-    The record needs no array to depend on. A function in `inputs` runs only when a
-    profile is active.
+    `record_event` writes one record for each event, in the order of the arguments. The
+    record needs no array to depend on. A function in `inputs` runs only when a profile
+    is active.
     """
     calls: list[str] = []
 
@@ -155,7 +161,10 @@ def test_record_event_writes_the_events_in_order() -> None:
 
 
 def test_event_record_has_empty_optional_fields() -> None:
-    """An `EventRecord` has no solver, inputs or outputs unless the caller sets them."""
+    """An event record has empty optional fields.
+
+    An `EventRecord` has no solver, inputs or outputs unless the caller sets them.
+    """
     event = EventRecord("release")
     assert event.solver is None
     assert event.inputs is None
@@ -163,9 +172,10 @@ def test_event_record_has_empty_optional_fields() -> None:
 
 
 def test_compute_scope_records_one_compute_for_nested_solvers() -> None:
-    """`compute_scope` records the generic `compute` once for the outermost scope.
+    """Nested solvers record one compute operation.
 
-    A nested scope, such as the `compute` of an inner solver, adds no record.
+    `compute_scope` records the generic `compute` once for the outermost scope. A nested
+    scope, such as the `compute` of an inner solver, adds no record.
     """
     profile = splx.create_solve_profile()
     with profile:
@@ -178,9 +188,10 @@ def test_compute_scope_records_one_compute_for_nested_solvers() -> None:
 
 
 def test_hash_sparsity_pattern_gives_equal_digests_for_equal_tags() -> None:
-    """`hash_sparsity_pattern` returns the same short hex digest for equal tags.
+    """Equal sparsity patterns have equal digests.
 
-    It returns None when there is no tag.
+    `hash_sparsity_pattern` returns the same short hex digest for equal tags. It returns
+    None when there is no tag.
     """
     digest = hash_sparsity_pattern((1, 2, 3))
     assert digest is not None
@@ -193,8 +204,12 @@ def test_hash_sparsity_pattern_gives_equal_digests_for_equal_tags() -> None:
 def test_records_generic_operations(
     make_operator: OperatorFactory, solver: lx.AbstractLinearSolver
 ) -> None:
-    """A solve inside the context opens with a generic `init`, runs a `compute`, and
-    lands in a single state-sequence, for every backend."""
+    """A solve records generic operations for every backend.
+
+    A solve inside the context opens with a generic `init` and runs a `compute`. The
+    records form a single sequence. The generic `init` has no solver, and at least one
+    other record has a solver.
+    """
     operator = make_operator(SQUARE_MATRIX)
     profile = splx.create_solve_profile()
     with profile:
@@ -211,9 +226,12 @@ def test_records_generic_operations(
 
 @pytest.mark.cpu_only
 def test_profile_of_vmap_and_grad_plain_solve(enable_x64: None) -> None:
-    """A plain solve under `jax.vmap`, `jax.grad`, `jax.jacfwd`, and `jax.jacrev` runs
-    and records its operations, so the callbacks compose with batching and both
-    autodiff modes."""
+    """A profile records solves under batching and differentiation.
+
+    A plain solve under `jax.vmap`, `jax.grad`, `jax.jacfwd` and `jax.jacrev` runs and
+    records its operations. This shows that the callbacks work with batching and with
+    both autodiff modes.
+    """
     sparsity = BCOO.fromdense(SQUARE_MATRIX)
     indices, shape = sparsity.indices, sparsity.shape
 
@@ -243,8 +261,12 @@ def test_profile_of_vmap_and_grad_plain_solve(enable_x64: None) -> None:
 
 @pytest.mark.cpu_only
 def test_records_under_jit(enable_x64: None) -> None:
-    """Profiling works through `jax.jit`: every expected operation is recorded, and the
-    operations that depend on each other are in the order of their dependencies."""
+    """A profile records solves under `jit`.
+
+    A solve under `jax.jit` records the operations `init`, `analyze`, `factor`,
+    `solve_with_numeric`, `track` and `release`. Operations that depend on each other
+    appear in the order of their dependencies.
+    """
     sparsity = BCOO.fromdense(SQUARE_MATRIX)
     indices, shape = sparsity.indices, sparsity.shape
 
@@ -342,10 +364,13 @@ def test_generic_operations_in_program_order_under_transforms(
     expected_ops: list[str],
     fixed_order: bool,
 ) -> None:
-    """Under `jit`, `vmap`, `jacfwd`, and `grad`, the log has the generic operations of
-    two chained solves. The primal operations are in the order of their dependencies.
-    The derivative solves have no dependency on later operations, so the test compares
-    only the operations of those logs."""
+    """Chained solves record generic operations under each transform.
+
+    Two chained solves record their generic operations under `jit`, `vmap`, `jacfwd` and
+    `grad`. The primal operations follow the order of their dependencies. The derivative
+    solves have no dependency on later operations, so for them the test compares sorted
+    operations.
+    """
     sparsity = BCOO.fromdense(SQUARE_MATRIX)
     chained_solves = create_chained_solves(sparsity)
     rhs = (

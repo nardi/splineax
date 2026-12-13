@@ -43,12 +43,20 @@ def _create_tagged_operator(*tags: object) -> BCOOLinearOperator:
 def test_find_inverse_tags_returns_the_tags_that_the_inverse_has(
     tag: object, expected: set[object]
 ) -> None:
-    """The inverse has the structure tags of the matrix, except `tridiagonal_tag`."""
+    """An inverse has tags that follow from the matrix tags.
+
+    The inverse has the structure tags of the matrix, except `tridiagonal_tag`. The
+    inverse of a semidefinite or diagonal matrix is also symmetric.
+    """
     assert find_inverse_tags(_create_tagged_operator(tag)) == expected
 
 
 def test_find_inverse_tags_keeps_the_unit_diagonal_of_a_triangular_matrix() -> None:
-    """The inverse of a unit triangular matrix has a unit diagonal."""
+    """A unit triangular inverse keeps its unit diagonal.
+
+    `find_inverse_tags` returns the triangular tag and the unit diagonal tag for a lower
+    triangular matrix with a unit diagonal.
+    """
     operator = _create_tagged_operator(lx.lower_triangular_tag, lx.unit_diagonal_tag)
     assert find_inverse_tags(operator) == {
         lx.lower_triangular_tag,
@@ -57,14 +65,22 @@ def test_find_inverse_tags_keeps_the_unit_diagonal_of_a_triangular_matrix() -> N
 
 
 def test_find_inverse_tags_drops_the_unit_diagonal_of_a_full_matrix() -> None:
-    """A matrix without a triangular or diagonal tag has no unit diagonal tag for the
-    inverse."""
+    """A full matrix has no unit diagonal inverse.
+
+    A matrix without a triangular or diagonal tag has no unit diagonal tag for the
+    inverse. `find_inverse_tags` returns an empty set for such a matrix.
+    """
     assert find_inverse_tags(_create_tagged_operator(lx.unit_diagonal_tag)) == set()
 
 
 @pytest.mark.cpu_only
 def test_tag_functions_return_the_tags_of_the_inverse(enable_x64: None) -> None:
-    """Each Lineax tag function returns whether `FactorizationInverse` has the tag."""
+    """A factorization inverse reports the tags of the inverse.
+
+    Each Lineax tag function returns whether `FactorizationInverse` has the tag. For a
+    positive semidefinite operator the inverse is symmetric and positive semidefinite.
+    It has no other tag.
+    """
     operator = _create_tagged_operator(lx.positive_semidefinite_tag)
     direct = KLU()
     state = direct.init(operator, {})
@@ -84,7 +100,11 @@ def test_tag_functions_return_the_tags_of_the_inverse(enable_x64: None) -> None:
 
 @pytest.mark.cpu_only
 def test_transpose_swaps_the_triangular_tags(enable_x64: None) -> None:
-    """The transpose of the inverse of a lower triangular matrix is upper triangular."""
+    """A transposed inverse has the swapped triangular tags.
+
+    The transpose of the inverse of a lower triangular matrix is upper triangular. The
+    inverse itself stays lower triangular.
+    """
     operator = _create_tagged_operator(lx.lower_triangular_tag)
     direct = KLU()
     state = direct.init(operator, {})

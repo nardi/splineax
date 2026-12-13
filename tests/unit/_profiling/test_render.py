@@ -13,10 +13,11 @@ _REUSED_CODE = "\033[32m"
 
 
 def test_render_profile_draws_a_tree_without_color() -> None:
-    """`render_profile` draws each sequence as an indented tree of records.
+    """A profile renders as an indented tree.
 
-    A solver-specific record is nested one level under the generic records. The fields
-    are in the order of the display order, and the solver is a prefix of the operation.
+    `render_profile` draws each sequence as an indented tree of records. A
+    solver-specific record is nested one level under the generic records. The fields are
+    in the display order, and the solver is a prefix of the operation.
     """
     sequences = [
         [
@@ -38,9 +39,10 @@ def test_render_profile_draws_a_tree_without_color() -> None:
 
 
 def test_render_profile_numbers_each_sequence() -> None:
-    """`render_profile` writes one header for each sequence.
+    """Each sequence has a numbered header.
 
-    The sequences are numbered from zero in the order that the function receives them.
+    `render_profile` writes one header for each sequence. The sequences are numbered
+    from zero in the order that the function receives them.
     """
     sequences = [[ProfileRecord("init")], [ProfileRecord("init")]]
     lines = render_profile(sequences, color=False).splitlines()
@@ -49,7 +51,10 @@ def test_render_profile_numbers_each_sequence() -> None:
 
 
 def test_render_profile_marks_empty_profile() -> None:
-    """`render_profile` shows that a profile with no sequences is empty."""
+    """An empty profile is marked as empty.
+
+    `render_profile` shows that a profile with no sequences is empty.
+    """
     assert render_profile([], color=False).splitlines() == [
         "solve profile",
         "  (empty)",
@@ -57,9 +62,10 @@ def test_render_profile_marks_empty_profile() -> None:
 
 
 def test_render_profile_colors_created_and_reused_operations() -> None:
-    """`render_profile` uses one color for a new factorization and one for a reuse.
+    """Created and reused operations have different colors.
 
-    The header shows the color key only when the colors are on.
+    `render_profile` uses one color for a new factorization and one for a reuse. The
+    header shows the color key only when the colors are on.
     """
     sequences = [
         [
@@ -75,8 +81,9 @@ def test_render_profile_colors_created_and_reused_operations() -> None:
 
 
 def test_render_profile_colors_an_update_by_its_outcome() -> None:
-    """`render_profile` colors a generic `update` by whether it reused the factorization.
+    """An update is colored by its outcome.
 
+    `render_profile` colors a generic `update` by whether it reused the factorization.
     An `update` that rebuilt the factorization is created, and an `update` that reused
     it is reused.
     """
@@ -87,16 +94,20 @@ def test_render_profile_colors_an_update_by_its_outcome() -> None:
 
 
 def test_render_profile_leaves_out_empty_fields() -> None:
-    """`render_profile` does not show a field with the value None.
+    """Empty fields are not shown.
 
-    The records contain such a field when a value does not apply to the operation.
+    `render_profile` does not show a field with the value None. The records contain such
+    a field when a value does not apply to the operation.
     """
     sequences = [[ProfileRecord("init", inputs={"shape": None, "nse": 4})]]
     assert "  init[nse=4]" in render_profile(sequences, color=False)
 
 
 def test_render_profile_quotes_text_fields() -> None:
-    """`render_profile` quotes the text fields, so a value with spaces stays readable."""
+    """Text fields are quoted.
+
+    `render_profile` quotes the text fields, so a value with spaces stays readable.
+    """
     sequences = [[ProfileRecord("update", outputs={"reason": "pattern changed"})]]
     assert 'reason="pattern changed"' in render_profile(sequences, color=False)
 
@@ -104,10 +115,12 @@ def test_render_profile_quotes_text_fields() -> None:
 def test_render_profile_decides_color_from_the_environment(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """`render_profile` writes no colors when the color setting is None and `NO_COLOR` is set.
+    """Colors follow the environment by default.
 
-    The setting `NO_COLOR` has an effect only when the caller does not force the colors.
-    The test runner does not use a terminal, so the colors are off in any case.
+    `render_profile` writes no colors when the argument `color` is None and `NO_COLOR`
+    is set. The variable `NO_COLOR` has an effect only when the caller does not force
+    the colors. The test runner does not use a terminal, so the colors are off in any
+    case.
     """
     monkeypatch.setenv("NO_COLOR", "1")
     sequences = [[ProfileRecord("analyze", "KLU")]]

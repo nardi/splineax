@@ -48,9 +48,10 @@ def create_state(
 
 
 def test_reuse_setting_follows_the_argument() -> None:
-    """`select_reuse_options` converts a boolean to a reuse setting.
+    """A reuse argument selects the reuse setting.
 
-    `True` selects the default `FactorizationReuseOptions`, and `False` selects
+    `select_reuse_options` converts a boolean to a reuse setting. `True` selects the
+    default `FactorizationReuseOptions`, and `False` selects
     `FactorizationReuseDisabled`. An options object is returned unchanged.
     """
     options = FactorizationReuseOptions(max_reuses=3)
@@ -63,15 +64,19 @@ def test_reuse_setting_follows_the_argument() -> None:
 
 
 def test_reuse_setting_rejects_another_type() -> None:
-    """`select_reuse_options` raises a `TypeError` for an argument that is no setting."""
+    """A reuse argument of an unknown type is rejected.
+
+    `select_reuse_options` raises a `TypeError` for an unknown argument type.
+    """
     with pytest.raises(TypeError, match="`reuse_direct` must be"):
         select_reuse_options("yes")  # ty: ignore[invalid-argument-type]
 
 
 def test_factorization_is_reusable_for_the_same_pattern() -> None:
-    """A factorization is reusable if reuse is enabled and the sparsity pattern is equal.
+    """A factorization is reusable for the same sparsity pattern.
 
-    A disabled reuse setting or a state without a previous operator is not reusable.
+    A factorization is reusable if reuse is enabled and the patterns are equal. A
+    disabled reuse setting or a state without a previous operator is not reusable.
     """
     operators, _ = create_perturbed_operators([0.0, 1e-3])
     reuse = FactorizationReuseOptions()
@@ -84,7 +89,10 @@ def test_factorization_is_reusable_for_the_same_pattern() -> None:
 
 
 def test_factorization_is_not_reusable_for_another_pattern() -> None:
-    """A factorization is not reusable if the sparsity pattern changed."""
+    """A factorization is not reusable for another pattern.
+
+    A factorization is not reusable if the sparsity pattern changed.
+    """
     operators, _ = create_perturbed_operators([0.0])
     other_matrix = np.asarray(SQUARE_MATRIX, dtype=np.float64) + np.diag(
         [1.0, 1.0, 1.0], k=-1
@@ -97,9 +105,10 @@ def test_factorization_is_not_reusable_for_another_pattern() -> None:
 
 
 def test_stale_factorization_is_tried_until_the_limit() -> None:
-    """`should_try_stale_factorization` is true only for a stale state below the limit.
+    """A stale factorization is tried until the reuse limit.
 
-    A state with `refactor_next` or without a stale factorization is not tried.
+    `should_try_stale_factorization` is true only for a stale state below the limit. A
+    state with `refactor_next` or without a stale factorization is not tried.
     """
     options = FactorizationReuseOptions(max_reuses=2)
 
@@ -119,9 +128,10 @@ def test_stale_factorization_is_tried_until_the_limit() -> None:
 
 
 def test_counters_count_the_solves_with_a_stale_factorization() -> None:
-    """`update_reuse_counters` adds one reuse for each solve with a stale factorization.
+    """Reuse counters count solves with a stale factorization.
 
-    A new factorization sets the counter to zero and clears `stale`.
+    `update_reuse_counters` adds one reuse for each solve with a stale factorization. A
+    new factorization sets the counter to zero and clears `stale`.
     """
     options = FactorizationReuseOptions(slow_fraction=None)
     state = create_state(stale=True, reuses=1)
@@ -143,7 +153,11 @@ def test_counters_count_the_solves_with_a_stale_factorization() -> None:
 
 
 def test_slow_solve_sets_the_next_factorization() -> None:
-    """A solve that uses more than `slow_fraction` of the steps sets `refactor_next`."""
+    """A slow solve schedules a new factorization.
+
+    A solve that uses more than `slow_fraction` of the steps sets `refactor_next`. A
+    solve that uses exactly that fraction does not.
+    """
     options = FactorizationReuseOptions(slow_fraction=0.5)
     state = create_state(stale=True, reuses=0)
 
@@ -164,7 +178,11 @@ def test_slow_solve_sets_the_next_factorization() -> None:
 
 @pytest.mark.cpu_only
 def test_small_change_keeps_the_factorization(direct: splx.SparseLinearSolver) -> None:
-    """A matrix close to the factored one is solved with the old factorization."""
+    """A small change keeps the old factorization.
+
+    A matrix close to the factored one is solved with the old factorization. The solve
+    succeeds, reports `reused` and does not report `refactored`.
+    """
     operators, matrices = create_perturbed_operators([0.0, 1e-3])
     solver = HybridDirectIterative(direct, RichardsonOptions(max_steps_stale=8))
 
@@ -183,7 +201,11 @@ def test_small_change_keeps_the_factorization(direct: splx.SparseLinearSolver) -
 def test_large_change_makes_a_new_factorization(
     direct: splx.SparseLinearSolver,
 ) -> None:
-    """When the old factorization is too far off, the solve factors the new matrix."""
+    """A large change makes a new factorization.
+
+    When the old factorization is too far off, the solve factors the new matrix. The
+    solve succeeds, reports `refactored` and does not report `reused`.
+    """
     operators, matrices = create_perturbed_operators([0.0, 0.9])
     solver = HybridDirectIterative(direct, RichardsonOptions(max_steps_stale=2))
 
@@ -202,7 +224,10 @@ def test_large_change_makes_a_new_factorization(
 def test_reuse_off_always_makes_a_new_factorization(
     direct: splx.SparseLinearSolver,
 ) -> None:
-    """With `reuse_direct=False` every new operator is factored before the solve."""
+    """Disabled reuse always makes a new factorization.
+
+    With `reuse_direct=False`, every new operator is factored before the solve.
+    """
     operators, matrices = create_perturbed_operators([0.0, 1e-3])
     solver = HybridDirectIterative(direct, reuse_direct=False)
 
@@ -217,7 +242,12 @@ def test_reuse_off_always_makes_a_new_factorization(
 
 @pytest.mark.cpu_only
 def test_max_reuses_forces_a_new_factorization(direct: splx.SparseLinearSolver) -> None:
-    """After `max_reuses` solves with an old factorization, the next one factorizes."""
+    """The reuse limit forces a new factorization.
+
+    After `max_reuses` solves with an old factorization, the next solve factorizes. With
+    `max_reuses=2`, the three solves after the first one report `refactored` as false,
+    false and true.
+    """
     operators, _ = create_perturbed_operators([0.0, 1e-3, 1e-3, 1e-3], seed=1)
     solver = HybridDirectIterative(
         direct,
@@ -235,7 +265,12 @@ def test_max_reuses_forces_a_new_factorization(direct: splx.SparseLinearSolver) 
 def test_slow_solve_makes_a_new_factorization_next(
     direct: splx.SparseLinearSolver,
 ) -> None:
-    """A solve that uses most of its steps schedules a factorization for the next."""
+    """A slow solve schedules the next factorization.
+
+    A solve that uses most of its steps schedules a factorization for the next solve.
+    With a `slow_fraction` of 0.01, the second solve reuses the factorization and the
+    third solve refactors.
+    """
     operators, _ = create_perturbed_operators([0.0, 0.05, 0.05], seed=2)
     solver = HybridDirectIterative(
         direct,
@@ -251,7 +286,11 @@ def test_slow_solve_makes_a_new_factorization_next(
 
 @pytest.mark.cpu_only
 def test_pattern_change_rebuilds(direct: splx.SparseLinearSolver) -> None:
-    """An operator with a different sparsity pattern is analyzed and factored again."""
+    """A pattern change rebuilds the factorization.
+
+    An operator with a different sparsity pattern is analyzed and factored again. The
+    solve reports `refactored` and its residual is within `REFINEMENT_TOLERANCE`.
+    """
     base_matrix = np.asarray(SQUARE_MATRIX, dtype=np.float64)
     first = BCOOLinearOperator(BCOO.fromdense(jnp.asarray(base_matrix)))
     other_matrix = base_matrix + np.diag([1.0, 1.0, 1.0], k=-1)
@@ -271,8 +310,13 @@ def test_pattern_change_rebuilds(direct: splx.SparseLinearSolver) -> None:
 def test_profile_records_the_reuse_attempt_and_the_refactor(
     direct: splx.SparseLinearSolver,
 ) -> None:
-    """The solve profile shows the attempt with the old factorization, and whether the
-    update that followed made a new one."""
+    """The solve profile records reuse attempts and refactors.
+
+    The profile contains a `reuse_attempt` record for each attempt with the old
+    factorization. Its output `accepted` is true for the first attempt and false for the
+    second. The `update` records show whether the update made a new factorization. The
+    last two show false and then true.
+    """
     operators, _ = create_perturbed_operators([0.0, 1e-3, 0.9], seed=7)
     solver = HybridDirectIterative(
         direct,

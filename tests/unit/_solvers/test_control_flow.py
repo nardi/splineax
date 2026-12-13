@@ -23,8 +23,12 @@ from .conftest import (
 def test_conditional_update_selects_the_state_at_runtime(
     solver: splx.SparseLinearSolver,
 ) -> None:
-    """Under `jit` a traced predicate picks between the updated state and the old one,
-    so one compiled function covers both outcomes."""
+    """`conditional_update` selects a state at run time.
+
+    Under `jit`, a traced predicate picks the updated state or the old state. One
+    compiled function covers both outcomes. With `True`, the solve matches the solution
+    for the second operator. With `False`, it matches `EXPECTED_SOLUTION`.
+    """
     first, second = create_shared_pattern_operators()
     state = solver.init(first, {})
 
@@ -47,10 +51,11 @@ def test_conditional_update_selects_the_state_at_runtime(
 def test_conditional_update_keeps_its_branch_under_vmap(
     solver: splx.SparseLinearSolver,
 ) -> None:
-    """A batched predicate stays a `cond` under `vmap` instead of becoming a select.
+    """`conditional_update` stays a `cond` under `vmap`.
 
-    A select would run the update at every index of the batch dimension, even when no
-    index asks for it.
+    A batched predicate does not turn the `cond` into a select. A select would run the
+    update at every index of the batch dimension, even when no index asks for it. The
+    test checks that the jaxpr of the `vmap` contains the `cond` primitive.
     """
     first, second = create_shared_pattern_operators()
     state = solver.init(first, {})
@@ -65,8 +70,9 @@ def test_conditional_update_keeps_its_branch_under_vmap(
 
 
 def test_select_pytree_selects_each_array_leaf(enable_x64: None) -> None:
-    """`select_pytree` returns the leaves of one pytree, chosen by a predicate.
+    """`select_pytree` selects each array leaf by a predicate.
 
+    `select_pytree` returns the leaves of one of two pytrees, chosen by a predicate.
     Both pytrees have the same structure. A leaf that is not an array comes from
     `on_true`, because a predicate cannot select a value that is not an array.
     """
@@ -84,10 +90,11 @@ def test_select_pytree_selects_each_array_leaf(enable_x64: None) -> None:
 def test_skip_unless_returns_zeros_when_the_predicate_is_false(
     enable_x64: None,
 ) -> None:
-    """`skip_unless` returns the result of `run` if the predicate is true.
+    """`skip_unless` returns zeros when the predicate is false.
 
-    If the predicate is false, it returns zeros with the structure of the result and
-    does not run `run`.
+    If the predicate is true, `skip_unless` returns the result of `run`. If the
+    predicate is false, the zeros have the structure of that result. The result in the
+    test contains a float array and an integer.
     """
     calls: list[int] = []
 
@@ -105,9 +112,10 @@ def test_skip_unless_returns_zeros_when_the_predicate_is_false(
 
 
 def test_skip_unless_masks_each_index_under_vmap(enable_x64: None) -> None:
-    """`skip_unless` runs `run` for the whole batch if one predicate is true.
+    """`skip_unless` masks each index under `vmap`.
 
-    The result at each index where the predicate is false is zeros.
+    The test maps the predicates `True` and `False`. The result at the index with the
+    true predicate is the result of `run`. The result at the other index is zeros.
     """
 
     def run() -> tuple[jax.Array, jax.Array]:

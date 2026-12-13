@@ -95,10 +95,10 @@ def fold_in(
 
 
 def test_the_same_tag_allows_a_reuse_of_the_analysis() -> None:
-    """`check_symbolic_analysis_reuse` returns `SymbolicAnalysisReusable` for one tag.
+    """An equal sparsity tag allows reuse of the analysis.
 
-    Two operators with the same sparsity pattern have equal tags, and the result is
-    `SymbolicAnalysisReusable`.
+    `check_symbolic_analysis_reuse` returns `SymbolicAnalysisReusable` for one tag. Two
+    operators with the same sparsity pattern have equal tags.
     """
     tag = select_content_tag(create_tagged_operator(NONSYMMETRIC_MATRIX))
     same_tag = select_content_tag(create_tagged_operator(2.0 * NONSYMMETRIC_MATRIX))
@@ -107,10 +107,11 @@ def test_the_same_tag_allows_a_reuse_of_the_analysis() -> None:
 
 
 def test_different_tags_forbid_a_reuse_of_the_analysis() -> None:
-    """`check_symbolic_analysis_reuse` forbids a reuse for tags that differ.
+    """A different sparsity tag forbids reuse of the analysis.
 
-    The result is `SymbolicAnalysisNotReusable`. It has a reason, which a solve profile
-    records.
+    `check_symbolic_analysis_reuse` forbids a reuse for tags that differ. The result is
+    `SymbolicAnalysisNotReusable` with the reason "Different sparsity tag". A solve
+    profile records this reason.
     """
     tag = select_content_tag(create_tagged_operator(NONSYMMETRIC_MATRIX))
     other_tag = select_content_tag(create_tagged_operator(jnp.eye(4)))
@@ -120,10 +121,11 @@ def test_different_tags_forbid_a_reuse_of_the_analysis() -> None:
 
 
 def test_a_missing_tag_forbids_a_reuse_of_the_analysis() -> None:
-    """`check_symbolic_analysis_reuse` forbids a reuse for a missing tag.
+    """A missing sparsity tag forbids reuse of the analysis.
 
-    The result is `SymbolicAnalysisNotReusable`. The reason names the side that has no
-    tag, which is the state or the operator.
+    `check_symbolic_analysis_reuse` forbids a reuse for a missing tag. The result is
+    `SymbolicAnalysisNotReusable`. The reason names the side that has no tag, which is
+    the state or the operator.
     """
     tag = select_content_tag(create_tagged_operator(NONSYMMETRIC_MATRIX))
     without_state_tag = check_symbolic_analysis_reuse(None, tag)
@@ -135,9 +137,10 @@ def test_a_missing_tag_forbids_a_reuse_of_the_analysis() -> None:
 
 
 def test_a_factorization_is_for_the_operator_object_it_has() -> None:
-    """`is_factorized_operator` compares the operator by identity.
+    """A factorization belongs to one operator object.
 
-    An equal operator that is another object is not the factorized operator.
+    `is_factorized_operator` compares the operator by identity. An equal operator that
+    is another object is not the factorized operator.
     """
     operator = create_tagged_operator(NONSYMMETRIC_MATRIX)
     equal_operator = create_tagged_operator(NONSYMMETRIC_MATRIX)
@@ -147,19 +150,22 @@ def test_a_factorization_is_for_the_operator_object_it_has() -> None:
 
 
 def test_a_symbolic_analysis_has_no_factorized_operator() -> None:
-    """`is_factorized_operator` returns `False` for `SymbolicAnalysisOnly`.
+    """A symbolic analysis has no factorized operator.
 
-    A state from `init_symbolic` has no matrix values, so no operator is factorized.
+    `is_factorized_operator` returns `False` for `SymbolicAnalysisOnly`. A state from
+    `init_symbolic` has no matrix values, so no operator is factorized.
     """
     operator = create_tagged_operator(NONSYMMETRIC_MATRIX)
     assert not is_factorized_operator(SymbolicAnalysisOnly(), operator)
 
 
 def test_a_symbolic_state_is_updated_with_a_transposed_operator() -> None:
-    """`update_state_for_transposed_operator` updates a state with only an analysis.
+    """A symbolic state accepts a transposed operator.
 
-    A state with `SymbolicAnalysisOnly` has no factorized operator to share values with,
-    so the solver `update` always runs.
+    `update_state_for_transposed_operator` updates a state with only an analysis. A
+    state with `SymbolicAnalysisOnly` has no factorized operator to share values with,
+    so the solver `update` always runs. The updated state is transposed and has a
+    numeric factorization.
     """
     operator = create_tagged_operator(NONSYMMETRIC_MATRIX)
     transposed_operator = create_tagged_operator(3.0 * NONSYMMETRIC_MATRIX).transpose()
@@ -180,8 +186,11 @@ def test_a_symbolic_state_is_updated_with_a_transposed_operator() -> None:
 
 
 def test_the_state_is_updated_with_the_transposed_matrix_and_then_transposed() -> None:
-    """The solver's `update` receives the matrix the state analyzed, built from the new
-    operator's values, and the result is a transposed state."""
+    """A transposed operator updates the analyzed matrix.
+
+    The `update` of the solver receives the analyzed matrix. The matrix is built from
+    the values of the new operator, and the result is a transposed state.
+    """
     operator = create_tagged_operator(NONSYMMETRIC_MATRIX)
     other_operator = create_tagged_operator(1.5 * NONSYMMETRIC_MATRIX)
     solver = StubSolver()
@@ -194,8 +203,11 @@ def test_the_state_is_updated_with_the_transposed_matrix_and_then_transposed() -
 
 
 def test_values_in_another_order_reach_the_update_in_the_state_order() -> None:
-    """An operator with the transposed pattern in another entry order is updated in the
-    entry order of the state.
+    """Values in another entry order reach the update in state order.
+
+    An operator with the transposed pattern is updated in the entry order of the state.
+    The operator has another entry order than the state. The matrix that the solver
+    receives has the sparsity tag of the state operator.
     """
     operator = create_tagged_operator(NONSYMMETRIC_MATRIX)
     stored = BCSR.fromdense((2.0 * NONSYMMETRIC_MATRIX).T)
@@ -211,7 +223,11 @@ def test_values_in_another_order_reach_the_update_in_the_state_order() -> None:
 
 
 def test_the_transpose_of_the_state_operator_needs_no_update() -> None:
-    """The transpose of the state operator gives a transposed state with no `update`."""
+    """The transpose of the state operator needs no update.
+
+    The transpose of the state operator gives a transposed state with no `update`. A
+    state that is transposed already is returned as it is.
+    """
     operator = create_tagged_operator(NONSYMMETRIC_MATRIX)
     solver = StubSolver()
     updated_state = fold_in(solver, state_built_on(operator), operator.transpose())
@@ -222,8 +238,12 @@ def test_the_transpose_of_the_state_operator_needs_no_update() -> None:
 
 
 def test_a_transposed_state_is_updated_in_its_own_orientation() -> None:
-    """A transposed state is flipped back before its update, since the operator to fold
-    in is the matrix it factorized."""
+    """A transposed state keeps its orientation in an update.
+
+    A transposed state is flipped back before its update. The operator to fold in is the
+    matrix that the state factorized. The solver `update` runs once, and the result is a
+    transposed state.
+    """
     operator = create_tagged_operator(NONSYMMETRIC_MATRIX)
     solver = StubSolver()
     transposed_state = dataclasses.replace(state_built_on(operator), transposed=True)

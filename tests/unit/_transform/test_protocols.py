@@ -71,10 +71,11 @@ def create_jit_equation() -> JaxprEqn:
 def test_primitive_threader_is_called_with_an_interpreter_an_equation_and_operands() -> (
     None
 ):
-    """A `PrimitiveThreader` takes the interpreter, the equation and the operand values.
+    """A primitive threader takes an interpreter, an equation and operands.
 
-    The function in this case interprets the body of the equation with the interpreter
-    that it receives, so the output is the same as for an equation that is not jitted.
+    The `PrimitiveThreader` in this test interprets the body of a `jit` equation with
+    the interpreter that it receives. The output is the operand plus one, which is the
+    same as for an equation that is not jitted.
     """
     threader: PrimitiveThreader = interpret_body_in_place
     interpreter = StateThreadingInterpreter(
@@ -85,9 +86,11 @@ def test_primitive_threader_is_called_with_an_interpreter_an_equation_and_operan
 
 
 def test_nested_interpreter_is_satisfied_by_the_state_threading_interpreter() -> None:
-    """The interpreter of the transform has the members that a handler needs.
+    """`StateThreadingInterpreter` has the members of a `NestedInterpreter`.
 
-    A handler reads the solver state through `threaded_state`.
+    The interpreter of the transform has the members that a handler needs. A handler
+    reads the solver state through `threaded_state`, and for a new interpreter this
+    state is `NoSolverState`.
     """
     interpreter: NestedInterpreter = StateThreadingInterpreter(
         ThreadedSolverState(splx.KLU, NoSolverState())
@@ -96,9 +99,12 @@ def test_nested_interpreter_is_satisfied_by_the_state_threading_interpreter() ->
 
 
 def test_nested_interpreter_accepts_another_class_with_the_same_members() -> None:
-    """A handler depends on the protocol, so another class can replace the interpreter.
+    """Another class with the same members is a `NestedInterpreter`.
 
-    The class in this case counts the calls and evaluates no equation.
+    A handler depends on the protocol, so another class can replace the interpreter. The
+    `CountingInterpreter` in this test counts the calls and evaluates no equation. A
+    handler that interprets a body with it counts one call and returns the operand
+    unchanged.
     """
     interpreter = CountingInterpreter()
     nested: NestedInterpreter = interpreter

@@ -100,18 +100,21 @@ class IdentitySparseSolver(IdentitySolver):
 
 
 def test_state_with_track_is_trackable() -> None:
-    """A class with a `track` method satisfies `TrackableState` without a base class.
+    """A `track` method makes a state trackable.
 
-    A class without the method does not satisfy it.
+    A class with a `track` method satisfies `TrackableState` without a base class. A
+    class without the method does not satisfy it.
     """
     assert isinstance(TrackingOnlyState(), TrackableState)
     assert not isinstance(object(), TrackableState)
 
 
 def test_state_with_release_tracks_a_solution() -> None:
-    """A state satisfies `SolutionTrackingSolverState` if it can track and release.
+    """A state with `release` tracks a solution.
 
-    The state returns itself from `track` if it owns no memory.
+    A state satisfies `SolutionTrackingSolverState` if it can track and release. The
+    state returns itself from `track` if it owns no memory. A state that has only
+    `track` does not satisfy the protocol.
     """
     state = ReleasableState()
 
@@ -125,10 +128,11 @@ def test_state_with_release_tracks_a_solution() -> None:
 
 
 def test_solver_with_the_stateful_methods_is_a_stateful_solver() -> None:
-    """A class that has the methods of `StatefulSolver` satisfies the protocol.
+    """A class with the stateful methods is a `StatefulSolver`.
 
-    The protocol needs no base class, so a solver for other operators can also satisfy
-    it.
+    A class that has the methods of `StatefulSolver` satisfies the protocol. The
+    protocol needs no base class, so a solver for other operators can also satisfy it.
+    The state from `update_and_compute` satisfies `SolutionTrackingSolverState`.
     """
     solver = IdentitySolver()
 
@@ -143,9 +147,10 @@ def test_solver_with_the_stateful_methods_is_a_stateful_solver() -> None:
 
 
 def test_sparse_linear_solver_needs_init_symbolic() -> None:
-    """A `StatefulSolver` is a `SparseLinearSolver` only if it has `init_symbolic`.
+    """A `SparseLinearSolver` needs an `init_symbolic` method.
 
-    The direct solvers have the method, so they satisfy the protocol.
+    A `StatefulSolver` is a `SparseLinearSolver` only if it has `init_symbolic`. The
+    direct solvers have the method, so they satisfy the protocol. The test checks `KLU`.
     """
     assert isinstance(IdentitySparseSolver(), SparseLinearSolver)
     assert not isinstance(IdentitySolver(), SparseLinearSolver)

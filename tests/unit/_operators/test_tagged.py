@@ -61,9 +61,10 @@ def jvp_operator(function, point: jax.Array, tag: object) -> lx.FunctionLinearOp
 
 
 def test_sparse_operators_are_returned_or_converted() -> None:
-    """A `BCOOLinearOperator` is returned as it is, and a `BCSRLinearOperator` is not.
+    """A sparse operator is returned or converted to a `BCOO` operator.
 
-    A `BCSRLinearOperator` is converted to a `BCOOLinearOperator` with the same matrix.
+    `materialise_as_bcoo` returns the same object for a `BCOOLinearOperator`. It
+    converts a `BCSRLinearOperator` to a `BCOOLinearOperator` with the same matrix.
     """
     dense = dense_jacobian(banded_function, EVALUATION_POINT)
     bcoo_operator = BCOOLinearOperator(BCOO.fromdense(dense))
@@ -76,7 +77,13 @@ def test_sparse_operators_are_returned_or_converted() -> None:
 
 @pytest.mark.parametrize("function", [elementwise_function, banded_function])
 def test_jacobian_operator_matches_the_dense_jacobian(function) -> None:
-    """A tagged `lineax.JacobianLinearOperator` materializes to its dense Jacobian."""
+    """A tagged Jacobian operator materializes to the dense Jacobian.
+
+    `materialise_as_bcoo` converts a `lineax.JacobianLinearOperator` that has a coloring
+    tag to a `BCOOLinearOperator`. Its dense matrix equals the dense Jacobian from
+    `jax.jacfwd`. The tag is in the tags of the result. The test uses an elementwise
+    function and a banded function.
+    """
     tag = create_sparsity_coloring_tag(function, EVALUATION_POINT)
     operator = lx.JacobianLinearOperator(function, EVALUATION_POINT, tags=tag)
     materialized = materialise_as_bcoo(operator)
@@ -92,8 +99,13 @@ def test_jacobian_operator_matches_the_dense_jacobian(function) -> None:
 def test_function_operator_of_a_jvp_matches_the_jacobian_operator(
     function, jac: JacobianDirection
 ) -> None:
-    """A `lineax.FunctionLinearOperator` of `jax.jvp(f)` and a
-    `lineax.JacobianLinearOperator` of `f` give the same indices and values."""
+    """A JVP operator and a Jacobian operator give the same matrix.
+
+    The first operator is a `lineax.FunctionLinearOperator` of `jax.jvp` of a function.
+    The second is a `lineax.JacobianLinearOperator` of the same function. With a shared
+    tag, their `BCOO` matrices have the same indices and values, and the indices equal
+    the indices of the tag. The test covers both directions of the Jacobian.
+    """
     tag = create_sparsity_coloring_tag(function, EVALUATION_POINT, jac=jac)
     jacobian = materialise_as_bcoo(
         lx.JacobianLinearOperator(function, EVALUATION_POINT, tags=tag)
@@ -110,8 +122,12 @@ def test_function_operator_of_a_jvp_matches_the_jacobian_operator(
 def test_plain_tag_colors_in_the_operator_direction(
     jac: JacobianDirection, mode: str
 ) -> None:
-    """With no coloring on the tag, the `jac` of the operator picks the direction, and
-    the coloring is cached on the tag."""
+    """A plain tag is colored in the direction of the operator.
+
+    A tag without a coloring takes its direction from the `jac` argument of the
+    operator. The operator materializes to the dense Jacobian. Afterwards the tag has a
+    cached coloring with the mode `"fwd"` for `"fwd"` and `"rev"` for `"bwd"`.
+    """
     tag = create_sparsity_pattern_tag(
         BCOO.fromdense(dense_jacobian(banded_function, EVALUATION_POINT))
     )
@@ -127,7 +143,12 @@ def test_plain_tag_colors_in_the_operator_direction(
 
 
 def test_tag_coloring_wins_over_the_operator_direction() -> None:
-    """The coloring of the tag is used, also if the operator requests another one."""
+    """The coloring of a tag takes precedence over the operator direction.
+
+    A tag with a forward coloring is used by an operator that requests the direction
+    `"bwd"`. The tag does not compute a coloring for the direction `"bwd"`. The indices
+    of the materialized matrix equal the indices of the tag.
+    """
     tag = create_sparsity_coloring_tag(banded_function, EVALUATION_POINT, jac="fwd")
     operator = lx.JacobianLinearOperator(
         banded_function, EVALUATION_POINT, tags=tag, jac="bwd"
@@ -138,7 +159,11 @@ def test_tag_coloring_wins_over_the_operator_direction() -> None:
 
 
 def test_custom_vjp_function_converts_with_bwd() -> None:
-    """A function that only defines a custom VJP converts with `jac="bwd"`."""
+    """A function with only a custom VJP converts in the backward direction.
+
+    A function that defines a custom VJP and no JVP rule materializes with `jac` set to
+    `"bwd"`. The dense matrix equals the diagonal Jacobian of the function.
+    """
 
     @jax.custom_vjp
     def scale(point: jax.Array) -> jax.Array:
@@ -168,7 +193,11 @@ def test_custom_vjp_function_converts_with_bwd() -> None:
 
 
 def test_pytree_inputs_and_outputs_are_raveled() -> None:
-    """Pytree inputs and outputs are raveled in leaf order."""
+    """Pytree inputs and outputs are raveled.
+
+    A function with a dictionary input and a tuple output materializes to a matrix with
+    four rows and four columns. The rows and the columns follow the order of the leaves.
+    """
 
     def function(point: dict[str, jax.Array], args: object) -> tuple[jax.Array, ...]:
         del args
@@ -189,7 +218,12 @@ def test_pytree_inputs_and_outputs_are_raveled() -> None:
 
 
 def test_tagged_linear_operator_adds_its_tags() -> None:
-    """A `lineax.TaggedLinearOperator` can have the tag of the wrapped operator."""
+    """A `lineax.TaggedLinearOperator` adds its tag to the result.
+
+    The wrapped `lineax.JacobianLinearOperator` has no tag, and the
+    `lineax.TaggedLinearOperator` has the coloring tag. `materialise_as_bcoo`
+    materializes the dense Jacobian and the tag is in the tags of the result.
+    """
     tag = create_sparsity_coloring_tag(banded_function, EVALUATION_POINT)
     inner = lx.JacobianLinearOperator(banded_function, EVALUATION_POINT)
     operator = lx.TaggedLinearOperator(inner, tag)
@@ -201,7 +235,12 @@ def test_tagged_linear_operator_adds_its_tags() -> None:
 
 
 def test_unsorted_tag_sets_the_entry_order() -> None:
-    """The `BCOO` lists its entries in the order of the tag's indices."""
+    """The entries of a `BCOO` follow the order of the tag.
+
+    A tag with unsorted diagonal indices gives a materialized `BCOO` with the indices in
+    the same order. The values at these entries are the derivatives of the function at
+    the entries.
+    """
     indices = np.array([[2, 2], [0, 0], [1, 1], [3, 3]])
     pattern = BCOO((jnp.ones(4), jnp.asarray(indices)), shape=(4, 4))
     tag = create_sparsity_pattern_tag(pattern)
@@ -216,8 +255,13 @@ def test_unsorted_tag_sets_the_entry_order() -> None:
 def test_transposes_materialize_to_the_transposed_matrix(
     jac: JacobianDirection,
 ) -> None:
-    """The transpose of a tagged operator carries the transposed tag, and materializes
-    to the transposed matrix with its entries in the same order."""
+    """A transposed tagged operator materializes to the transposed matrix.
+
+    The transpose carries the transposed tag, and its entries keep the same order. The
+    test checks a `lineax.JacobianLinearOperator` and a `lineax.FunctionLinearOperator`,
+    in both directions. The indices and values equal those of the transpose of the
+    forward matrix.
+    """
     tag = create_sparsity_coloring_tag(banded_function, EVALUATION_POINT, jac=jac)
     for operator in (
         lx.JacobianLinearOperator(banded_function, EVALUATION_POINT, tags=tag),
@@ -231,14 +275,22 @@ def test_transposes_materialize_to_the_transposed_matrix(
 
 
 def test_missing_tag_is_rejected() -> None:
-    """`materialise_as_bcoo` raises `TypeError` for an operator without a tag."""
+    """An operator without a tag is rejected.
+
+    `materialise_as_bcoo` raises a `TypeError` for a `lineax.JacobianLinearOperator`
+    without a tag. The message says that the operator needs a sparsity-pattern tag.
+    """
     operator = lx.JacobianLinearOperator(banded_function, EVALUATION_POINT)
     with pytest.raises(TypeError, match="needs a sparsity-pattern tag"):
         materialise_as_bcoo(operator)
 
 
 def test_identity_tag_is_rejected() -> None:
-    """`materialise_as_bcoo` raises `TypeError` for a tag without concrete indices."""
+    """A tag without concrete indices is rejected.
+
+    `materialise_as_bcoo` raises a `TypeError` for an operator that has an identity tag.
+    The message says that the tag has no concrete indices.
+    """
     operator = lx.JacobianLinearOperator(
         banded_function, EVALUATION_POINT, tags=create_sparsity_pattern_tag()
     )
@@ -247,8 +299,11 @@ def test_identity_tag_is_rejected() -> None:
 
 
 def test_shape_mismatch_is_rejected() -> None:
-    """`materialise_as_bcoo` raises `ValueError` if the tag and the operator have
-    different shapes.
+    """A tag and an operator with different shapes are rejected.
+
+    `materialise_as_bcoo` raises a `ValueError` if the tag and the operator have
+    different shapes. The test uses the tag of an elementwise function with a banded
+    function that has a rectangular Jacobian.
     """
     tag = create_sparsity_coloring_tag(elementwise_function, EVALUATION_POINT)
     operator = lx.JacobianLinearOperator(banded_function, EVALUATION_POINT, tags=tag)
@@ -257,7 +312,11 @@ def test_shape_mismatch_is_rejected() -> None:
 
 
 def test_complex_dtype_is_rejected() -> None:
-    """`materialise_as_bcoo` raises `TypeError` for an operator with a complex dtype."""
+    """An operator with a complex dtype is rejected.
+
+    `materialise_as_bcoo` raises a `TypeError` for a `lineax.JacobianLinearOperator`
+    that has a complex input. The message says that only real dtypes are supported.
+    """
     tag = create_sparsity_pattern_tag(BCOO.fromdense(jnp.eye(2)))
     operator = lx.JacobianLinearOperator(
         elementwise_function, jnp.ones(2, dtype=jnp.complex64), tags=tag
@@ -267,13 +326,21 @@ def test_complex_dtype_is_rejected() -> None:
 
 
 def test_unsupported_operator_is_rejected() -> None:
-    """`materialise_as_bcoo` raises `TypeError` for a `MatrixLinearOperator`."""
+    """An unsupported operator is rejected.
+
+    `materialise_as_bcoo` raises a `TypeError` for a `lineax.MatrixLinearOperator`.
+    """
     with pytest.raises(TypeError, match="requires a"):
         materialise_as_bcoo(lx.MatrixLinearOperator(jnp.eye(2)))
 
 
 def test_jit_cache_is_stable_across_points() -> None:
-    """Operators that share a tag at different points compile once."""
+    """Operators with a shared tag compile once.
+
+    Two `lineax.JacobianLinearOperator` objects that share a tag at different points
+    call the same `eqx.filter_jit` function. The function traces once and returns the
+    data of the dense Jacobian at each point.
+    """
     tag = create_sparsity_coloring_tag(banded_function, EVALUATION_POINT)
     trace_log: list[bool] = []
 
@@ -291,8 +358,12 @@ def test_jit_cache_is_stable_across_points() -> None:
 
 
 def test_linearized_operator_keeps_its_tag() -> None:
-    """`lineax.linearise` turns a tagged Jacobian operator into a tagged function
-    operator, which materializes to the same matrix."""
+    """Linearization keeps the tag of a tagged operator.
+
+    `lineax.linearise` of a tagged `lineax.JacobianLinearOperator` returns a
+    `lineax.FunctionLinearOperator` that has the same tag. The result materializes to
+    the same matrix as the Jacobian.
+    """
     tag = create_sparsity_coloring_tag(banded_function, EVALUATION_POINT)
     operator = lx.JacobianLinearOperator(banded_function, EVALUATION_POINT, tags=tag)
     linearized = lx.linearise(operator)
@@ -306,7 +377,11 @@ def test_linearized_operator_keeps_its_tag() -> None:
 
 
 def test_mv_matches_the_dense_jacobian() -> None:
-    """The matrix-vector product of a tagged Jacobian operator matches the Jacobian."""
+    """The matrix-vector product matches the dense Jacobian.
+
+    The `mv` method of a tagged `lineax.JacobianLinearOperator` returns the product of
+    the dense Jacobian and a vector.
+    """
     tag = create_sparsity_coloring_tag(banded_function, EVALUATION_POINT)
     operator = lx.JacobianLinearOperator(banded_function, EVALUATION_POINT, tags=tag)
     vector = jnp.arange(1.0, 7.0)
@@ -315,8 +390,13 @@ def test_mv_matches_the_dense_jacobian() -> None:
 
 
 def test_tags_drive_property_predicates() -> None:
-    """Tags flow through to the lineax structural predicates, and an untagged Jacobian
-    operator reports no properties."""
+    """Tags reach the Lineax structural predicates.
+
+    An untagged `lineax.JacobianLinearOperator` reports `False` for
+    `lineax.is_symmetric` and `lineax.is_diagonal`. With `lineax.symmetric_tag`,
+    `lineax.is_symmetric` is `True` and the operator is its own transpose. With
+    `lineax.diagonal_tag`, `lineax.is_diagonal` is `True`.
+    """
     plain = lx.JacobianLinearOperator(elementwise_function, EVALUATION_POINT)
     assert lx.is_symmetric(plain) is False
     assert lx.is_diagonal(plain) is False

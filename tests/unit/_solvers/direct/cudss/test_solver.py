@@ -90,8 +90,13 @@ def _structure_pointers(token: Any) -> tuple[int, int]:
 
 @pytest.mark.cudss_gpu
 def test_cudss_nests_native_operations_in_order(make_operator: OperatorFactory) -> None:
-    """`CuDSS`'s analyze, factorize, and solve are recorded as `CuDSS.*` operations, in
-    that order, and an eager `release` really frees the cache entry."""
+    """`CuDSS` operations appear in the profile in order.
+
+    `CuDSS` records `analyze`, `factorize` and `solve` as `CuDSS.*` operations, in this
+    order. The `analyze` record has the solver `CuDSS`. An eager `release` records one
+    `release` operation without a `note` output, which shows that the call ran and did
+    not skip.
+    """
     operator = make_operator(SQUARE_MATRIX)
     profile = splx.create_solve_profile()
     with profile:
@@ -108,8 +113,14 @@ def test_cudss_nests_native_operations_in_order(make_operator: OperatorFactory) 
 
 @pytest.mark.cudss_gpu
 def test_cudss_update_reuses_or_rebuilds_the_analysis() -> None:
-    """`update` on a shared sparsity tag keeps the analysis and only factorizes again,
-    while `update` with a different pattern records a rebuild and analyzes again."""
+    """An `update` reuses or rebuilds the analysis.
+
+    An `update` on a shared sparsity tag keeps the analysis and only factorizes again.
+    An `update` with a different pattern records a rebuild and analyzes again. The
+    `update` records have the outcomes `reused` and `rebuilt`, and the second has the
+    reason `Different sparsity tag`. The profile has two `analyze` records and three
+    `factorize` records. The second `factorize` has the reason `Reused analysis`.
+    """
     sparsity = BCOO.fromdense(SQUARE_MATRIX)
     tag = splx.create_sparsity_pattern_tag(sparsity)
     first = splx.BCOOLinearOperator(sparsity, tags=tag)
@@ -138,11 +149,13 @@ def test_cudss_update_reuses_or_rebuilds_the_analysis() -> None:
 
 @pytest.mark.cudss_gpu
 def test_cudss_records_under_jit() -> None:
-    """Profiling a jitted `CuDSS` solve records every operation in program order, and
-    the `release` traced inside `jit` is recorded as skipped.
+    """A jitted solve records every operation in program order.
 
-    The `release` records are events without an order relative to the other records. The
-    `track` record is in the profile because the function returns the state.
+    A profiled and jitted `CuDSS` solve records `init`, `analyze`, `factorize`, `solve`
+    and `track`, in this order. The `release` traced inside `jit` is recorded as
+    skipped. The `release` records are events without an order relative to the other
+    records. The `track` record is in the profile because the function returns the
+    state. The solution equals the dense solution.
     """
     sparsity = BCOO.fromdense(SQUARE_MATRIX)
     indices, shape = sparsity.indices, sparsity.shape
@@ -176,8 +189,12 @@ def test_cudss_records_under_jit() -> None:
 
 
 def test_cudss_unavailable_raises(monkeypatch: pytest.MonkeyPatch) -> None:
-    """`CuDSS()` raises `ImportError` with the `splineax[cudss]` install hint if the
-    optional dependency is not available."""
+    """`CuDSS` raises if cuDSS is not available.
+
+    `CuDSS()` raises `ImportError` with the install hint `splineax[cudss]` if the
+    optional dependency is not available. The test patches `is_cudss_available` to
+    return `False`.
+    """
     monkeypatch.setattr(
         "splineax._solvers.direct.cudss._binding.is_cudss_available", lambda: False
     )
@@ -188,8 +205,12 @@ def test_cudss_unavailable_raises(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_init_converts_operator_to_csr(
     make_operator: OperatorFactory, fake_cudss: FakeCuDSS
 ) -> None:
-    """`CuDSS.init` reads the operator into the CSR arrays its factorized token carries,
-    matching the dense reference, for both `BCOO`- and `BCSR`-backed operators."""
+    """`CuDSS.init` converts an operator to CSR arrays.
+
+    `CuDSS.init` reads the operator into CSR arrays. The token of the state contains the
+    arrays, which equal the dense reference. The test runs for `BCOO` and `BCSR`
+    operators.
+    """
     operator = make_operator(SQUARE_MATRIX)
     state = CuDSS().init(operator, {})
     assert isinstance(state, CuDSSState)
@@ -197,8 +218,12 @@ def test_init_converts_operator_to_csr(
 
 
 def test_init_handles_unsorted_bcsr(fake_cudss: FakeCuDSS) -> None:
-    """`CuDSS.init` sorts a `BCSR` operator that is not marked as sorted, emits a
-    `PerformanceWarning`, and factors the correct matrix."""
+    """`CuDSS.init` sorts an unsorted `BCSR` operator.
+
+    `CuDSS.init` sorts a `BCSR` operator that is not marked as sorted. It emits a
+    `PerformanceWarning` that matches `CuDSS`. The token contains the matrix of the
+    operator.
+    """
     bcoo = BCOO.fromdense(SQUARE_MATRIX)
     # Reverse the (already coalesced) index order to get an unsorted BCSR.
     unsorted_bcsr = BCSR.from_bcoo(
@@ -211,8 +236,11 @@ def test_init_handles_unsorted_bcsr(fake_cudss: FakeCuDSS) -> None:
 
 
 def test_init_warns_for_an_unsorted_bcoo(fake_cudss: FakeCuDSS) -> None:
-    """`CuDSS.init` emits a `PerformanceWarning` for a `BCOO` operator whose indices are
-    not sorted, and factors the correct matrix."""
+    """`CuDSS.init` warns for an unsorted `BCOO` operator.
+
+    `CuDSS.init` emits a `PerformanceWarning` that matches `CuDSS` for a `BCOO` operator
+    with unsorted indices. The token contains the matrix of the operator.
+    """
     bcoo = BCOO.fromdense(SQUARE_MATRIX)
     unsorted_bcoo = BCOO((bcoo.data[::-1], bcoo.indices[::-1]), shape=bcoo.shape)
     with pytest.warns(splx.PerformanceWarning, match="CuDSS"):
@@ -221,8 +249,13 @@ def test_init_warns_for_an_unsorted_bcoo(fake_cudss: FakeCuDSS) -> None:
 
 
 def test_init_keeps_a_bcsr_tagged_as_sorted(fake_cudss: FakeCuDSS) -> None:
-    """`CuDSS.init` uses the arrays of a `BCSR` operator with the
-    `sparse_indices_sorted` tag as they are, without a sort or a warning."""
+    """`CuDSS.init` keeps a `BCSR` operator tagged as sorted.
+
+    `CuDSS.init` uses the arrays of a sorted `BCSR` operator as they are. The operator
+    has the `sparse_indices_sorted` tag, and the matrix does not set its own sorted
+    flag, so only the tag marks it as sorted. No sort or warning happens. The `columns`
+    of the token equal the `indices` of the matrix.
+    """
     sorted_bcsr = BCSR.fromdense(SQUARE_MATRIX)
     # The flag is off, so only the tag marks the matrix as sorted.
     matrix = BCSR(
@@ -238,8 +271,12 @@ def test_init_keeps_a_bcsr_tagged_as_sorted(fake_cudss: FakeCuDSS) -> None:
 
 
 def test_init_materializes_tagged_jacobian(fake_cudss: FakeCuDSS) -> None:
-    """A tagged `lineax.JacobianLinearOperator` is materialized into the same CSR
-    pattern as the equivalent `BCOOLinearOperator`."""
+    """`CuDSS.init` materializes a tagged Jacobian operator.
+
+    The operator is a `lx.JacobianLinearOperator` with a sparsity pattern tag. For a
+    function that doubles its input, the token contains the matrix with the value 2 on
+    the diagonal.
+    """
 
     def fn(x, args):
         del args
@@ -252,7 +289,11 @@ def test_init_materializes_tagged_jacobian(fake_cudss: FakeCuDSS) -> None:
 
 
 def test_init_rejects_non_square(fake_cudss: FakeCuDSS) -> None:
-    """`init` raises `ValueError` for an operator that is not square."""
+    """`init` rejects an operator that is not square.
+
+    `init` raises `ValueError` with a message that matches `square` for an operator with
+    the shape 2 by 3.
+    """
     wide = jnp.ones((2, 3))
     operator = BCOOLinearOperator(BCOO.fromdense(wide))
     with pytest.raises(ValueError, match="square"):
@@ -260,7 +301,11 @@ def test_init_rejects_non_square(fake_cudss: FakeCuDSS) -> None:
 
 
 def test_init_rejects_unsupported_operator(fake_cudss: FakeCuDSS) -> None:
-    """`init` raises `TypeError` for a `MatrixLinearOperator`."""
+    """`init` rejects an unsupported operator type.
+
+    `init` raises `TypeError` with a message that matches `CuDSS` for an
+    `lx.MatrixLinearOperator`.
+    """
     operator = lx.MatrixLinearOperator(SQUARE_MATRIX)
     with pytest.raises(TypeError, match="CuDSS"):
         CuDSS().init(operator, {})
@@ -269,8 +314,12 @@ def test_init_rejects_unsupported_operator(fake_cudss: FakeCuDSS) -> None:
 def test_init_analyzes_and_factorizes_once(
     make_operator: OperatorFactory, fake_cudss: FakeCuDSS
 ) -> None:
-    """`init` analyzes and factorizes once. Then `compute` only solves, and `release`
-    frees the token."""
+    """`init` analyzes and factorizes once.
+
+    Then `compute` only solves, and `release` frees the token. For two right-hand sides,
+    the fake records one analyze, one factorize, two solves and one release. Both
+    solutions equal the dense reference. The registry is empty after the release.
+    """
     operator = make_operator(SQUARE_MATRIX)
     solver = CuDSS()
     state = solver.init(operator, {})
@@ -290,8 +339,12 @@ def test_init_analyzes_and_factorizes_once(
 def test_compute_rejects_symbolic_only_state(
     fake_cudss: FakeCuDSS,
 ) -> None:
-    """A state straight from `init_symbolic` is not solvable: `compute` must raise until
-    `update` folds in an operator."""
+    """`compute` rejects a symbolic-only state.
+
+    `compute` raises `ValueError` with a message that matches `symbolic-only` for a
+    state straight from `init_symbolic`. Such a state is not solvable until `update`
+    adds an operator.
+    """
     state = CuDSS().init_symbolic(BCOO.fromdense(SQUARE_MATRIX))
     with pytest.raises(ValueError, match="symbolic-only"):
         CuDSS().compute(state, RIGHT_HAND_SIDE, {})
@@ -300,8 +353,11 @@ def test_compute_rejects_symbolic_only_state(
 def test_update_same_operator_is_a_no_op(
     make_operator: OperatorFactory, fake_cudss: FakeCuDSS
 ) -> None:
-    """`update` with the same operator object returns the state unchanged, running no
-    further analyze or factorize."""
+    """`update` with the same operator is a no-op.
+
+    `update` with the same operator returns the same state object. It runs no further
+    analyze or factorize, so the fake records one analyze and one factorize.
+    """
     operator = make_operator(SQUARE_MATRIX)
     solver = CuDSS()
     state = solver.init(operator, {})
@@ -314,8 +370,13 @@ def test_update_same_operator_is_a_no_op(
 def test_update_with_a_transposed_pattern_analyzes_again(
     fake_cudss: FakeCuDSS,
 ) -> None:
-    """cuDSS has no transposed solve, so a factorization of `A` cannot serve an operator
-    with the transposed pattern. `update` analyzes the new operator again."""
+    """`update` analyzes again for a transposed pattern.
+
+    `update` analyzes again for an operator with the transposed pattern. The fake
+    records two analyze calls. cuDSS has no transposed solve, so a factorization of a
+    matrix cannot serve an operator with the transposed pattern. The solution equals the
+    dense solution for the transposed matrix.
+    """
     solver = CuDSS()
     sparsity = BCOO.fromdense(SQUARE_MATRIX)
     first = BCOOLinearOperator(
@@ -334,13 +395,14 @@ def test_update_with_a_transposed_pattern_analyzes_again(
 def test_update_reuses_analysis_across_shared_pattern(
     fake_cudss: FakeCuDSS,
 ) -> None:
-    """Two operators sharing a tag from `create_sparsity_pattern_tag` let `update` reuse
-    the analysis: one analyze, a fresh factorize per operator, and correct solves for
-    both.
+    """Operators that share a tag reuse the analysis.
 
-    This is the threading the stateful API buys on cuDSS: `factorize` renames the
-    token's registry entry rather than dropping the analysis, so no re-analysis is
-    needed."""
+    Two operators share the tag from `create_sparsity_pattern_tag`. The fake records one
+    analyze and one factorize per operator, and each solution equals the dense
+    reference. `factorize` renames the registry entry of the token and does not drop the
+    analysis, so no new analysis is needed. This is the reuse that the stateful API
+    provides on cuDSS.
+    """
     solver = CuDSS()
     sparsity = BCOO.fromdense(SQUARE_MATRIX)
     tag = splx.create_sparsity_pattern_tag(sparsity)
@@ -365,7 +427,11 @@ def test_update_reuses_analysis_across_shared_pattern(
 def test_update_new_pattern_reanalyzes(
     make_operator: OperatorFactory, fake_cudss: FakeCuDSS
 ) -> None:
-    """`update` with an operator that shares no tag re-analyzes from scratch."""
+    """`update` with a new pattern analyzes again.
+
+    `update` with an operator that shares no tag analyzes from scratch. The fake records
+    two analyze calls, and the solution equals the dense solution for the new matrix.
+    """
     solver = CuDSS()
     state = solver.init(make_operator(SQUARE_MATRIX), {})
     other = make_operator(SQUARE_MATRIX + SQUARE_MATRIX.T)
@@ -379,8 +445,12 @@ def test_update_new_pattern_reanalyzes(
 def test_init_symbolic_then_update_reuses_analysis(
     make_operator: OperatorFactory, fake_cudss: FakeCuDSS
 ) -> None:
-    """`init_symbolic` analyzes once. A later `update` with an operator of the same
-    pattern factorizes without a new analysis."""
+    """`init_symbolic` analyzes once and `update` reuses the analysis.
+
+    `init_symbolic` analyzes once. A later `update` with an operator of the same pattern
+    factorizes without a new analysis. The fake records one analyze and one factorize,
+    and the solution equals the dense reference.
+    """
     solver = CuDSS()
     sparsity = BCOO.fromdense(SQUARE_MATRIX)
     tag = splx.create_sparsity_pattern_tag(sparsity)
@@ -399,8 +469,13 @@ def test_init_symbolic_then_update_reuses_analysis(
 def test_update_factorizes_under_the_default_reordering(
     fake_cudss: FakeCuDSS,
 ) -> None:
-    """cuDSS only refactorizes under the COLAMD reorderings, so under the default one
-    `update` factorizes again, keeping the analysis."""
+    """`update` factorizes again under the default reordering.
+
+    cuDSS only refactorizes under the COLAMD reorderings. Under
+    `CuDSSReordering.DEFAULT`, the fake records no refactorize call and one analyze
+    call, so `update` keeps the analysis. The profile has two `factorize` records, and
+    the second has the reason `Reused analysis`. The solution equals the dense solution.
+    """
     profile, solution = _profiled_update(CuDSSReordering.DEFAULT, 2.0 * SQUARE_MATRIX)
     assert not fake_cudss.refactorize_calls
     assert len(fake_cudss.analyze_calls) == 1
@@ -418,8 +493,14 @@ def test_update_factorizes_under_the_default_reordering(
 def test_update_refactorizes_under_colamd(
     fake_cudss: FakeCuDSS, reordering: CuDSSReordering
 ) -> None:
-    """Under the COLAMD reorderings `update` refactorizes with the previous pivots, and
-    keeps the result when those pivots stay well scaled for the new values."""
+    """`update` refactorizes under COLAMD.
+
+    Under `CuDSSReordering.COLAMD` and `CuDSSReordering.BTF_COLAMD`, `update`
+    refactorizes with the previous pivots. The result is kept when those pivots stay
+    well scaled for the new values. The `refactorize` record has `reused` true, an
+    `rcond` above 1e-8 and a reason that contains `stable`. The solution equals the
+    dense solution.
+    """
     profile, solution = _profiled_update(reordering, 2.0 * SQUARE_MATRIX)
     assert len(fake_cudss.refactorize_calls) == 1
     (refactorization,) = _cudss_records(profile, "refactorize")
@@ -435,9 +516,13 @@ def test_update_refactorizes_under_colamd(
 def test_update_falls_back_when_reused_pivots_go_bad(
     fake_cudss: FakeCuDSS, reordering: CuDSSReordering
 ) -> None:
-    """When the new values leave the reused pivots badly scaled, `update` factorizes
-    fresh instead. The second matrix shrinks the diagonal entry the first factorization
-    pivoted on, the same case `KLU`'s fallback test uses."""
+    """`update` factorizes fresh when the reused pivots degrade.
+
+    The second matrix shrinks the diagonal entry that the first factorization pivoted
+    on. The `refactorize` record has `reused` false, an `rcond` of at most 1e-8 and a
+    reason that contains `unstable`. The case matches the one in the fallback test of
+    `KLU`. The solution equals the dense solution.
+    """
     second_dense = SQUARE_MATRIX.at[0, 0].set(1e-9)
     profile, solution = _profiled_update(reordering, second_dense)
     (refactorization,) = _cudss_records(profile, "refactorize")
@@ -448,8 +533,13 @@ def test_update_falls_back_when_reused_pivots_go_bad(
 
 
 def test_linear_solve_threads_a_tracked_state(fake_cudss: FakeCuDSS) -> None:
-    """`splineax.linear_solve` tracks the state after each solve, and the tracked state
-    still reuses the analysis for an operator sharing the pattern."""
+    """`linear_solve` tracks the state after each solve.
+
+    `splineax.linear_solve` tracks the state after each solve. The tracked state still
+    reuses the analysis for an operator that shares the pattern. For two such operators,
+    the fake records one analyze and two factorize calls, and each solution equals the
+    dense reference.
+    """
     first, second = create_shared_pattern_operators()
     solver = CuDSS()
 
@@ -469,8 +559,12 @@ def test_linear_solve_threads_a_tracked_state(fake_cudss: FakeCuDSS) -> None:
 def test_release_under_jit_is_recorded_as_skipped(
     make_operator: OperatorFactory, fake_cudss: FakeCuDSS
 ) -> None:
-    """A traced `release` is skipped, and a profile records that it was skipped, even
-    though no result of the function depends on the record."""
+    """A traced `release` is recorded as skipped.
+
+    The profile keeps this record, even though no result of the function depends on it.
+    The profile has two `release` records. The first has no solver and no note. The
+    second has the solver `CuDSS` and the note `skipped under jit`.
+    """
     state = CuDSS().init(make_operator(SQUARE_MATRIX), {})
     profile = splx.create_solve_profile()
     with profile:
@@ -484,8 +578,14 @@ def test_release_under_jit_is_recorded_as_skipped(
 
 
 def test_profile_records_cudss_operations(fake_cudss: FakeCuDSS) -> None:
-    """A solve profile records the analyze, the factorize per operator, the solves, and
-    the release, with the `update` marked as reusing the analysis."""
+    """A solve profile records the `CuDSS` operations.
+
+    A solve profile records the analyze, factorize, solve and release operations. For
+    two solves with a shared pattern, the `CuDSS` records are `analyze`, `factorize`,
+    `solve`, `factorize`, `solve` and `release`, in this order. The factorize runs once
+    per operator. The `update` record has the outcome `reused`, which marks the reuse of
+    the analysis.
+    """
     first, second = create_shared_pattern_operators()
     solver = CuDSS()
 
@@ -520,10 +620,14 @@ def test_token_keeps_the_analyzed_structure_buffers(
     reordering: CuDSSReordering,
     use_profile: bool,
 ) -> None:
-    """Every state keeps the `offsets` and `columns` buffers that `analyze` received.
+    """Every state keeps the analyzed structure buffers.
 
-    Under the COLAMD reorderings, cuDSS reads these buffers again in the numeric phases.
-    A copy in a new buffer lets the original buffer be freed while cuDSS still reads it.
+    Every state keeps the `offsets` and `columns` buffers that `analyze` received. Under
+    the COLAMD reorderings, cuDSS reads these buffers again in the numeric phases. A
+    copy in a new buffer lets the original buffer be freed while cuDSS still reads it.
+    The test compares the device addresses in the initial, updated and tracked states
+    with those of the analyzed token. It runs with and without a profile and under the
+    default and COLAMD reorderings.
     """
     analyzed_tokens = []
     analyze = fake_cudss.analyze
@@ -553,8 +657,12 @@ def test_token_keeps_the_analyzed_structure_buffers(
 
 
 def test_transpose_symmetric_reuses_factorization(fake_cudss: FakeCuDSS) -> None:
-    """For a symmetric matrix, `transpose` reuses the token unchanged: no extra
-    analyze/factorize calls."""
+    """A symmetric `transpose` reuses the factorization.
+
+    For a symmetric matrix, `transpose` returns a state with the same token and makes no
+    extra analyze or factorize call. The solution of the transposed state equals the
+    dense solution.
+    """
     symmetric_matrix = SQUARE_MATRIX + SQUARE_MATRIX.T
     operator = BCOOLinearOperator(BCOO.fromdense(symmetric_matrix), lx.symmetric_tag)
     solver = CuDSS()
@@ -573,8 +681,13 @@ def test_transpose_symmetric_reuses_factorization(fake_cudss: FakeCuDSS) -> None
 
 
 def test_transpose_general_refactorizes(fake_cudss: FakeCuDSS) -> None:
-    """For a general (untagged) matrix, `transpose` builds and factorizes a genuinely
-    transposed token: cuDSS has no native transpose solve."""
+    """A general `transpose` factorizes again.
+
+    `transpose` refactorizes an untagged matrix into a transposed token. cuDSS has no
+    native transpose solve, so the token is built and factorized again. The fake records
+    one more analyze call. The solution equals the dense solution for the transposed
+    matrix.
+    """
     operator = BCOOLinearOperator(BCOO.fromdense(SQUARE_MATRIX))
     solver = CuDSS()
 
@@ -591,7 +704,10 @@ def test_transpose_general_refactorizes(fake_cudss: FakeCuDSS) -> None:
 
 
 def test_conj_real_is_noop(fake_cudss: FakeCuDSS) -> None:
-    """`conj` returns the same state for a real operator."""
+    """`conj` is a no-op for a real operator.
+
+    `conj` returns the same state object for a state of a real operator.
+    """
     operator = BCOOLinearOperator(BCOO.fromdense(SQUARE_MATRIX))
     solver = CuDSS()
     state = solver.init(operator, {})
@@ -600,8 +716,13 @@ def test_conj_real_is_noop(fake_cudss: FakeCuDSS) -> None:
 
 
 def test_conj_complex_refactorizes(fake_cudss: FakeCuDSS) -> None:
-    """For a complex matrix, `conj` reuses the pivots via `refactorize` (same
-    magnitudes, so the existing pivoting stays valid) and solves correctly."""
+    """`conj` refactorizes a complex matrix.
+
+    `conj` reuses the pivots of a complex matrix through `refactorize`. The magnitudes
+    stay the same, so the existing pivoting stays valid. The returned state has a new
+    token, the fake records a refactorize call, and the solution equals the dense
+    solution for the conjugate matrix.
+    """
     operator = BCOOLinearOperator(BCOO.fromdense(COMPLEX_MATRIX))
     solver = CuDSS()
     b = jnp.array([1.0 + 1.0j, 2.0 + 0.0j, 3.0 - 1.0j, 2.0j])
@@ -620,9 +741,13 @@ def test_conj_complex_refactorizes(fake_cudss: FakeCuDSS) -> None:
 def test_gpu_state_reuses_factorization_without_rebuilds(
     make_operator: OperatorFactory,
 ) -> None:
-    """The reuse claim that holds, checked against cuDSS's own counter: one `factorize`,
-    many right-hand sides, zero rebuilds. `solve` does not consume its token's id (only
-    the numeric phases do), so the factorization stays resident for every solve."""
+    """One factorization serves many right-hand sides without rebuilds.
+
+    One `factorize` serves four right-hand sides. The rebuild counter of cuDSS has the
+    same value before and after the solves. `solve` does not consume the id of its
+    token. Only the numeric phases do, so the factorization stays resident for every
+    solve. Each solution equals the dense solution.
+    """
     from spineax import cudss as spineax_cudss
 
     solver = CuDSS()
@@ -646,13 +771,11 @@ def test_gpu_state_reuses_factorization_without_rebuilds(
 def test_gpu_threading_a_state_avoids_rebuilds(
     make_operator: OperatorFactory,
 ) -> None:
-    """Threading the state through `update` for several matrices sharing one pattern
-    costs no rebuilds at all.
+    """A state that `update` threads through solves causes no rebuild.
 
-    A numeric phase renames its registry entry (`BatchTokenRegistry::rekey` in spineax's
-    solver.cpp) rather than destroying it, so the analysis survives and only the old id
-    stops resolving. This is the premise the whole stateful reuse API rests on for
-    cuDSS, so it is worth pinning down on real hardware.
+    The test threads the state through `update` for four matrices that share one
+    pattern, on a real GPU. The rebuild counter does not change, and each solution
+    equals the dense reference.
     """
     from spineax import cudss as spineax_cudss
 
@@ -680,12 +803,14 @@ def test_gpu_threading_a_state_avoids_rebuilds(
 
 @pytest.mark.cudss_gpu
 def test_gpu_linear_solve_from_symbolic_state_keeps_one_registry_entry() -> None:
-    """The reuse example from the GPU notebook. A state from `init_symbolic`, threaded
-    through `splineax.linear_solve` for several matrices sharing one pattern, never
-    rebuilds and holds a single registry entry, which `release` then retires.
+    """A symbolic state keeps one registry entry in `linear_solve`.
 
-    Unlike the test above, this goes through `splineax.linear_solve`, so every solve
-    also runs `track`, and the state starts from an analysis with no values."""
+    This is the reuse example from the GPU notebook. A state from `init_symbolic` passes
+    through `splineax.linear_solve` for five matrices that share one pattern, and the
+    registry gains one entry. `release` then retires the entry, and the rebuild counter
+    does not change. Unlike `test_gpu_threading_a_state_avoids_rebuilds`, every solve
+    also runs `track`. The state starts from an analysis with no values.
+    """
     from spineax import cudss as spineax_cudss
 
     solver = CuDSS()
@@ -721,9 +846,12 @@ def test_gpu_linear_solve_from_symbolic_state_keeps_one_registry_entry() -> None
 def test_gpu_colamd_update_refactorizes_and_falls_back(
     reordering: CuDSSReordering,
 ) -> None:
-    """Under the COLAMD reorderings, real cuDSS refactorizes when the reused pivots stay
-    well scaled, and factorizes fresh when new values shrink the entry the first
-    factorization pivoted on. Every solve stays correct and nothing is rebuilt."""
+    """Under COLAMD, real cuDSS refactorizes or factorizes fresh.
+
+    It refactorizes when the reused pivots stay well scaled. It factorizes fresh when
+    new values shrink the entry that the first factorization pivoted on. Every solution
+    equals the dense reference, and the rebuild counter does not change.
+    """
     from spineax import cudss as spineax_cudss
 
     rebuilds_before = spineax_cudss.rebuild_count()
@@ -747,10 +875,12 @@ def test_gpu_colamd_update_refactorizes_and_falls_back(
 def test_gpu_solves_in_every_supported_dtype(
     make_operator: OperatorFactory, dtype, enable_x64: None
 ) -> None:
-    """cuDSS supports f32/f64/complex directly, with no upcasting, unlike `Pardiso`.
+    """`CuDSS` solves in every supported dtype.
 
-    Needs `enable_x64`, without which JAX silently truncates the 64-bit cases back to
-    32-bit and the test would pass while proving nothing.
+    cuDSS supports float32, float64 and complex128 directly, with no upcasting, unlike
+    `Pardiso`. The solution has the dtype of the input. The test needs the `enable_x64`
+    fixture. Without it, JAX truncates the 64-bit cases to 32 bits and the test would
+    pass without a check.
     """
     matrix = SQUARE_MATRIX.astype(dtype)
     b = RIGHT_HAND_SIDE.astype(dtype)
@@ -768,7 +898,11 @@ def test_gpu_solves_in_every_supported_dtype(
 
 @pytest.mark.cudss_gpu
 def test_gpu_general_transpose_solves_correctly(make_operator: OperatorFactory) -> None:
-    """On a GPU, a transposed state solves the transposed system."""
+    """A transposed state solves the transposed system.
+
+    On a GPU, `transpose` of a state for a general matrix returns a state. A solve with
+    the returned state equals the dense solution of the transposed system.
+    """
     operator = make_operator(SQUARE_MATRIX)
     solver = CuDSS()
     expected = jnp.linalg.solve(
@@ -786,8 +920,11 @@ def test_gpu_general_transpose_solves_correctly(make_operator: OperatorFactory) 
 
 @pytest.mark.cudss_gpu
 def test_gpu_gradients_match_dense_reference(make_operator: OperatorFactory) -> None:
-    """On a GPU, the gradient of a solve with respect to the matrix values matches a
-    dense solve.
+    """Gradients match a dense reference.
+
+    On a GPU, the gradient of the sum of the solution equals the gradient of a dense
+    solve. The gradient is taken with respect to the nonzero matrix values. The
+    tolerance is 1e-4.
     """
     dense = np.asarray(SQUARE_MATRIX)
     b = np.asarray(RIGHT_HAND_SIDE)

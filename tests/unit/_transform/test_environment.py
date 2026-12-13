@@ -20,10 +20,11 @@ def find_equation(jaxpr: Jaxpr, primitive_name: str) -> JaxprEqn:
 
 
 def test_environment_reads_the_values_of_variables_and_literals() -> None:
-    """An environment returns the value of a variable, and the value of a literal.
+    """An environment reads the value of a variable and a literal.
 
-    The environment stores the constants and the arguments of the jaxpr by their
-    variables.
+    A `JaxprEnvironment` stores the arguments of the jaxpr under their variables. The
+    `read` call returns 2.0 and 3.0 for the two variables of `x * y + 1.0`. It returns
+    1.0 for the literal operand of the `add` equation.
     """
     jaxpr = create_product_jaxpr()
     environment = JaxprEnvironment(jaxpr, [], [jnp.asarray(2.0), jnp.asarray(3.0)])
@@ -37,9 +38,14 @@ def test_environment_reads_the_values_of_variables_and_literals() -> None:
 
 
 def test_environment_marks_the_operands_that_depend_on_a_tangent() -> None:
-    """An environment reports for each operand if it depends on a tangent argument.
+    """An environment tracks the operands that depend on a tangent.
 
-    A literal never depends on a tangent.
+    The environment is created with `tangent_args=(True, False)`. For the `mul`
+    equation, `read_tangent_flags` returns the flags for the two operands in this order.
+    After `write_outputs` with `depends_on_tangent=True`, the output variable is in
+    `tangent_variables`. Then `read_tangent_flags` for the `add` equation returns true
+    for that variable and false for the literal, because a literal never depends on a
+    tangent.
     """
     jaxpr = create_product_jaxpr()
     arguments = [jnp.asarray(2.0), jnp.asarray(3.0)]
@@ -54,9 +60,11 @@ def test_environment_marks_the_operands_that_depend_on_a_tangent() -> None:
 
 
 def test_environment_writes_the_outputs_of_an_equation() -> None:
-    """An environment stores the output values of an equation under its variables.
+    """An environment stores the outputs of an equation.
 
-    The outputs are not tangents if no operand depends on a tangent.
+    After `write_outputs` for the `mul` equation with `depends_on_tangent=False`, `read`
+    returns the stored value 6.0 for the output variable. The set `tangent_variables`
+    stays empty, because no operand depends on a tangent.
     """
     jaxpr = create_product_jaxpr()
     environment = JaxprEnvironment(jaxpr, [], [jnp.asarray(2.0), jnp.asarray(3.0)])
@@ -67,9 +75,10 @@ def test_environment_writes_the_outputs_of_an_equation() -> None:
 
 
 def test_environment_substitutes_the_values_of_variables() -> None:
-    """An environment replaces the value of each variable that a substitution names.
+    """An environment substitutes the values of variables.
 
-    The other variables keep their values.
+    The `substitute_values` call replaces the value of the first variable with 5.0, and
+    `read` returns the new value. The second variable keeps its value 3.0.
     """
     jaxpr = create_product_jaxpr()
     environment = JaxprEnvironment(jaxpr, [], [jnp.asarray(2.0), jnp.asarray(3.0)])
