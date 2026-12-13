@@ -1,4 +1,6 @@
-"""Tests for the sparsity pattern tags in `splineax._operators._sparsity_pattern_tags`."""
+"""Demonstrations for `splineax._operators._sparsity_pattern_tags`."""
+
+from typing import cast
 
 import asdex
 import jax
@@ -8,17 +10,20 @@ import numpy as np
 import pytest
 from jax.experimental.sparse import BCOO
 
-from splineax import (
-    BCOOLinearOperator,
-    JacobianDirection,
-    create_sparsity_coloring_tag,
-    create_sparsity_pattern_tag,
-    materialise_as_bcoo,
-)
+from splineax._operators._bcoo import BCOOLinearOperator
+from splineax._operators._coloring import JacobianDirection
+from splineax._operators._sparsity_detection import create_sparsity_coloring_tag
 from splineax._operators._sparsity_pattern_tags import (
     ContentSparsityPatternTag,
+    IdentitySparsityPatternTag,
+    SparsityPatternTag,
+    create_tag_from_coloring,
+    find_sparsity_pattern_tag,
     select_sparsity_pattern_tag,
+    sparse_indices_sorted,
 )
+from splineax._operators._sparsity_patterns import create_sparsity_pattern_tag
+from splineax._operators._tagged import materialise_as_bcoo
 
 from .conftest import (
     SQUARE_MATRIX,
@@ -35,6 +40,85 @@ def test_content_tag_transposes_twice_to_an_equal_tag() -> None:
     assert transposed != tag
     assert transposed == create_sparsity_pattern_tag(BCOO.fromdense(SQUARE_MATRIX).T)
     assert transposed.transpose() == tag
+
+
+def test_sorted_tag_is_a_named_tag() -> None:
+    """`sparse_indices_sorted` is a tag that an operator can have.
+
+    The tag has no content, so its name is its representation. A `BCOOLinearOperator`
+    adds the tag when its matrix has sorted indices.
+    """
+    assert repr(sparse_indices_sorted) == "sparse_indices_sorted"
+    sorted_operator = BCOOLinearOperator(BCOO.fromdense(SQUARE_MATRIX))
+    assert sparse_indices_sorted in sorted_operator.tags
+    tagged_operator = BCOOLinearOperator(
+        BCOO.fromdense(SQUARE_MATRIX), sparse_indices_sorted
+    )
+    assert tagged_operator.tags == frozenset({sparse_indices_sorted})
+
+
+def test_content_tag_selected_from_a_set_of_tags() -> None:
+    """`select_sparsity_pattern_tag` returns the pattern tag among other tags.
+
+    It returns None if the set has no pattern tag.
+    """
+    tag = create_sparsity_pattern_tag(create_banded_pattern(4))
+    assert select_sparsity_pattern_tag(frozenset({lx.symmetric_tag, tag})) == tag
+    assert select_sparsity_pattern_tag(frozenset({lx.symmetric_tag})) is None
+
+
+def test_tag_is_found_on_an_operator() -> None:
+    """`find_sparsity_pattern_tag` returns the pattern tag that an operator has.
+
+    It returns None for an operator without a pattern tag, and for an object that has
+    no tags.
+    """
+    tag = create_sparsity_pattern_tag(create_banded_pattern(4))
+    tagged = lx.TaggedLinearOperator(lx.MatrixLinearOperator(jnp.eye(4)), tag)
+    assert find_sparsity_pattern_tag(tagged) == tag
+    assert find_sparsity_pattern_tag(lx.MatrixLinearOperator(jnp.eye(4))) is None
+    not_an_operator = cast(lx.AbstractLinearOperator, object())
+    assert find_sparsity_pattern_tag(not_an_operator) is None
+
+
+def test_tag_is_created_from_a_coloring() -> None:
+    """`create_tag_from_coloring` creates a content tag that contains the coloring.
+
+    The entries of the tag are the entries of the coloring, in the same order.
+    """
+    coloring = asdex.jacobian_coloring_from_sparsity(
+        create_banded_pattern(6), mode="fwd"
+    )
+    tag = create_tag_from_coloring(coloring)
+    assert isinstance(tag, ContentSparsityPatternTag)
+    assert tag.coloring is coloring
+    assert tag.shape == (6, 6)
+    assert tag == create_sparsity_pattern_tag(create_banded_pattern(6))
+
+
+def test_identity_tag_is_equal_to_a_copy_with_the_same_identifier() -> None:
+    """An `IdentitySparsityPatternTag` compares by its identifier.
+
+    Two tags that have no identifier get random identifiers, so they are not equal.
+    """
+    tag = IdentitySparsityPatternTag(identifier=7)
+    assert tag == IdentitySparsityPatternTag(identifier=7)
+    assert hash(tag) == hash(IdentitySparsityPatternTag(identifier=7))
+    assert tag != IdentitySparsityPatternTag(identifier=8)
+    assert IdentitySparsityPatternTag() != IdentitySparsityPatternTag()
+
+
+@pytest.mark.parametrize(
+    "tag",
+    [
+        ContentSparsityPatternTag(np.array([[0, 0]]), (1, 1)),
+        IdentitySparsityPatternTag(),
+    ],
+)
+def test_both_kinds_of_tag_are_sparsity_pattern_tags(tag: SparsityPatternTag) -> None:
+    """A `SparsityPatternTag` is a content tag or an identity tag."""
+    assert isinstance(tag, SparsityPatternTag)
+    assert not isinstance(lx.symmetric_tag, SparsityPatternTag)
 
 
 def test_identity_tag_transposes_twice_to_an_equal_tag() -> None:

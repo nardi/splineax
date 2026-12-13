@@ -1,15 +1,15 @@
-"""Tests for `BCOOLinearOperator` in `splineax._operators._bcoo`."""
+"""Demonstrations for `splineax._operators._bcoo`."""
 
 import jax.numpy as jnp
 import lineax as lx
 from jax.experimental.sparse import BCOO
 
-from splineax import (
-    BCOOLinearOperator,
-    create_sparsity_pattern_tag,
+from splineax._operators._bcoo import BCOOLinearOperator
+from splineax._operators._sparsity_pattern_tags import (
+    select_sparsity_pattern_tag,
     sparse_indices_sorted,
 )
-from splineax._operators._sparsity_pattern_tags import select_sparsity_pattern_tag
+from splineax._operators._sparsity_patterns import create_sparsity_pattern_tag
 
 from .conftest import SQUARE_MATRIX, WIDE_MATRIX
 

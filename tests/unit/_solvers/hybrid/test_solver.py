@@ -17,10 +17,10 @@ from splineax import (
     BiCGStabOptions,
     CGOptions,
     GMRESOptions,
-    HybridDirectIterative,
     Pardiso,
     RichardsonOptions,
 )
+from splineax._solvers.hybrid._solver import HybridDirectIterative
 
 from ...conftest import (
     COMPLEX_MATRIX,
@@ -384,9 +384,7 @@ def test_nonfinite_vector_gives_the_nonfinite_input_result(
 def test_hybrid_reports_the_stale_factorization(pardiso: Pardiso) -> None:
     """While a nearby operator is solved with the old factorization, the diagnostics are
     the ones of that factorization, and a refactorization replaces them."""
-    solver = splx.HybridDirectIterative(
-        pardiso, splx.RichardsonOptions(max_steps_stale=8)
-    )
+    solver = HybridDirectIterative(pardiso, splx.RichardsonOptions(max_steps_stale=8))
     first = create_symmetric_operator(DEFINITE_MATRIX)
     nearby = create_symmetric_operator(
         DEFINITE_MATRIX + 1e-3 * np.eye(len(DEFINITE_MATRIX))

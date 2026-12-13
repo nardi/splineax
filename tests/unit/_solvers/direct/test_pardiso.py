@@ -17,11 +17,12 @@ from jax.experimental.sparse import BCOO, BCSR
 from pardiso_mkl_jax import _ffi, primitive
 
 import splineax as splx
-import splineax._solvers.direct._pardiso as _pardiso_module
-from splineax import KLU, BCOOLinearOperator, Pardiso
+from splineax import KLU, BCOOLinearOperator
 from splineax._solvers.direct._pardiso import (
+    Pardiso,
     PardisoNumericFactorization,
     PardisoState,
+    is_pardiso_available,
 )
 from splineax._solvers.direct._symbolic_analysis import SymbolicAnalysisOnly
 
@@ -169,6 +170,15 @@ def test_symmetric_pardiso_is_differentiable(pardiso: Pardiso) -> None:
     )
 
 
+def test_is_pardiso_available_finds_the_installed_package() -> None:
+    """`is_pardiso_available` returns `True` when `pardiso_mkl_jax` is installed.
+
+    This module needs the package, so the check returns `True` here without a
+    monkeypatch.
+    """
+    assert is_pardiso_available() is True
+
+
 @pytest.mark.usefixtures("enable_x64")
 @pytest.mark.cpu_only
 def test_pardiso_unavailable_raises(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -177,7 +187,9 @@ def test_pardiso_unavailable_raises(monkeypatch: pytest.MonkeyPatch) -> None:
     Monkeypatches `is_pardiso_available`, so this runs regardless of whether the real
     (optional) dependency is installed here.
     """
-    monkeypatch.setattr(_pardiso_module, "is_pardiso_available", lambda: False)
+    monkeypatch.setattr(
+        "splineax._solvers.direct._pardiso.is_pardiso_available", lambda: False
+    )
     with pytest.raises(ImportError, match="pardiso-mkl-jax"):
         Pardiso()
 
@@ -196,6 +208,7 @@ def test_init_factors_then_solves_stateful(make_operator: OperatorFactory) -> No
     ):
         state = solver.init(operator, {})
         solver.compute(state, RIGHT_HAND_SIDE, {})
+    assert isinstance(state, PardisoState)
     assert len(analyze_calls) == 1
     assert len(factor_calls) == 1
     assert len(solve_calls) == 1

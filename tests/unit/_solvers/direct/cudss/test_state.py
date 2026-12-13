@@ -1,6 +1,9 @@
-"""Tests for `CuDSSState` and its diagnostics in `splineax._solvers.direct.cudss._state`."""
+"""Demonstrations for `splineax._solvers.direct.cudss._state`."""
 
 from __future__ import annotations
+
+from types import ModuleType
+from typing import cast
 
 import jax
 import jax.numpy as jnp
@@ -14,7 +17,12 @@ from splineax import (
     CuDSS,
     SolverDiagnostics,
 )
-from splineax._solvers import CuDSSMatrixType
+from splineax._solvers.direct.cudss._options import CuDSSMatrixType
+from splineax._solvers.direct.cudss._state import (
+    CuDSSNumericFactorization,
+    CuDSSState,
+    read_diagnostics,
+)
 
 from .....fake_cudss import FakeCuDSS
 from ....conftest import (
@@ -34,6 +42,48 @@ from ...conftest import (
     read_count,
 )
 from .conftest import create_cudss_state
+
+
+def test_a_state_has_a_numeric_factorization(fake_cudss: FakeCuDSS) -> None:
+    """`CuDSS.init` returns a `CuDSSState` that has a `CuDSSNumericFactorization`.
+
+    The factorization contains the operator that cuDSS factorized.
+    """
+    operator = create_bcoo_operator(jnp.asarray(DEFINITE_MATRIX))
+    state = CuDSS().init(operator, {})
+    state.release()
+    assert isinstance(state, CuDSSState)
+    assert isinstance(state.factorization, CuDSSNumericFactorization)
+    assert state.factorization.operator.in_size() == len(DEFINITE_MATRIX)
+
+
+def test_read_diagnostics_reports_the_inertia(fake_cudss: FakeCuDSS) -> None:
+    """`read_diagnostics` returns the inertia of a symmetric factorization.
+
+    The matrix type `1` is LDL^T, so the counts are the numbers of eigenvalues.
+    """
+    state = create_cudss_state(INDEFINITE_MATRIX)
+    state.release()
+    cudss = cast(ModuleType, fake_cudss)
+    diagnostics = read_diagnostics(cudss, state.token, 1)
+    positive, negative = compute_inertia(INDEFINITE_MATRIX)
+    assert read_count(diagnostics.positive) == positive
+    assert read_count(diagnostics.negative) == negative
+    assert not bool(diagnostics.positive_definite)
+
+
+def test_read_diagnostics_is_empty_for_other_matrix_types(
+    fake_cudss: FakeCuDSS,
+) -> None:
+    """`read_diagnostics` returns empty diagnostics for the matrix types except `1`.
+
+    Cholesky and LU report no counts, so each field is `None`.
+    """
+    state = create_cudss_state(DEFINITE_MATRIX)
+    state.release()
+    cudss = cast(ModuleType, fake_cudss)
+    assert has_no_diagnostics(read_diagnostics(cudss, state.token, 3))
+    assert has_no_diagnostics(read_diagnostics(cudss, state.token, 0))
 
 
 @pytest.mark.parametrize(

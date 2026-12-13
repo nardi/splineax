@@ -1,4 +1,4 @@
-"""Tests for `create_sparsity_coloring_tag` in `splineax._operators._sparsity_detection`."""
+"""Demonstrations for `splineax._operators._sparsity_detection`."""
 
 import jax
 import jax.numpy as jnp
@@ -6,7 +6,12 @@ import numpy as np
 import pytest
 from jax.experimental.sparse import BCOO
 
-from splineax import create_sparsity_coloring_tag, create_sparsity_pattern_tag
+from splineax._operators._sparsity_detection import (
+    create_example_point,
+    create_sparsity_coloring_tag,
+    flatten_function,
+)
+from splineax._operators._sparsity_patterns import create_sparsity_pattern_tag
 
 from .conftest import banded_function, create_banded_pattern
 
@@ -43,3 +48,40 @@ def test_traced_pattern_is_rejected() -> None:
 
     with pytest.raises(TypeError, match="concrete indices"):
         build_tag(create_banded_pattern(6))
+
+
+def test_example_point_replaces_shapes_with_zeros() -> None:
+    """`create_example_point` creates zero arrays for `jax.ShapeDtypeStruct` leaves.
+
+    A leaf that is an array stays an array with the same values.
+    """
+    point = {
+        "abstract": jax.ShapeDtypeStruct((3,), jnp.float32),
+        "concrete": jnp.arange(2.0),
+    }
+    example = create_example_point(point)
+    np.testing.assert_array_equal(example["abstract"], np.zeros(3))
+    assert example["abstract"].dtype == jnp.float32
+    np.testing.assert_array_equal(example["concrete"], np.arange(2.0))
+
+
+def test_example_point_converts_integers_to_floating_point() -> None:
+    """An integer leaf is converted to an array with an inexact dtype."""
+    example = create_example_point(jnp.array([1, 2]))
+    assert jnp.issubdtype(example.dtype, jnp.inexact)
+
+
+def test_flattened_function_maps_a_vector_to_a_vector() -> None:
+    """`flatten_function` ravels the input and the output of a function.
+
+    The function of the pytree and the function of the flat vector give the same
+    numbers in the order of the pytree leaves.
+    """
+
+    def function(point: dict[str, jax.Array]) -> tuple[jax.Array, jax.Array]:
+        return point["a"] * 2.0, point["b"] + 1.0
+
+    point = {"a": jnp.array([1.0, 2.0]), "b": jnp.array([3.0])}
+    flat_function, flat_point = flatten_function(function, point)
+    np.testing.assert_array_equal(flat_point, [1.0, 2.0, 3.0])
+    np.testing.assert_array_equal(flat_function(flat_point), [2.0, 4.0, 4.0])

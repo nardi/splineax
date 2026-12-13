@@ -4,11 +4,20 @@
 from __future__ import annotations
 
 import jax
+import jax.numpy as jnp
 import pytest
 from jax.experimental.sparse import BCOO
 from jaxtyping import Array
 
 import splineax as splx
+from splineax._profiling import hash_sparsity_pattern
+from splineax._solvers.direct._operation_records import (
+    collect_profile_inputs,
+    record_init,
+    record_rebuilt_update,
+    record_reused_update,
+    record_unchanged_update,
+)
 
 from ...conftest import (
     RIGHT_HAND_SIDE,
@@ -16,6 +25,96 @@ from ...conftest import (
     list_operations,
     select_records,
 )
+
+
+def create_tagged_operator() -> tuple[splx.BCOOLinearOperator, object]:
+    """Create an operator with a sparsity pattern tag, and return it with its tag."""
+    sparsity = BCOO.fromdense(SQUARE_MATRIX)
+    tag = splx.create_sparsity_pattern_tag(sparsity)
+    return splx.BCOOLinearOperator(sparsity, tags=tag), tag
+
+
+def test_collect_profile_inputs_reads_the_pattern() -> None:
+    """`collect_profile_inputs` returns the shape, the entry count and the hash.
+
+    The shape comes from the operator, and the hash comes from the tag.
+    """
+    operator, tag = create_tagged_operator()
+    inputs = collect_profile_inputs(operator, tag)
+    assert inputs["shape"] == SQUARE_MATRIX.shape
+    assert inputs["nse"] == int(jnp.count_nonzero(SQUARE_MATRIX))
+    assert inputs["sparsity_hash"] == hash_sparsity_pattern(tag)
+
+
+def test_collect_profile_inputs_prefers_the_given_shape() -> None:
+    """A `shape` argument replaces the shape that the pattern has.
+
+    This is the case when the caller knows the shape of a transposed operator.
+    """
+    operator, tag = create_tagged_operator()
+    inputs = collect_profile_inputs(operator, tag, (7, 5))
+    assert inputs["shape"] == (7, 5)
+
+
+def test_record_init_writes_an_init_record() -> None:
+    """`record_init` writes an `init` record with the inputs of the operator.
+
+    The record has no outputs, because the outcome of an `init` is always the same.
+    """
+    operator, tag = create_tagged_operator()
+    profile = splx.create_solve_profile()
+    with profile:
+        carrier = record_init(jnp.zeros(1), operator)
+        carrier.block_until_ready()
+    (record,) = select_records(profile, "init")
+    assert record.inputs["shape"] == SQUARE_MATRIX.shape
+    assert record.inputs["sparsity_hash"] == hash_sparsity_pattern(tag)
+    assert record.outputs == {}
+
+
+def test_record_reused_update_writes_a_reused_outcome() -> None:
+    """`record_reused_update` writes an `update` record with the outcome `reused`.
+
+    The record names the identical sparsity tag as the reason.
+    """
+    operator, tag = create_tagged_operator()
+    profile = splx.create_solve_profile()
+    with profile:
+        carrier = record_reused_update(jnp.zeros(1), operator, tag, None)
+        carrier.block_until_ready()
+    (record,) = select_records(profile, "update")
+    assert record.outputs == {"outcome": "reused", "reason": "Identical sparsity tag"}
+    assert record.inputs["sparsity_hash"] == hash_sparsity_pattern(tag)
+
+
+def test_record_unchanged_update_writes_a_noop_outcome() -> None:
+    """`record_unchanged_update` writes an `update` record with the outcome `noop`.
+
+    The record applies when the state already has the operator that the update received.
+    """
+    operator, _ = create_tagged_operator()
+    profile = splx.create_solve_profile()
+    with profile:
+        carrier = record_unchanged_update(jnp.zeros(1), operator, None)
+        carrier.block_until_ready()
+    (record,) = select_records(profile, "update")
+    assert record.outputs == {"outcome": "noop", "reason": "Same operator"}
+
+
+def test_record_rebuilt_update_writes_the_given_reason() -> None:
+    """`record_rebuilt_update` writes an `update` record with the outcome `rebuilt`.
+
+    The `reason` argument is the reason in the record.
+    """
+    operator, tag = create_tagged_operator()
+    profile = splx.create_solve_profile()
+    with profile:
+        carrier = record_rebuilt_update(
+            jnp.zeros(1), operator, tag, None, "The pattern changed."
+        )
+        carrier.block_until_ready()
+    (record,) = select_records(profile, "update")
+    assert record.outputs == {"outcome": "rebuilt", "reason": "The pattern changed."}
 
 
 @pytest.mark.cpu_only

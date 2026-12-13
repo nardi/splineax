@@ -17,7 +17,8 @@ import pytest
 from jax.experimental.sparse import BCOO
 
 import splineax as splx
-from splineax import KLU, SolverDiagnostics, Spsolve
+from splineax import KLU, Spsolve
+from splineax._solvers._diagnostics import SolverDiagnostics
 
 from ..conftest import (
     DEFINITE_MATRIX,

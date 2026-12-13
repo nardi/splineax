@@ -7,7 +7,11 @@ import jax.numpy as jnp
 import lineax as lx
 
 import splineax as splx
-from splineax._solvers._control_flow import conditional_update
+from splineax._solvers._control_flow import (
+    conditional_update,
+    select_pytree,
+    skip_unless,
+)
 
 from ..conftest import RIGHT_HAND_SIDE, SQUARE_MATRIX
 from .conftest import (
@@ -58,3 +62,60 @@ def test_conditional_update_keeps_its_branch_under_vmap(
     state.release()
 
     assert "cond" in {eqn.primitive.name for eqn in batched.jaxpr.eqns}
+
+
+def test_select_pytree_selects_each_array_leaf(enable_x64: None) -> None:
+    """`select_pytree` returns the leaves of one pytree, chosen by a predicate.
+
+    Both pytrees have the same structure. A leaf that is not an array comes from
+    `on_true`, because a predicate cannot select a value that is not an array.
+    """
+    on_true = (jnp.array([1.0, 2.0]), "true")
+    on_false = (jnp.array([3.0, 4.0]), "false")
+
+    selected_true = select_pytree(jnp.array(True), on_true, on_false)
+    selected_false = select_pytree(jnp.array(False), on_true, on_false)
+
+    assert jnp.array_equal(selected_true[0], on_true[0])
+    assert jnp.array_equal(selected_false[0], on_false[0])
+    assert selected_false[1] == "true"
+
+
+def test_skip_unless_returns_zeros_when_the_predicate_is_false(
+    enable_x64: None,
+) -> None:
+    """`skip_unless` returns the result of `run` if the predicate is true.
+
+    If the predicate is false, it returns zeros with the structure of the result and
+    does not run `run`.
+    """
+    calls: list[int] = []
+
+    def run() -> tuple[jax.Array, jax.Array]:
+        calls.append(1)
+        return jnp.array([1.0, 2.0]), jnp.array(5)
+
+    ran = skip_unless(jnp.array(True), run)
+    skipped = jax.jit(lambda predicate: skip_unless(predicate, run))(jnp.array(False))
+
+    assert jnp.array_equal(ran[0], jnp.array([1.0, 2.0]))
+    assert int(ran[1]) == 5
+    assert jnp.array_equal(skipped[0], jnp.zeros(2))
+    assert int(skipped[1]) == 0
+
+
+def test_skip_unless_masks_each_index_under_vmap(enable_x64: None) -> None:
+    """`skip_unless` runs `run` for the whole batch if one predicate is true.
+
+    The result at each index where the predicate is false is zeros.
+    """
+
+    def run() -> tuple[jax.Array, jax.Array]:
+        return jnp.array([1.0, 2.0]), jnp.array(5)
+
+    values, counts = jax.vmap(lambda predicate: skip_unless(predicate, run))(
+        jnp.array([True, False])
+    )
+
+    assert jnp.array_equal(values, jnp.array([[1.0, 2.0], [0.0, 0.0]]))
+    assert jnp.array_equal(counts, jnp.array([5, 0]))

@@ -14,11 +14,10 @@ from jax.experimental.sparse import BCOO, BCSR
 
 import splineax as splx
 from splineax import (
-    KLU,
     BCOOLinearOperator,
     create_sparsity_coloring_tag,
 )
-from splineax._solvers.direct._klu import KLUNumericFactorization, KLUState
+from splineax._solvers.direct._klu import KLU, KLUNumericFactorization, KLUState
 from splineax._solvers.direct._symbolic_analysis import SymbolicAnalysisOnly
 
 from ...conftest import (
@@ -86,7 +85,7 @@ def test_klu_nests_native_operations_in_order(
     operator = make_operator(SQUARE_MATRIX)
     profile = splx.create_solve_profile()
     with profile:
-        _, state = splx.linear_solve(operator, RIGHT_HAND_SIDE, splx.KLU())
+        _, state = splx.linear_solve(operator, RIGHT_HAND_SIDE, KLU())
         state.release()
     ops = list_operations(profile)
     assert ops.index("analyze") < ops.index("factor") < ops.index("solve_with_numeric")

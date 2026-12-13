@@ -23,6 +23,7 @@ from splineax import (
     PerformanceWarning,
     create_sparsity_coloring_tag,
 )
+from splineax._solvers._linear_solve import linear_solve
 
 from ..conftest import (
     COMPLEX_MATRIX,
@@ -272,7 +273,7 @@ def test_linear_solve_returns_solution_and_state(
     """`splineax.linear_solve` returns a `(solution, state)` tuple that solves
     correctly, building a fresh state through `init` when none is passed."""
     operator = make_operator(SQUARE_MATRIX)
-    solution, state = splx.linear_solve(operator, RIGHT_HAND_SIDE, solver)
+    solution, state = linear_solve(operator, RIGHT_HAND_SIDE, solver)
     state.release()
     assert jnp.allclose(solution.value, EXPECTED_SOLUTION, atol=1e-5)
 
@@ -284,9 +285,9 @@ def test_reuse_across_vectors_via_update(
     factorization across right-hand sides, and every solve is correct."""
     operator = make_operator(SQUARE_MATRIX)
     second_rhs = jnp.array([4.0, 3.0, 2.0, 1.0]).astype(RIGHT_HAND_SIDE.dtype)
-    solution, state = splx.linear_solve(operator, RIGHT_HAND_SIDE, solver)
+    solution, state = linear_solve(operator, RIGHT_HAND_SIDE, solver)
     for rhs in (RIGHT_HAND_SIDE, second_rhs):
-        solution, state = splx.linear_solve(operator, rhs, solver, state=state)
+        solution, state = linear_solve(operator, rhs, solver, state=state)
         expected = jnp.linalg.solve(np.asarray(SQUARE_MATRIX), np.asarray(rhs))
         assert jnp.allclose(solution.value, expected, atol=1e-5)
     state.release()
@@ -299,9 +300,9 @@ def test_linear_solve_state_type_is_stable(
     can be threaded straight into the next call (asserted at type-check time by a
     `TypeVar`)."""
     operator = make_operator(SQUARE_MATRIX)
-    _, state = splx.linear_solve(operator, RIGHT_HAND_SIDE, solver)
+    _, state = linear_solve(operator, RIGHT_HAND_SIDE, solver)
     first_type = type(state)
-    _, state = splx.linear_solve(operator, RIGHT_HAND_SIDE, solver, state=state)
+    _, state = linear_solve(operator, RIGHT_HAND_SIDE, solver, state=state)
     assert type(state) is first_type
     state.release()
 
@@ -393,7 +394,7 @@ def test_release_ordered_under_jit(solver: splx.SparseLinearSolver) -> None:
         operator = BCOOLinearOperator(
             BCOO((data, indices), shape=shape, indices_sorted=True)
         )
-        solution, state = splx.linear_solve(operator, b, solver)
+        solution, state = linear_solve(operator, b, solver)
         state.release()
         return solution.value
 
@@ -418,7 +419,7 @@ def test_release_ordered_in_while_loop(solver: splx.SparseLinearSolver) -> None:
 
         def body(_, carry):
             state, total = carry
-            solution, state = splx.linear_solve(operator, b, solver, state=state)
+            solution, state = linear_solve(operator, b, solver, state=state)
             return state, total + solution.value
 
         state, total = jax.lax.fori_loop(
@@ -459,7 +460,7 @@ def test_jacobian_operator_solve_matches_numpy(solver) -> None:
     tag = create_sparsity_coloring_tag(square_function, SQUARE_POINT)
     point = SQUARE_POINT.astype(jnp.float64)
     operator = lx.JacobianLinearOperator(square_function, point, tags=tag)
-    solution, _ = splx.linear_solve(
+    solution, _ = linear_solve(
         operator, JACOBIAN_RIGHT_HAND_SIDE.astype(jnp.float64), solver
     )
     np.testing.assert_allclose(solution.value, solve_jacobian_densely(point), atol=1e-6)
@@ -469,7 +470,7 @@ def test_function_operator_solve_matches_numpy(solver) -> None:
     """A solve of a tagged `FunctionLinearOperator` of a JVP matches a NumPy solve."""
     tag = create_sparsity_coloring_tag(square_function, SQUARE_POINT)
     point = SQUARE_POINT.astype(jnp.float64)
-    solution, _ = splx.linear_solve(
+    solution, _ = linear_solve(
         jvp_operator(point, tag), JACOBIAN_RIGHT_HAND_SIDE.astype(jnp.float64), solver
     )
     np.testing.assert_allclose(solution.value, solve_jacobian_densely(point), atol=1e-6)
@@ -480,7 +481,7 @@ def test_transposed_operator_solve_matches_numpy(solver) -> None:
     tag = create_sparsity_coloring_tag(square_function, SQUARE_POINT)
     point = SQUARE_POINT.astype(jnp.float64)
     operator = lx.JacobianLinearOperator(square_function, point, tags=tag)
-    solution, _ = splx.linear_solve(
+    solution, _ = linear_solve(
         operator.transpose(), JACOBIAN_RIGHT_HAND_SIDE.astype(jnp.float64), solver
     )
     np.testing.assert_allclose(
@@ -498,7 +499,7 @@ def test_init_symbolic_then_update_across_points(solver, source: str) -> None:
     state = solver.init_symbolic(tag if source == "tag" else first)
     for point in (first_point, first_point + 0.25):
         operator = lx.JacobianLinearOperator(square_function, point, tags=tag)
-        solution, state = splx.linear_solve(
+        solution, state = linear_solve(
             operator, JACOBIAN_RIGHT_HAND_SIDE.astype(jnp.float64), solver, state=state
         )
         np.testing.assert_allclose(
@@ -516,7 +517,7 @@ def test_gradient_through_a_tagged_jacobian_solve(solver) -> None:
 
     def loss(point: jax.Array, tagged_solver) -> jax.Array:
         operator = lx.JacobianLinearOperator(square_function, point, tags=tag)
-        solution, _ = splx.linear_solve(operator, right_hand_side, tagged_solver)
+        solution, _ = linear_solve(operator, right_hand_side, tagged_solver)
         return jnp.sum(solution.value**2)
 
     def dense_loss(point: jax.Array) -> jax.Array:
@@ -534,7 +535,7 @@ def test_linear_solve_with_a_lineax_solver_and_no_state(enable_x64: None) -> Non
     """A lineax solver solves without a `state` argument, and the returned state is
     `None`."""
     operator = lx.MatrixLinearOperator(SQUARE_MATRIX)
-    solution, state = splx.linear_solve(operator, RIGHT_HAND_SIDE, lx.LU())
+    solution, state = linear_solve(operator, RIGHT_HAND_SIDE, lx.LU())
     expected = jnp.linalg.solve(np.asarray(SQUARE_MATRIX), np.asarray(RIGHT_HAND_SIDE))
     assert state is None
     assert jnp.allclose(solution.value, expected, atol=1e-5)

@@ -1,7 +1,8 @@
-"""Tests for the operations on sparse operators in `splineax._operators._operations`."""
+"""Demonstrations for `splineax._operators._operations`."""
 
-from typing import Protocol
+from typing import Protocol, cast
 
+import equinox as eqx
 import jax
 import jax.numpy as jnp
 import lineax as lx
@@ -9,7 +10,15 @@ import numpy as np
 import pytest
 from jax.experimental.sparse import BCOO, BCSR
 
-from splineax import BCOOLinearOperator, BCSRLinearOperator
+from splineax._operators._bcoo import BCOOLinearOperator
+from splineax._operators._bcsr import BCSRLinearOperator
+from splineax._operators._operations import (
+    register_sparse_operator,
+    sparse_as_matrix,
+    sparse_in_structure,
+    sparse_mv,
+    sparse_out_structure,
+)
 
 from .conftest import SQUARE_MATRIX
 
@@ -44,6 +53,37 @@ def create_bcsr_operator(
     return BCSRLinearOperator(BCSR.fromdense(dense_matrix), tags)
 
 
+class UnregisteredOperator(lx.AbstractLinearOperator):
+    """A linear operator that contains a `BCOO` matrix and has no registrations."""
+
+    matrix: BCOO
+    tags: frozenset[object] = eqx.field(static=True)
+
+    def mv(self, vector: jax.Array) -> jax.Array:
+        """Return the product of the matrix and `vector`."""
+        return sparse_mv(self.matrix, vector)
+
+    def as_matrix(self) -> jax.Array:
+        """Return the matrix as a dense array."""
+        return sparse_as_matrix(self.matrix)
+
+    def transpose(self) -> "UnregisteredOperator":
+        """Return the transposed operator."""
+        return UnregisteredOperator(self.matrix.T, self.tags)
+
+    def in_structure(self) -> jax.ShapeDtypeStruct:
+        """Return the shape and dtype of the input vector."""
+        return sparse_in_structure(self)
+
+    def out_structure(self) -> jax.ShapeDtypeStruct:
+        """Return the shape and dtype of the output vector."""
+        return sparse_out_structure(self)
+
+    def _conj(self) -> "UnregisteredOperator":
+        """Return the operator, because the matrix is real."""
+        return self
+
+
 @pytest.fixture(params=["bcoo", "bcsr"])
 def make_operator(request: pytest.FixtureRequest) -> OperatorFactory:
     """Return a factory that creates a sparse linear operator from a dense array."""
@@ -51,6 +91,46 @@ def make_operator(request: pytest.FixtureRequest) -> OperatorFactory:
         "bcoo": create_bcoo_operator,
         "bcsr": create_bcsr_operator,
     }[request.param]
+
+
+def test_sparse_matrix_vector_product_matches_dense(
+    make_operator: OperatorFactory,
+) -> None:
+    """`sparse_mv` returns the product of a sparse matrix and a vector.
+
+    The result is the same as the product with the dense matrix.
+    """
+    matrix = cast(
+        BCOOLinearOperator | BCSRLinearOperator, make_operator(WIDE_MATRIX)
+    ).matrix
+    vector = jnp.array([1.0, 2.0, 3.0])
+    assert jnp.allclose(sparse_mv(matrix, vector), WIDE_MATRIX @ vector)
+
+
+def test_sparse_as_matrix_returns_the_dense_matrix(
+    make_operator: OperatorFactory,
+) -> None:
+    """`sparse_as_matrix` returns a sparse matrix as a dense array."""
+    matrix = cast(
+        BCOOLinearOperator | BCSRLinearOperator, make_operator(WIDE_MATRIX)
+    ).matrix
+    assert jnp.array_equal(sparse_as_matrix(matrix), WIDE_MATRIX)
+
+
+def test_sparse_structures_have_the_shape_of_the_vectors(
+    make_operator: OperatorFactory,
+) -> None:
+    """`sparse_in_structure` and `sparse_out_structure` describe the vectors.
+
+    A matrix with shape `(2, 3)` maps a vector of length 3 to a vector of length 2.
+    """
+    operator = cast(BCOOLinearOperator | BCSRLinearOperator, make_operator(WIDE_MATRIX))
+    assert sparse_in_structure(operator) == jax.ShapeDtypeStruct(
+        (3,), WIDE_MATRIX.dtype
+    )
+    assert sparse_out_structure(operator) == jax.ShapeDtypeStruct(
+        (2,), WIDE_MATRIX.dtype
+    )
 
 
 def test_matrix_vector_product_matches_dense(make_operator: OperatorFactory) -> None:
@@ -178,3 +258,23 @@ def test_linear_solve_matches_numpy(make_operator: OperatorFactory) -> None:
         np.asarray(diagonally_dominant_matrix), np.asarray(right_hand_side)
     )
     assert jnp.allclose(solution, expected_solution, atol=1e-5)
+
+
+def test_registration_enables_the_lineax_functions() -> None:
+    """`register_sparse_operator` registers the Lineax functions for an operator class.
+
+    Lineax checks the structure of an operator when it creates the operator. So an
+    operator class that has no registration cannot be created, and after the
+    registration the tags and the matrix give the answers that a `BCOOLinearOperator`
+    gives.
+    """
+    matrix = BCOO.fromdense(SQUARE_MATRIX)
+    tags = frozenset({lx.symmetric_tag})
+    with pytest.raises(NotImplementedError, match="has not been implemented"):
+        UnregisteredOperator(matrix, tags)
+    register_sparse_operator(UnregisteredOperator)
+    operator = UnregisteredOperator(matrix, tags)
+    assert lx.is_symmetric(operator) is True
+    assert lx.is_diagonal(operator) is False
+    assert jnp.allclose(lx.diagonal(operator), jnp.diagonal(SQUARE_MATRIX))
+    assert lx.conj(operator) is operator

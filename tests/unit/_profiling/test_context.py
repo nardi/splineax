@@ -13,7 +13,13 @@ from jax.experimental.sparse import BCOO
 from jaxtyping import Array
 
 import splineax as splx
-from splineax._profiling._context import find_active_profile
+from splineax._profiling._context import (
+    find_active_profile,
+    find_callback_profile,
+    pop_profile,
+    profiling_active,
+    push_profile,
+)
 from splineax._profiling._recording import record_operation
 
 from ..conftest import RIGHT_HAND_SIDE, SQUARE_MATRIX
@@ -41,6 +47,46 @@ def _run_on_another_thread(compiled: Callable[[Array], Array]) -> None:
     )
     worker.start()
     worker.join()
+
+
+def test_push_and_pop_profile_change_the_active_profile() -> None:
+    """`push_profile` makes a profile the active one, and `pop_profile` removes it.
+
+    The profiles form a stack on each thread, so the innermost profile is the active one.
+    """
+    outer = splx.create_solve_profile()
+    inner = splx.create_solve_profile()
+    push_profile(outer)
+    push_profile(inner)
+    assert find_active_profile() is inner
+    pop_profile(inner)
+    assert find_active_profile() is outer
+    pop_profile(outer)
+    assert find_active_profile() is None
+
+
+def test_profiling_active_is_true_only_inside_a_profile() -> None:
+    """`profiling_active` returns whether a profile is entered on this thread."""
+    assert not profiling_active()
+    with splx.create_solve_profile():
+        assert profiling_active()
+    assert not profiling_active()
+
+
+def test_find_callback_profile_uses_the_profile_open_on_another_thread() -> None:
+    """`find_callback_profile` returns an open profile when the thread has none.
+
+    A thread that entered no profile still finds the profile that another thread
+    entered. The lookup returns None when no profile is open on any thread.
+    """
+    profile = splx.create_solve_profile()
+    found: list[object] = []
+    worker = threading.Thread(target=lambda: found.append(find_callback_profile()))
+    assert find_callback_profile() is None
+    with profile:
+        worker.start()
+        worker.join()
+    assert found == [profile]
 
 
 def test_no_active_profile_outside_context() -> None:

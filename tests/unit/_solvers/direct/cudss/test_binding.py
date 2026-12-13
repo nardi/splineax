@@ -5,7 +5,6 @@ from __future__ import annotations
 import equinox as eqx
 import pytest
 
-import splineax._solvers.direct.cudss._binding as _binding_module
 from splineax import CuDSS
 from splineax._solvers.direct.cudss._binding import is_cudss_available
 
@@ -28,7 +27,8 @@ def test_cudss_available_survives_missing_parent_package(
         raise ModuleNotFoundError(f"No module named {name!r}")
 
     monkeypatch.setattr(
-        _binding_module.importlib.util, "find_spec", raise_module_not_found
+        "splineax._solvers.direct.cudss._binding.importlib.util.find_spec",
+        raise_module_not_found,
     )
     assert is_cudss_available() is False
 

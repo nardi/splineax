@@ -20,6 +20,13 @@ from splineax import (
     KLU,
     create_sparsity_coloring_tag,
 )
+from splineax._transform import thread_solver_state
+from splineax._transform.primitives import PRIMITIVE_THREADERS
+from splineax._transform.primitives._control_flow import (
+    thread_cond,
+    thread_scan,
+    thread_while,
+)
 
 from ....conftest import SparseSolverCase
 from ...conftest import (
@@ -37,6 +44,7 @@ from ..conftest import (
     create_second_right_hand_side,
     create_sparse_data,
     create_sparse_indices,
+    record_threader_calls,
 )
 
 
@@ -239,11 +247,79 @@ def run_loop(loop_kind: str, step, initial: jax.Array) -> jax.Array:
 
 @pytest.mark.usefixtures("enable_x64")
 @pytest.mark.cpu_only
+def test_interpreter_calls_thread_cond_for_a_cond_with_a_solve(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The interpreter calls `thread_cond` for a `cond` that contains a selected solve.
+
+    The registry maps the primitive name `cond` to `thread_cond`.
+    """
+    assert PRIMITIVE_THREADERS["cond"] is thread_cond
+    calls = record_threader_calls(monkeypatch, "cond")
+    tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
+    fn = _cond_fn(tag)
+    got = thread_solver_state(fn)(
+        create_sparse_data(), create_first_right_hand_side(), jnp.array(1.0)
+    )
+    assert calls == ["cond"]
+    assert jnp.allclose(
+        got,
+        fn(create_sparse_data(), create_first_right_hand_side(), jnp.array(1.0)),
+        atol=1e-8,
+    )
+
+
+@pytest.mark.usefixtures("enable_x64")
+@pytest.mark.cpu_only
+def test_interpreter_calls_thread_scan_for_a_scan_with_a_solve(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The interpreter calls `thread_scan` for a `scan` that contains a selected solve.
+
+    The registry maps the primitive name `scan` to `thread_scan`.
+    """
+    assert PRIMITIVE_THREADERS["scan"] is thread_scan
+    calls = record_threader_calls(monkeypatch, "scan")
+    tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
+    fn = _scan_fn(tag)
+    got = thread_solver_state(fn)(create_sparse_data(), create_first_right_hand_side())
+    assert calls == ["scan"]
+    assert jnp.allclose(
+        got,
+        fn(create_sparse_data(), create_first_right_hand_side()),
+        atol=1e-8,
+    )
+
+
+@pytest.mark.usefixtures("enable_x64")
+@pytest.mark.cpu_only
+def test_interpreter_calls_thread_while_for_a_while_with_a_solve(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The interpreter calls `thread_while` for a `while` that contains a selected solve.
+
+    The registry maps the primitive name `while` to `thread_while`.
+    """
+    assert PRIMITIVE_THREADERS["while"] is thread_while
+    calls = record_threader_calls(monkeypatch, "while")
+    tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
+    fn = _while_fn(tag)
+    got = thread_solver_state(fn)(create_sparse_data(), create_first_right_hand_side())
+    assert calls == ["while"]
+    assert jnp.allclose(
+        got,
+        fn(create_sparse_data(), create_first_right_hand_side()),
+        atol=1e-8,
+    )
+
+
+@pytest.mark.usefixtures("enable_x64")
+@pytest.mark.cpu_only
 def test_threads_a_solve_inside_cond() -> None:
     """A solve in a `cond` branch is threaded, and both branches match the plain run."""
     tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
     fn = _cond_fn(tag)
-    run = splx.thread_solver_state(fn)
+    run = thread_solver_state(fn)
     for flag in (jnp.array(1.0), jnp.array(-1.0)):
         got = run(create_sparse_data(), create_first_right_hand_side(), flag)
         assert jnp.allclose(
@@ -259,7 +335,7 @@ def test_reuses_factorization_across_a_cond() -> None:
     """The branch solve reuses the state from the solve before the `cond`, so the taken
     branch analyzes zero extra times and the pruned jaxpr holds one analysis."""
     tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
-    run = splx.thread_solver_state(_cond_fn(tag))
+    run = thread_solver_state(_cond_fn(tag))
     b1, flag = create_first_right_hand_side(), jnp.array(1.0)
     threaded = make_jaxpr(lambda d: run(d, b1, flag))(create_sparse_data())
     assert count_primitive(threaded.jaxpr, "analyze") == 1
@@ -272,7 +348,7 @@ def test_cond_composes_with_jit_vmap_and_grad() -> None:
     plain one, so the branch rewrite composes with the outer transforms."""
     tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
     fn = _cond_fn(tag)
-    run = splx.thread_solver_state(fn)
+    run = thread_solver_state(fn)
     data, flag = create_sparse_data(), jnp.array(1.0)
 
     def loss(algorithm, b):
@@ -309,7 +385,7 @@ def test_threads_a_solve_inside_scan() -> None:
     pattern analyzes once across the prior solve and every iteration."""
     tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
     fn = _scan_fn(tag)
-    run = splx.thread_solver_state(fn)
+    run = thread_solver_state(fn)
     assert jnp.allclose(
         run(create_sparse_data(), create_first_right_hand_side()),
         fn(create_sparse_data(), create_first_right_hand_side()),
@@ -328,7 +404,7 @@ def test_threads_a_solve_inside_while() -> None:
     pattern analyzes once across the prior solve and every iteration."""
     tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
     fn = _while_fn(tag)
-    run = splx.thread_solver_state(fn)
+    run = thread_solver_state(fn)
     assert jnp.allclose(
         run(create_sparse_data(), create_first_right_hand_side()),
         fn(create_sparse_data(), create_first_right_hand_side()),
@@ -347,7 +423,7 @@ def test_scan_composes_with_jit_and_grad() -> None:
     so the loop-carry rewrite composes with the outer transforms."""
     tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
     fn = _scan_fn(tag)
-    run = splx.thread_solver_state(fn)
+    run = thread_solver_state(fn)
     data = create_sparse_data()
     assert jnp.allclose(
         jax.jit(lambda b: run(data, b))(create_first_right_hand_side()),
@@ -369,7 +445,7 @@ def test_cudss_state_threads_through_a_scan_under_jit_and_grad() -> None:
     the plain one."""
     tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
     fn = _scan_fn(tag, splx.CuDSS())
-    run = splx.thread_solver_state(fn)
+    run = thread_solver_state(fn)
     data = create_sparse_data()
     threaded = make_jaxpr(lambda d: run(d, create_first_right_hand_side()))(data)
     assert count_primitive(threaded.jaxpr, CUDSS_ANALYZE_TARGET) == 1
@@ -392,7 +468,7 @@ def test_scan_without_prior_state_threads() -> None:
     create the state, so the output matches and the shared pattern analyzes once."""
     tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
     fn = _loop_only_scan_fn(tag)
-    run = splx.thread_solver_state(fn)
+    run = thread_solver_state(fn)
     assert jnp.allclose(
         run(create_sparse_data(), create_first_right_hand_side()),
         fn(create_sparse_data(), create_first_right_hand_side()),
@@ -411,7 +487,7 @@ def test_while_without_prior_state_threads() -> None:
     a guard, so the output matches and the shared pattern analyzes once."""
     tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
     fn = create_loop_only_while_function(tag)
-    run = splx.thread_solver_state(fn)
+    run = thread_solver_state(fn)
     assert jnp.allclose(
         run(create_sparse_data(), create_first_right_hand_side()),
         fn(create_sparse_data(), create_first_right_hand_side()),
@@ -431,7 +507,7 @@ def test_while_without_prior_state_batches_under_a_profile() -> None:
     callbacks when it is batched."""
     tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
     fn = create_loop_only_while_function(tag)
-    run = splx.thread_solver_state(fn)
+    run = thread_solver_state(fn)
     right_hand_sides = jnp.stack(
         [create_first_right_hand_side(), create_second_right_hand_side()]
     )
@@ -466,7 +542,7 @@ def test_while_that_runs_zero_times_keeps_its_carry() -> None:
         _, final = jax.lax.while_loop(lambda c: c[0] < 0, body, (0, b))
         return final
 
-    run = splx.thread_solver_state(fn)
+    run = thread_solver_state(fn)
     assert jnp.allclose(
         run(create_sparse_data(), create_first_right_hand_side()),
         fn(create_sparse_data(), create_first_right_hand_side()),
@@ -481,7 +557,7 @@ def test_incompatible_seed_state_raises_a_clear_error() -> None:
     `init_symbolic`, cannot be carried, so threading it into a loop raises a clear
     error."""
     tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
-    run = splx.thread_solver_state(_loop_only_scan_fn(tag))
+    run = thread_solver_state(_loop_only_scan_fn(tag))
     symbolic_state = splx.KLU().init_symbolic(BCOO.fromdense(create_matrix()))
     with pytest.raises(ValueError, match="pytree structure"):
         run(create_sparse_data(), create_first_right_hand_side(), state=symbolic_state)
@@ -502,9 +578,7 @@ def test_stateful_transform_sorts_loop_records_by_iteration(
         pytest.skip("The `factor` call of `pardiso_mkl_jax` has no batching rule.")
     vector = jnp.asarray(RIGHT_HAND_SIDE, dtype=jnp.float64)
     runs = {
-        name: splx.thread_solver_state(
-            _loop_of_solves(name, sparse_solver.make_solver())
-        )
+        name: thread_solver_state(_loop_of_solves(name, sparse_solver.make_solver()))
         for name in (loop, "unrolled")
     }
     if batched:
@@ -532,7 +606,7 @@ def test_stateful_transform_sorts_an_unrolled_iteration_first(
     vector = jnp.asarray(RIGHT_HAND_SIDE, dtype=jnp.float64)
     solver = sparse_solver.make_solver()
 
-    @splx.thread_solver_state
+    @thread_solver_state
     def scan_of_solves(scale: Array) -> Array:
         def step(carry: Array, step_scale: Array) -> tuple[Array, None]:
             operator = splx.BCOOLinearOperator(
@@ -586,7 +660,7 @@ def test_transform_threads_a_tagged_operator_through_a_loop(
 
     initial = SQUARE_POINT.astype(jnp.float64)
     expected = newton(initial)
-    threaded = splx.thread_solver_state(newton)
+    threaded = thread_solver_state(newton)
     np.testing.assert_allclose(threaded(initial), expected, rtol=1e-10)
     np.testing.assert_allclose(jax.jit(threaded)(initial), expected, rtol=1e-10)
 
@@ -615,7 +689,7 @@ def test_transform_threads_a_tagged_operator_through_a_hybrid_loop(
     # iteratively. The plain loop factorizes every step, so the two differ slightly at
     # the tolerance.
     np.testing.assert_allclose(
-        jax.jit(splx.thread_solver_state(newton))(initial),
+        jax.jit(thread_solver_state(newton))(initial),
         newton(initial),
         atol=1e-10,
     )

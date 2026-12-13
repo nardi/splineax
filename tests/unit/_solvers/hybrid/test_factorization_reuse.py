@@ -1,7 +1,8 @@
-"""Tests for the factorization reuse decisions in
-`splineax._solvers.hybrid._factorization_reuse`."""
+"""Demonstrations for `splineax._solvers.hybrid._factorization_reuse`."""
 
 from __future__ import annotations
+
+import dataclasses
 
 import jax.numpy as jnp
 import lineax as lx
@@ -12,10 +13,18 @@ from jax.experimental.sparse import BCOO
 import splineax as splx
 from splineax import (
     BCOOLinearOperator,
-    FactorizationReuseOptions,
     HybridDirectIterative,
     RichardsonOptions,
 )
+from splineax._solvers.hybrid._factorization_reuse import (
+    FactorizationReuseDisabled,
+    FactorizationReuseOptions,
+    is_factorization_reusable,
+    select_reuse_options,
+    should_try_stale_factorization,
+    update_reuse_counters,
+)
+from splineax._solvers.hybrid._state import HybridState, create_initial_hybrid_state
 
 from ...conftest import SQUARE_MATRIX
 from ..conftest import (
@@ -24,6 +33,133 @@ from ..conftest import (
     create_perturbed_operators,
     solve_sequence,
 )
+
+
+def create_state(
+    *, stale: bool, reuses: int, refactor_next: bool = False
+) -> HybridState[jnp.ndarray]:
+    """Create a state without a direct solver, with the given reuse counters."""
+    return dataclasses.replace(
+        create_initial_hybrid_state(jnp.zeros(1), None),
+        stale=jnp.array(stale),
+        reuses=jnp.array(reuses, dtype=jnp.int32),
+        refactor_next=jnp.array(refactor_next),
+    )
+
+
+def test_reuse_setting_follows_the_argument() -> None:
+    """`select_reuse_options` converts a boolean to a reuse setting.
+
+    `True` selects the default `FactorizationReuseOptions`, and `False` selects
+    `FactorizationReuseDisabled`. An options object is returned unchanged.
+    """
+    options = FactorizationReuseOptions(max_reuses=3)
+
+    assert select_reuse_options(True) == FactorizationReuseOptions()
+    assert select_reuse_options(False) == FactorizationReuseDisabled()
+    assert select_reuse_options(options) is options
+    assert FactorizationReuseDisabled() is FactorizationReuseDisabled()
+    assert options.slow_fraction == 0.5
+
+
+def test_reuse_setting_rejects_another_type() -> None:
+    """`select_reuse_options` raises a `TypeError` for an argument that is no setting."""
+    with pytest.raises(TypeError, match="`reuse_direct` must be"):
+        select_reuse_options("yes")  # ty: ignore[invalid-argument-type]
+
+
+def test_factorization_is_reusable_for_the_same_pattern() -> None:
+    """A factorization is reusable if reuse is enabled and the sparsity pattern is equal.
+
+    A disabled reuse setting or a state without a previous operator is not reusable.
+    """
+    operators, _ = create_perturbed_operators([0.0, 1e-3])
+    reuse = FactorizationReuseOptions()
+
+    assert is_factorization_reusable(reuse, operators[0], operators[1])
+    assert not is_factorization_reusable(
+        FactorizationReuseDisabled(), operators[0], operators[1]
+    )
+    assert not is_factorization_reusable(reuse, None, operators[1])
+
+
+def test_factorization_is_not_reusable_for_another_pattern() -> None:
+    """A factorization is not reusable if the sparsity pattern changed."""
+    operators, _ = create_perturbed_operators([0.0])
+    other_matrix = np.asarray(SQUARE_MATRIX, dtype=np.float64) + np.diag(
+        [1.0, 1.0, 1.0], k=-1
+    )
+    other = BCOOLinearOperator(BCOO.fromdense(other_matrix))
+
+    assert not is_factorization_reusable(
+        FactorizationReuseOptions(), operators[0], other
+    )
+
+
+def test_stale_factorization_is_tried_until_the_limit() -> None:
+    """`should_try_stale_factorization` is true only for a stale state below the limit.
+
+    A state with `refactor_next` or without a stale factorization is not tried.
+    """
+    options = FactorizationReuseOptions(max_reuses=2)
+
+    assert should_try_stale_factorization(create_state(stale=True, reuses=1), options)
+    assert not should_try_stale_factorization(
+        create_state(stale=True, reuses=2), options
+    )
+    assert not should_try_stale_factorization(
+        create_state(stale=True, reuses=0, refactor_next=True), options
+    )
+    assert not should_try_stale_factorization(
+        create_state(stale=False, reuses=0), options
+    )
+    assert should_try_stale_factorization(
+        create_state(stale=True, reuses=50), FactorizationReuseOptions()
+    )
+
+
+def test_counters_count_the_solves_with_a_stale_factorization() -> None:
+    """`update_reuse_counters` adds one reuse for each solve with a stale factorization.
+
+    A new factorization sets the counter to zero and clears `stale`.
+    """
+    options = FactorizationReuseOptions(slow_fraction=None)
+    state = create_state(stale=True, reuses=1)
+    inner_state = jnp.ones(1)
+
+    reused = update_reuse_counters(
+        state, inner_state, jnp.array(False), jnp.array(True), jnp.array(5), options, 10
+    )
+    refactored = update_reuse_counters(
+        state, inner_state, jnp.array(True), jnp.array(False), jnp.array(5), options, 10
+    )
+
+    assert int(reused.reuses) == 2
+    assert bool(reused.stale)
+    assert not bool(reused.refactor_next)
+    assert jnp.array_equal(reused.inner_state, inner_state)
+    assert int(refactored.reuses) == 0
+    assert not bool(refactored.stale)
+
+
+def test_slow_solve_sets_the_next_factorization() -> None:
+    """A solve that uses more than `slow_fraction` of the steps sets `refactor_next`."""
+    options = FactorizationReuseOptions(slow_fraction=0.5)
+    state = create_state(stale=True, reuses=0)
+
+    def update_after(steps: int) -> HybridState[jnp.ndarray]:
+        return update_reuse_counters(
+            state,
+            jnp.zeros(1),
+            jnp.array(False),
+            jnp.array(True),
+            jnp.array(steps),
+            options,
+            10,
+        )
+
+    assert bool(update_after(6).refactor_next)
+    assert not bool(update_after(5).refactor_next)
 
 
 @pytest.mark.cpu_only

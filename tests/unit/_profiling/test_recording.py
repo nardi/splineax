@@ -15,6 +15,14 @@ from jax.experimental.sparse import BCOO
 from jaxtyping import Array
 
 import splineax as splx
+from splineax._profiling._record import ProfileFields
+from splineax._profiling._recording import (
+    EventRecord,
+    compute_scope,
+    hash_sparsity_pattern,
+    record_event,
+    record_operation,
+)
 
 from ..conftest import (
     RIGHT_HAND_SIDE,
@@ -24,6 +32,162 @@ from ..conftest import (
     list_operations,
     select_records,
 )
+
+
+def test_record_operation_writes_a_record_with_its_fields() -> None:
+    """`record_operation` writes one record with the fields that the caller passes.
+
+    The runtime values in `dynamic` are converted on the host and merged into the output
+    fields. The call returns the carrier with the same values.
+    """
+    profile = splx.create_solve_profile()
+    with profile:
+        carrier = record_operation(
+            jnp.ones(3),
+            "factor",
+            "KLU",
+            inputs={"shape": (3, 3)},
+            outputs={"reused": False},
+            dynamic={"step": jnp.int32(2)},
+        )
+        jax.block_until_ready(carrier)
+    assert carrier.tolist() == [1.0, 1.0, 1.0]
+    (record,) = profile.records
+    assert (record.operation, record.solver) == ("factor", "KLU")
+    assert dict(record.inputs) == {"shape": (3, 3)}
+    assert dict(record.outputs) == {"step": 2, "reused": False}
+
+
+def test_record_operation_builds_outputs_from_the_runtime_values() -> None:
+    """`record_operation` calls a function in `outputs` with the converted runtime values.
+
+    The function runs on the host, so a field can depend on a runtime branch.
+    """
+
+    def double_count(values: ProfileFields) -> ProfileFields:
+        return {"doubled": int(str(values["count"])) * 2}
+
+    profile = splx.create_solve_profile()
+    with profile:
+        jax.block_until_ready(
+            record_operation(
+                jnp.ones(2),
+                "update",
+                dynamic={"count": jnp.int32(3)},
+                outputs=double_count,
+            )
+        )
+    assert profile.records[0].outputs["doubled"] == 6
+
+
+def test_record_operation_without_profile_returns_the_carrier() -> None:
+    """`record_operation` returns the carrier unchanged when no profile is active.
+
+    The traced program then contains no callback, so profiling costs nothing.
+    """
+    carrier = jnp.ones(3)
+    assert record_operation(carrier, "factor") is carrier
+
+
+def test_record_operation_skips_a_false_condition() -> None:
+    """`record_operation` writes no record when `condition` is false at runtime.
+
+    An operation that runs only for some values is recorded only when it runs.
+    """
+    profile = splx.create_solve_profile()
+    with profile:
+        jax.block_until_ready(
+            record_operation(jnp.ones(2), "step", condition=jnp.bool_(False))
+        )
+        jax.block_until_ready(
+            record_operation(jnp.ones(2), "step", condition=jnp.bool_(True))
+        )
+    assert list_operations(profile) == ["step"]
+
+
+def test_record_operation_under_vmap_writes_a_record_for_each_element() -> None:
+    """`record_operation` appends one record for each batch element under `jax.vmap`.
+
+    The callback fires one time, and a runtime value that is batched gives one record
+    for each of its elements.
+    """
+    profile = splx.create_solve_profile()
+
+    def probe(value: Array) -> Array:
+        return record_operation(value, "probe", dynamic={"value": value})
+
+    with profile:
+        jax.block_until_ready(jax.vmap(probe)(jnp.arange(3.0)))
+    assert sorted(record.outputs["value"] for record in profile.records) == [
+        0.0,
+        1.0,
+        2.0,
+    ]
+
+
+def test_record_event_writes_the_events_in_order() -> None:
+    """`record_event` writes one record for each event, in the order of the arguments.
+
+    The record needs no array to depend on. A function in `inputs` runs only when a
+    profile is active.
+    """
+    calls: list[str] = []
+
+    def read_inputs() -> dict[str, int]:
+        calls.append("read")
+        return {"nse": 4}
+
+    events = (
+        EventRecord("release"),
+        EventRecord("track", "KLU", inputs=read_inputs, outputs={"note": "done"}),
+    )
+    record_event(*events)
+    assert calls == []
+
+    profile = splx.create_solve_profile()
+    with profile:
+        record_event(*events)
+    assert list_operations(profile) == ["release", "track"]
+    assert profile.records[1].solver == "KLU"
+    assert dict(profile.records[1].inputs) == {"nse": 4}
+    assert dict(profile.records[1].outputs) == {"note": "done"}
+    assert calls == ["read"]
+
+
+def test_event_record_has_empty_optional_fields() -> None:
+    """An `EventRecord` has no solver, inputs or outputs unless the caller sets them."""
+    event = EventRecord("release")
+    assert event.solver is None
+    assert event.inputs is None
+    assert event.outputs is None
+
+
+def test_compute_scope_records_one_compute_for_nested_solvers() -> None:
+    """`compute_scope` records the generic `compute` once for the outermost scope.
+
+    A nested scope, such as the `compute` of an inner solver, adds no record.
+    """
+    profile = splx.create_solve_profile()
+    with profile:
+        with compute_scope(jnp.ones(2)) as outer:
+            with compute_scope(outer) as inner:
+                jax.block_until_ready(inner)
+        with compute_scope(jnp.ones(2)) as second:
+            jax.block_until_ready(second)
+    assert list_operations(profile) == ["compute", "compute"]
+
+
+def test_hash_sparsity_pattern_gives_equal_digests_for_equal_tags() -> None:
+    """`hash_sparsity_pattern` returns the same short hex digest for equal tags.
+
+    It returns None when there is no tag.
+    """
+    digest = hash_sparsity_pattern((1, 2, 3))
+    assert digest is not None
+    assert digest.startswith("0x")
+    assert len(digest) == 7
+    assert digest == hash_sparsity_pattern((1, 2, 3))
+    assert hash_sparsity_pattern(None) is None
 
 
 def test_records_generic_operations(

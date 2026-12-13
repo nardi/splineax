@@ -9,8 +9,17 @@ import numpy as np
 import pytest
 from jax import make_jaxpr
 from jax.experimental.sparse import BCOO
+from jax.extend.core import JaxprEqn
 
 import splineax as splx
+from splineax._transform import thread_solver_state
+from splineax._transform._environment import JaxprEnvironment
+from splineax._transform._equations import JaxprArgs, JaxprReturn, SolveArguments
+from splineax._transform._solver_state import ThreadedSolverState
+from splineax._transform.primitives._linear_solve import (
+    thread_batched_linear_solve,
+    thread_linear_solve,
+)
 
 from ....conftest import SparseSolverCase
 from ..conftest import (
@@ -28,11 +37,104 @@ pytestmark = pytest.mark.usefixtures("enable_x64")
 
 
 @pytest.mark.cpu_only
+def test_interpreter_calls_thread_linear_solve_for_each_selected_solve(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The interpreter calls `thread_linear_solve` for each selected solve.
+
+    The function in this case solves two times, so the handler is called two times.
+    """
+    calls: list[JaxprEqn] = []
+
+    def recording_handler(
+        threaded_state: ThreadedSolverState,
+        eqn: JaxprEqn,
+        arguments: SolveArguments,
+        environment: JaxprEnvironment,
+        depends_on_tangent: bool = False,
+        operator_depends_on_tangent: bool = False,
+    ) -> JaxprReturn:
+        calls.append(eqn)
+        return thread_linear_solve(
+            threaded_state,
+            eqn,
+            arguments,
+            environment,
+            depends_on_tangent,
+            operator_depends_on_tangent,
+        )
+
+    monkeypatch.setattr(
+        "splineax._transform._interpreter.thread_linear_solve", recording_handler
+    )
+    tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
+    fn = create_two_solve_function(tag)
+    b1, b2 = create_first_right_hand_side(), create_second_right_hand_side()
+    got = thread_solver_state(fn)(create_sparse_data(), b1, b2)
+    expected = fn(create_sparse_data(), b1, b2)
+    assert len(calls) == 2
+    assert jnp.allclose(got[0], expected[0], atol=1e-8)
+    assert jnp.allclose(got[1], expected[1], atol=1e-8)
+
+
+@pytest.mark.cpu_only
+def test_interpreter_calls_thread_batched_linear_solve_for_a_batched_vector(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The interpreter calls `thread_batched_linear_solve` for a solve with a batched
+    vector.
+
+    The handler returns values, because an earlier solve created the solver state and
+    only the vector is batched.
+    """
+    results: list[JaxprReturn | None] = []
+
+    def recording_handler(
+        threaded_state: ThreadedSolverState,
+        eqn: JaxprEqn,
+        solve_eqn: JaxprEqn,
+        operands: JaxprArgs,
+        environment: JaxprEnvironment,
+    ) -> JaxprReturn | None:
+        result = thread_batched_linear_solve(
+            threaded_state, eqn, solve_eqn, operands, environment
+        )
+        results.append(result)
+        return result
+
+    monkeypatch.setattr(
+        "splineax._transform._interpreter.thread_batched_linear_solve",
+        recording_handler,
+    )
+    tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
+    indices = create_sparse_indices()
+
+    def function(data: jax.Array, vectors: jax.Array) -> tuple[jax.Array, jax.Array]:
+        operator = splx.BCOOLinearOperator(
+            BCOO((data, indices), shape=(3, 3)), tags=tag
+        )
+        first = lx.linear_solve(operator, vectors[0], splx.KLU()).value
+        batched = jax.vmap(
+            lambda vector: lx.linear_solve(operator, vector, splx.KLU()).value
+        )
+        return first, batched(vectors)
+
+    vectors = jnp.stack(
+        [create_first_right_hand_side(), create_second_right_hand_side()]
+    )
+    got = thread_solver_state(function)(create_sparse_data(), vectors)
+    expected = function(create_sparse_data(), vectors)
+    assert len(results) == 1
+    assert results[0] is not None
+    assert jnp.allclose(got[1], expected[1], atol=1e-8)
+
+
+@pytest.mark.cpu_only
 def test_reuses_factorization_across_solves() -> None:
     """Two solves with one pattern give one analysis in the pruned jaxpr."""
     tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
     fn = create_two_solve_function(tag)
-    run = splx.thread_solver_state(fn)
+    run = thread_solver_state(fn)
     b1, b2 = create_first_right_hand_side(), create_second_right_hand_side()
     threaded = make_jaxpr(lambda d: run(d, b1, b2))(create_sparse_data())
     plain = make_jaxpr(lambda d: fn(d, b1, b2))(create_sparse_data())
@@ -58,7 +160,7 @@ def test_returned_solution_state_is_the_threaded_state() -> None:
             lx.linear_solve(operator, b2, solver),
         )
 
-    run = splx.thread_solver_state(fn)
+    run = thread_solver_state(fn)
     b1, b2 = create_first_right_hand_side(), create_second_right_hand_side()
     threaded = make_jaxpr(lambda d: run(d, b1, b2))(create_sparse_data())
     assert count_primitive(threaded.jaxpr, "analyze") == 1
@@ -66,53 +168,6 @@ def test_returned_solution_state_is_the_threaded_state() -> None:
     expected1, expected2 = fn(create_sparse_data(), b1, b2)
     assert jnp.allclose(solution1.value, expected1.value, atol=1e-8)
     assert jnp.allclose(solution2.value, expected2.value, atol=1e-8)
-
-
-@pytest.mark.cpu_only
-def test_filter_primitive_round_trip() -> None:
-    """Reconstructing and rebinding a `linear_solve_p` equation reproduces the solve, so
-    a change in equinox's private encoding is caught here."""
-    from lineax._solve import linear_solve_p
-
-    from splineax._transform._equations import reconstruct_solve_arguments
-    from splineax._transform._interpreter import StateThreadingInterpreter
-    from splineax._transform._solver_state import NoSolverState, ThreadedSolverState
-
-    indices = create_sparse_indices()
-
-    def solve(data, b):
-        op = splx.BCOOLinearOperator(BCOO((data, indices), shape=(3, 3)))
-        return lx.linear_solve(op, b, splx.KLU()).value
-
-    closed = make_jaxpr(solve)(create_sparse_data(), create_first_right_hand_side())
-
-    # Running the interpreter reconstructs and rebinds the solve, so a matching output
-    # is the round-trip through equinox's encoding.
-    interpreter = StateThreadingInterpreter(
-        ThreadedSolverState(lambda _: False, NoSolverState())
-    )
-    outputs = interpreter.interpret(
-        closed.jaxpr,
-        closed.consts,
-        [create_sparse_data(), create_first_right_hand_side()],
-    )
-    assert jnp.allclose(
-        outputs[0],
-        solve(create_sparse_data(), create_first_right_hand_side()),
-        atol=1e-8,
-    )
-
-    # The reconstruction also recovers the solver, which is static, from a solve
-    # equation.
-    solve_eqns = [
-        eqn
-        for eqn in closed.jaxpr.eqns[0].params["jaxpr"].jaxpr.eqns
-        if eqn.primitive is linear_solve_p
-    ]
-    _, _, _, _, solver, _ = reconstruct_solve_arguments(
-        solve_eqns[0], [None] * len(solve_eqns[0].invars)
-    )
-    assert isinstance(solver, splx.KLU)
 
 
 def test_threads_a_solve_that_vmap_batched(sparse_solver: SparseSolverCase) -> None:
@@ -142,7 +197,7 @@ def test_threads_a_solve_that_vmap_batched(sparse_solver: SparseSolverCase) -> N
             2.0 * create_first_right_hand_side(),
         ]
     )
-    run = splx.thread_solver_state(function)
+    run = thread_solver_state(function)
     profile = splx.create_solve_profile()
     with profile:
         threaded = jax.block_until_ready(run(create_sparse_data(), vectors))
@@ -186,7 +241,7 @@ def test_explicit_state_is_replaced_for_a_matched_solve() -> None:
         return lx.linear_solve(operator_b, b, solver, state=stale).value
 
     plain = fn(data_a, data_b, create_first_right_hand_side())
-    transformed = splx.thread_solver_state(fn)(
+    transformed = thread_solver_state(fn)(
         data_a, data_b, create_first_right_hand_side()
     )
     assert jnp.allclose(plain, solution_a, atol=1e-8)
@@ -211,7 +266,7 @@ def test_explicit_state_survives_an_unthreaded_solve() -> None:
         ).value
 
     plain = fn(matrix_a, matrix_b, create_first_right_hand_side())
-    transformed = splx.thread_solver_state(fn)(
+    transformed = thread_solver_state(fn)(
         matrix_a, matrix_b, create_first_right_hand_side()
     )
     assert jnp.allclose(transformed, plain, atol=1e-8)

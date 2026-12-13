@@ -26,7 +26,6 @@ import splineax._devices as _devices_module
 import splineax._solvers._auto as _auto_module
 from splineax import (
     KLU,
-    AutoSparseLinearSolver,
     CuDSS,
     HybridDirectIterative,
     IterativeRefinementSettings,
@@ -35,7 +34,7 @@ from splineax import (
 )
 from splineax._devices import is_cuda_backend_available
 from splineax._solvers import SparseLinearSolver
-from splineax._solvers._auto import AutoDispatch
+from splineax._solvers._auto import AutoDispatch, AutoSparseLinearSolver
 from splineax._solvers.direct import KLUState, is_cudss_available, is_pardiso_available
 from splineax._solvers.hybrid import HybridState
 
@@ -74,7 +73,7 @@ def test_auto_passes_the_inner_diagnostics(pardiso: Pardiso) -> None:
     solution, state = splx.linear_solve(
         create_symmetric_operator(INDEFINITE_MATRIX),
         create_diagnostics_right_hand_side(INDEFINITE_MATRIX),
-        splx.AutoSparseLinearSolver(),
+        AutoSparseLinearSolver(),
     )
     state.release()
     positive, negative = compute_inertia(INDEFINITE_MATRIX)

@@ -11,6 +11,13 @@ from jax import make_jaxpr
 from jax.experimental.sparse import BCOO
 
 import splineax as splx
+from splineax._transform import thread_solver_state
+from splineax._transform.primitives import PRIMITIVE_THREADERS
+from splineax._transform.primitives._autodiff import (
+    thread_custom_jvp_call,
+    thread_custom_vjp_call,
+    thread_remat,
+)
 
 from ..conftest import (
     count_primitive,
@@ -19,6 +26,7 @@ from ..conftest import (
     create_matrix,
     create_sparse_data,
     create_sparse_indices,
+    record_threader_calls,
 )
 
 pytestmark = pytest.mark.usefixtures("enable_x64")
@@ -91,6 +99,65 @@ def _analysis_count(function, *arguments) -> int:
 
 
 @pytest.mark.cpu_only
+def test_interpreter_calls_thread_remat_for_a_remat_with_a_solve(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The interpreter calls `thread_remat` for a `remat` that contains a selected solve.
+
+    The registry maps the primitive name `remat2` to `thread_remat`.
+    """
+    assert PRIMITIVE_THREADERS["remat2"] is thread_remat
+    calls = record_threader_calls(monkeypatch, "remat2")
+    tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
+    fn = _remat_fn(tag)
+    got = thread_solver_state(fn)(create_sparse_data(), create_first_right_hand_side())
+    assert calls == ["remat2"]
+    assert jnp.allclose(
+        got, fn(create_sparse_data(), create_first_right_hand_side()), atol=1e-8
+    )
+
+
+@pytest.mark.cpu_only
+def test_interpreter_calls_thread_custom_jvp_call_for_each_custom_jvp_solve(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The interpreter calls `thread_custom_jvp_call` for each `custom_jvp` call.
+
+    The registry maps the primitive name `custom_jvp_call` to `thread_custom_jvp_call`.
+    The function in this case calls the solve two times.
+    """
+    assert PRIMITIVE_THREADERS["custom_jvp_call"] is thread_custom_jvp_call
+    calls = record_threader_calls(monkeypatch, "custom_jvp_call")
+    tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
+    fn = _function_calling_solve_twice(create_custom_jvp_solve(tag))
+    got = thread_solver_state(fn)(create_sparse_data(), create_first_right_hand_side())
+    assert calls == ["custom_jvp_call", "custom_jvp_call"]
+    assert jnp.allclose(
+        got, fn(create_sparse_data(), create_first_right_hand_side()), atol=1e-8
+    )
+
+
+@pytest.mark.cpu_only
+def test_interpreter_calls_thread_custom_vjp_call_for_each_custom_vjp_solve(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The interpreter calls `thread_custom_vjp_call` for each `custom_vjp` call.
+
+    The registry maps the primitive name `custom_vjp_call` to `thread_custom_vjp_call`.
+    The function in this case calls the solve two times.
+    """
+    assert PRIMITIVE_THREADERS["custom_vjp_call"] is thread_custom_vjp_call
+    calls = record_threader_calls(monkeypatch, "custom_vjp_call")
+    tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
+    fn = _function_calling_solve_twice(_custom_vjp_solve(tag, False))
+    got = thread_solver_state(fn)(create_sparse_data(), create_first_right_hand_side())
+    assert calls == ["custom_vjp_call", "custom_vjp_call"]
+    assert jnp.allclose(
+        got, fn(create_sparse_data(), create_first_right_hand_side()), atol=1e-8
+    )
+
+
+@pytest.mark.cpu_only
 def test_remat_without_a_solve_passes_through() -> None:
     """A `remat` without a matched solve is bound again without a change."""
     tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
@@ -103,7 +170,7 @@ def test_remat_without_a_solve_passes_through() -> None:
         )
         return lx.linear_solve(operator, rescaled, splx.KLU()).value
 
-    run = splx.thread_solver_state(fn)
+    run = thread_solver_state(fn)
     got = run(create_sparse_data(), create_first_right_hand_side())
     assert jnp.allclose(
         got, fn(create_sparse_data(), create_first_right_hand_side()), atol=1e-8
@@ -121,7 +188,7 @@ def test_threads_a_solve_inside_remat() -> None:
     pattern analyzes once, and the rematerialization boundary survives."""
     tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
     fn = _remat_fn(tag)
-    run = splx.thread_solver_state(fn)
+    run = thread_solver_state(fn)
     assert jnp.allclose(
         run(create_sparse_data(), create_first_right_hand_side()),
         fn(create_sparse_data(), create_first_right_hand_side()),
@@ -147,7 +214,7 @@ def test_remat_threads_a_first_solve_without_prior_state() -> None:
 
         return jax.checkpoint(solve)(b)
 
-    run = splx.thread_solver_state(fn)
+    run = thread_solver_state(fn)
     assert jnp.allclose(
         run(create_sparse_data(), create_first_right_hand_side()),
         fn(create_sparse_data(), create_first_right_hand_side()),
@@ -161,7 +228,7 @@ def test_remat_composes_with_grad() -> None:
     rewrite keeps working under the rematerializing backward pass."""
     tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
     fn = _remat_fn(tag)
-    run = splx.thread_solver_state(fn)
+    run = thread_solver_state(fn)
     data = create_sparse_data()
     assert jnp.allclose(
         jax.grad(lambda b: jnp.sum(run(data, b) ** 2))(create_first_right_hand_side()),
@@ -175,7 +242,7 @@ def test_custom_jvp_solves_thread_one_state_by_default() -> None:
     """Two calls of a `custom_jvp` solve share one analysis, and the output matches."""
     tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
     fn = _function_calling_solve_twice(create_custom_jvp_solve(tag))
-    run = splx.thread_solver_state(fn)
+    run = thread_solver_state(fn)
     assert jnp.allclose(
         run(create_sparse_data(), create_first_right_hand_side()),
         fn(create_sparse_data(), create_first_right_hand_side()),
@@ -201,7 +268,7 @@ def test_custom_jvp_threading_keeps_its_rule() -> None:
     """
     tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
     fn = _function_calling_solve_twice(create_custom_jvp_solve(tag))
-    run = splx.thread_solver_state(fn)
+    run = thread_solver_state(fn)
     data, right_hand_side = create_sparse_data(), create_first_right_hand_side()
     assert jnp.allclose(
         jax.jacfwd(run)(data, right_hand_side),
@@ -232,7 +299,7 @@ def test_custom_jvp_solve_threads_through_a_scan() -> None:
 
         return jax.lax.scan(step, right_hand_side, None, length=4)[0]
 
-    run = splx.thread_solver_state(fn)
+    run = thread_solver_state(fn)
     assert jnp.allclose(
         run(create_sparse_data(), create_first_right_hand_side()),
         fn(create_sparse_data(), create_first_right_hand_side()),
@@ -252,7 +319,7 @@ def test_custom_vjp_solves_thread_one_state_by_default(symbolic_zeros: bool) -> 
     their forward and backward functions matches the plain function."""
     tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
     fn = _function_calling_solve_twice(_custom_vjp_solve(tag, symbolic_zeros))
-    run = splx.thread_solver_state(fn)
+    run = thread_solver_state(fn)
     data, right_hand_side = create_sparse_data(), create_first_right_hand_side()
     assert jnp.allclose(
         run(data, right_hand_side), fn(data, right_hand_side), atol=1e-8
@@ -274,7 +341,7 @@ def test_custom_vjp_backward_solves_reuse_the_forward_analysis() -> None:
     found, and the transposed update reuses the analysis of the forward solves."""
     tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
     fn = _function_calling_solve_twice(_custom_vjp_solve(tag, False))
-    run = splx.thread_solver_state(fn)
+    run = thread_solver_state(fn)
     data, right_hand_side = create_sparse_data(), create_first_right_hand_side()
 
     def loss(function):
@@ -317,7 +384,7 @@ def test_custom_vjp_backward_may_branch_on_a_concrete_residual() -> None:
     def fn(data, right_hand_side):
         return solve(data, right_hand_side) + solve(1.1 * data, right_hand_side)
 
-    run = splx.thread_solver_state(fn)
+    run = thread_solver_state(fn)
     data, right_hand_side = create_sparse_data(), create_first_right_hand_side()
     assert jnp.allclose(
         jax.grad(lambda b: jnp.sum(run(data, b) ** 2))(right_hand_side),

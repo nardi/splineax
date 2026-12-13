@@ -19,13 +19,12 @@ from jax.experimental.sparse import BCOO, BCSR
 from jaxtyping import Array
 
 import splineax as splx
-import splineax._solvers.direct.cudss._binding as _binding_module
 from splineax import (
     BCOOLinearOperator,
     BCSRLinearOperator,
-    CuDSS,
 )
-from splineax._solvers import CuDSSReordering
+from splineax._solvers.direct.cudss._options import CuDSSReordering
+from splineax._solvers.direct.cudss._solver import CuDSS
 from splineax._solvers.direct.cudss._state import CuDSSState
 
 from .....fake_cudss import FakeCuDSS
@@ -96,7 +95,7 @@ def test_cudss_nests_native_operations_in_order(make_operator: OperatorFactory) 
     operator = make_operator(SQUARE_MATRIX)
     profile = splx.create_solve_profile()
     with profile:
-        _, state = splx.linear_solve(operator, RIGHT_HAND_SIDE, splx.CuDSS())
+        _, state = splx.linear_solve(operator, RIGHT_HAND_SIDE, CuDSS())
         state.release()
     ops = list_operations(profile)
     assert ops.index("analyze") < ops.index("factorize") < ops.index("solve")
@@ -120,7 +119,7 @@ def test_cudss_update_reuses_or_rebuilds_the_analysis() -> None:
     third = splx.BCOOLinearOperator(
         reversed_rows, tags=splx.create_sparsity_pattern_tag(reversed_rows)
     )
-    solver = splx.CuDSS()
+    solver = CuDSS()
     profile = splx.create_solve_profile()
     with profile:
         _, state = splx.linear_solve(first, RIGHT_HAND_SIDE, solver)
@@ -153,7 +152,7 @@ def test_cudss_records_under_jit() -> None:
         operator = splx.BCOOLinearOperator(
             BCOO((data, indices), shape=shape, indices_sorted=True)
         )
-        solution, state = splx.linear_solve(operator, RIGHT_HAND_SIDE, splx.CuDSS())
+        solution, state = splx.linear_solve(operator, RIGHT_HAND_SIDE, CuDSS())
         state.release()
         return solution.value, state.token.id
 
@@ -179,7 +178,9 @@ def test_cudss_records_under_jit() -> None:
 def test_cudss_unavailable_raises(monkeypatch: pytest.MonkeyPatch) -> None:
     """`CuDSS()` raises `ImportError` with the `splineax[cudss]` install hint if the
     optional dependency is not available."""
-    monkeypatch.setattr(_binding_module, "is_cudss_available", lambda: False)
+    monkeypatch.setattr(
+        "splineax._solvers.direct.cudss._binding.is_cudss_available", lambda: False
+    )
     with pytest.raises(ImportError, match="splineax\\[cudss\\]"):
         CuDSS()
 

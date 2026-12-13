@@ -15,6 +15,7 @@ from jax.experimental.sparse import BCOO
 from jaxtyping import Array
 
 import splineax as splx
+from splineax._transform._transform import thread_solver_state
 
 from ...conftest import SparseSolverCase
 from ..conftest import (
@@ -62,7 +63,7 @@ def _check_gradient_of_root(make_solver) -> None:
                 adjoint=optx.ImplicitAdjoint(linear_solver=sparse_solver),
             ).value
 
-        return jnp.sum(splx.thread_solver_state(solve)())
+        return jnp.sum(thread_solver_state(solve)())
 
     gradient = jax.jit(jax.grad(sum_of_root))(jnp.array([2.0, -8.0]))
     assert jnp.allclose(gradient, jnp.sum(jnp.linalg.inv(dense), axis=0), atol=1e-8)
@@ -75,7 +76,7 @@ def test_output_matches_untransformed() -> None:
     fn = create_two_solve_function(
         splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
     )
-    run = splx.thread_solver_state(fn)
+    run = thread_solver_state(fn)
     got = run(
         create_sparse_data(),
         create_first_right_hand_side(),
@@ -96,7 +97,7 @@ def test_composes_with_jit_vmap_and_diff() -> None:
     """`jit`, `vmap`, `jacfwd` and `jacrev` of the transform match the function."""
     tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
     fn = create_two_solve_function(tag)
-    run = splx.thread_solver_state(fn)
+    run = thread_solver_state(fn)
     data = create_sparse_data()
 
     def first(bb):
@@ -136,7 +137,7 @@ def test_differentiates_through_the_matrix() -> None:
     """A gradient with respect to the matrix values matches the plain function."""
     tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
     fn = create_two_solve_function(tag)
-    run = splx.thread_solver_state(fn)
+    run = thread_solver_state(fn)
 
     def loss(data, algorithm):
         return jnp.sum(
@@ -167,10 +168,10 @@ def test_vmap_over_operators_agrees_both_ways() -> None:
     scales = jnp.array([1.0, 2.0, 0.5])
     batched_data = scales[:, None] * create_sparse_data()[None, :]
 
-    outer = jax.vmap(splx.thread_solver_state(fn))(
+    outer = jax.vmap(thread_solver_state(fn))(
         batched_data, jnp.stack([create_first_right_hand_side()] * 3)
     )
-    inner = splx.thread_solver_state(jax.vmap(fn))(
+    inner = thread_solver_state(jax.vmap(fn))(
         batched_data, jnp.stack([create_first_right_hand_side()] * 3)
     )
     reference = jax.vmap(fn)(
@@ -201,7 +202,7 @@ def test_vmap_over_operators_while_profiling() -> None:
     vectors = jnp.stack([create_first_right_hand_side()] * 2)
     profile = splx.create_solve_profile()
     with profile:
-        outer = jax.vmap(splx.thread_solver_state(fn))(batched_data, vectors)
+        outer = jax.vmap(thread_solver_state(fn))(batched_data, vectors)
     assert jnp.allclose(outer, jax.vmap(fn)(batched_data, vectors), atol=1e-8)
     assert [record.operation for record in profile.records].count("analyze") == 1
 
@@ -213,7 +214,7 @@ def test_cudss_state_threads_through_the_transform() -> None:
     the plain function, and two solves sharing a pattern analyze once."""
     tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
     fn = create_two_solve_function(tag, splx.CuDSS())
-    run = splx.thread_solver_state(fn)
+    run = thread_solver_state(fn)
     got = run(
         create_sparse_data(),
         create_first_right_hand_side(),
@@ -254,26 +255,24 @@ def test_return_final_state_paths() -> None:
     expected = fn(create_sparse_data(), create_first_right_hand_side())
 
     # Default with no initial state: the output alone, released inside.
-    out = splx.thread_solver_state(fn)(
-        create_sparse_data(), create_first_right_hand_side()
-    )
+    out = thread_solver_state(fn)(create_sparse_data(), create_first_right_hand_side())
     assert isinstance(out, jax.Array)
     assert jnp.allclose(out, expected, atol=1e-8)
 
     # Explicit true: the output paired with the state.
-    keep = splx.thread_solver_state(fn, return_final_state=True)
+    keep = thread_solver_state(fn, return_final_state=True)
     out_true, state = keep(create_sparse_data(), create_first_right_hand_side())
     assert jnp.allclose(out_true, expected, atol=1e-8)
 
     # Default with an initial state passed at call time: the pair again.
-    out_seed, seeded = splx.thread_solver_state(fn)(
+    out_seed, seeded = thread_solver_state(fn)(
         create_sparse_data(), create_first_right_hand_side(), state=state
     )
     assert jnp.allclose(out_seed, expected, atol=1e-8)
     seeded.release()
 
     # Explicit false: the output alone even though a state was threaded.
-    out_false = splx.thread_solver_state(fn, return_final_state=False)(
+    out_false = thread_solver_state(fn, return_final_state=False)(
         create_sparse_data(), create_first_right_hand_side()
     )
     assert isinstance(out_false, jax.Array)
@@ -292,7 +291,7 @@ def test_release_frees_the_factorization_of_a_tangent_solve(
     """
     tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
     solve = create_custom_jvp_solve(tag, sparse_solver.make_solver())
-    run = splx.thread_solver_state(lambda data, b: solve(data, b))
+    run = thread_solver_state(lambda data, b: solve(data, b))
     jacobian = jax.jit(jax.jacfwd(run, argnums=1))
     jax.block_until_ready(
         jacobian(create_sparse_data(), create_first_right_hand_side())
@@ -313,9 +312,7 @@ def test_kept_state_releases_after_a_derivative(
     """A kept final state that is tracked with a Jacobian releases after its solves."""
     tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
     solve = create_custom_jvp_solve(tag, sparse_solver.make_solver())
-    run = splx.thread_solver_state(
-        lambda data, b: solve(data, b), return_final_state=True
-    )
+    run = thread_solver_state(lambda data, b: solve(data, b), return_final_state=True)
 
     @jax.jit
     def jacobian_then_release(data: jax.Array, b: jax.Array) -> jax.Array:
@@ -380,14 +377,14 @@ def test_jacobian_inside_the_transform_does_not_rebuild(
 
     right_hand_side = jnp.linspace(1.0, 2.0, size)
     expected = transformation(find_root)(right_hand_side)
-    run = jax.jit(splx.thread_solver_state(transformation(find_root)))
+    run = jax.jit(thread_solver_state(transformation(find_root)))
     jax.block_until_ready(run(right_hand_side))
     rebuilds_before = sparse_solver.rebuild_total()
     result = jax.block_until_ready(run(right_hand_side))
     assert jnp.allclose(result, expected, atol=1e-8)
     assert sparse_solver.rebuild_total() == rebuilds_before
     # A new function stages again, because a profile is active now.
-    profiled = jax.jit(splx.thread_solver_state(transformation(find_root)))
+    profiled = jax.jit(thread_solver_state(transformation(find_root)))
     profile = splx.create_solve_profile()
     with profile:
         jax.block_until_ready(profiled(right_hand_side))
@@ -424,7 +421,7 @@ def test_jacrev_inside_the_transform_records_one_state(
             adjoint=optx.ImplicitAdjoint(linear_solver=sparse_solver.make_solver()),
         ).value
 
-    run = jax.jit(splx.thread_solver_state(jax.jacrev(find_root)))
+    run = jax.jit(thread_solver_state(jax.jacrev(find_root)))
     profile = splx.create_solve_profile()
     with profile:
         jax.block_until_ready(run(jnp.linspace(1.0, 2.0, size)))
@@ -445,7 +442,7 @@ def test_stateful_transform_profiles_one_sequence_in_program_order(
     second = splx.BCOOLinearOperator(BCOO.fromdense(2.0 * SQUARE_MATRIX), tags=tag)
 
     @eqx.filter_jit
-    @splx.thread_solver_state
+    @thread_solver_state
     def solve_two(
         first: splx.BCOOLinearOperator, second: splx.BCOOLinearOperator
     ) -> tuple[lx.Solution, lx.Solution]:
@@ -519,7 +516,7 @@ def test_stateful_transform_profile_matches_hand_written_solves(
     profiles = []
     for fn in (
         create_chained_solves(sparsity),
-        splx.thread_solver_state(naive_solves),
+        thread_solver_state(naive_solves),
     ):
         profile = splx.create_solve_profile()
         with profile:

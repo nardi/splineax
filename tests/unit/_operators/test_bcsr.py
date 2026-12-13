@@ -1,4 +1,4 @@
-"""Tests for `BCSRLinearOperator` in `splineax._operators._bcsr`."""
+"""Demonstrations for `splineax._operators._bcsr`."""
 
 import asdex
 import jax.numpy as jnp
@@ -6,16 +6,14 @@ import lineax as lx
 import numpy as np
 from jax.experimental.sparse import BCSR
 
-from splineax import (
-    BCSRLinearOperator,
-    create_sparsity_coloring_tag,
-    create_sparsity_pattern_tag,
-    sparse_indices_sorted,
-)
+from splineax._operators._bcsr import BCSRLinearOperator
+from splineax._operators._sparsity_detection import create_sparsity_coloring_tag
 from splineax._operators._sparsity_pattern_tags import (
     ContentSparsityPatternTag,
     select_sparsity_pattern_tag,
+    sparse_indices_sorted,
 )
+from splineax._operators._sparsity_patterns import create_sparsity_pattern_tag
 
 from .conftest import SQUARE_MATRIX
 

@@ -2,13 +2,23 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable, Sequence
+from typing import cast
+
 import jax
 import jax.numpy as jnp
 import lineax as lx
 import numpy as np
+import pytest
+from jax import make_jaxpr
 from jax.experimental.sparse import BCOO
+from jax.extend.core import Jaxpr, JaxprEqn, Literal
+from lineax._solve import linear_solve_p
 
 import splineax as splx
+from splineax._transform._equations import JaxprArgs, JaxprReturn, JaxprValue
+from splineax._transform._protocols import NestedInterpreter, PrimitiveThreader
+from splineax._transform.primitives import PRIMITIVE_THREADERS
 
 # Kept as float64 numpy arrays. This module is imported before x64 is enabled, so a
 # `jnp` constant here would round to float32 and then mismatch the float64 arrays the
@@ -152,3 +162,71 @@ def create_loop_only_while_function(tag: object):
         return final
 
     return fn
+
+
+def record_threader_calls(
+    monkeypatch: pytest.MonkeyPatch, primitive_name: str
+) -> list[str]:
+    """Replace a registered handler with a wrapper, and return the list that the wrapper
+    fills with the name of the primitive for each call.
+
+    The wrapper calls the original handler, so the transform gives the same results.
+    """
+    original = PRIMITIVE_THREADERS[primitive_name]
+    calls: list[str] = []
+
+    def recording_threader(
+        interpreter: NestedInterpreter, eqn: JaxprEqn, operands: JaxprArgs
+    ) -> JaxprReturn:
+        calls.append(eqn.primitive.name)
+        return original(interpreter, eqn, operands)
+
+    monkeypatch.setitem(
+        cast(dict[str, PrimitiveThreader], PRIMITIVE_THREADERS),
+        primitive_name,
+        recording_threader,
+    )
+    return calls
+
+
+def find_first_solve(
+    function: Callable[..., object], *arguments: jax.Array
+) -> tuple[JaxprEqn, list[JaxprValue]]:
+    """Return the first `linear_solve_p` equation in the jaxpr of `function`, and the
+    values of its operands.
+
+    The function evaluates the equations before the solve with their own primitives, and
+    it looks into the bodies of `pjit` equations.
+    """
+    closed = make_jaxpr(function)(*arguments)
+
+    def evaluate(
+        jaxpr: Jaxpr, consts: Sequence[JaxprValue], values: Sequence[JaxprValue]
+    ) -> tuple[JaxprEqn, list[JaxprValue]] | list[JaxprValue]:
+        environment = dict(zip(jaxpr.constvars, consts))
+        environment.update(zip(jaxpr.invars, values))
+        for eqn in jaxpr.eqns:
+            operands = [
+                atom.val if isinstance(atom, Literal) else environment[atom]
+                for atom in eqn.invars
+            ]
+            if eqn.primitive is linear_solve_p:
+                return eqn, operands
+            if eqn.primitive.name in ("pjit", "jit"):
+                inner = eqn.params["jaxpr"]
+                outputs = evaluate(inner.jaxpr, inner.consts, operands)
+                if isinstance(outputs, tuple):
+                    return outputs
+            else:
+                bind_params = eqn.primitive.get_bind_params(eqn.params)
+                result = eqn.primitive.bind(*operands, **bind_params)
+                outputs = list(result) if eqn.primitive.multiple_results else [result]
+            environment.update(zip(eqn.outvars, outputs))
+        return [
+            atom.val if isinstance(atom, Literal) else environment[atom]
+            for atom in jaxpr.outvars
+        ]
+
+    found = evaluate(closed.jaxpr, closed.consts, arguments)
+    assert isinstance(found, tuple), "The function contains no solve."
+    return found

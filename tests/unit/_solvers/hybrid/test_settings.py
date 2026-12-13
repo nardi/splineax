@@ -1,4 +1,4 @@
-"""Tests for `IterativeRefinement` in `splineax._solvers.hybrid._settings`.
+"""Demonstrations for `splineax._solvers.hybrid._settings`.
 
 Some tests wrap a weak Jacobi solver, so that the refinement needs more than one
 step."""
@@ -19,9 +19,16 @@ from lineax._solution import RESULTS
 import splineax as splx
 from splineax import (
     KLU,
-    IterativeRefinement,
+    GMRESOptions,
     Pardiso,
+    RichardsonOptions,
     Spsolve,
+)
+from splineax._solvers.hybrid._settings import (
+    HybridSettings,
+    IterativeRefinement,
+    IterativeRefinementSettings,
+    create_hybrid_from_settings,
 )
 from splineax._solvers.hybrid._state import HybridState
 
@@ -299,7 +306,7 @@ def test_wraps_spsolve_without_x64(make_operator: OperatorFactory) -> None:
 def test_refinement_passes_the_inner_diagnostics(pardiso: Pardiso) -> None:
     """A refined solve reports the diagnostics of the wrapped solver, in its state and
     in its stats."""
-    solver = splx.IterativeRefinement(pardiso)
+    solver = IterativeRefinement(pardiso)
     solution, state = splx.linear_solve(
         create_symmetric_operator(INDEFINITE_MATRIX),
         create_diagnostics_right_hand_side(INDEFINITE_MATRIX),
@@ -310,3 +317,50 @@ def test_refinement_passes_the_inner_diagnostics(pardiso: Pardiso) -> None:
     for diagnostics in (state.diagnostics, solution.stats["diagnostics"]):
         assert read_count(diagnostics.positive) == positive
         assert read_count(diagnostics.negative) == negative
+
+
+def test_settings_have_default_values() -> None:
+    """`IterativeRefinementSettings` and `HybridSettings` have the default tolerance.
+
+    The default iterative solver of `HybridSettings` is `GMRESOptions`, and it tries the
+    previous factorization.
+    """
+    refinement_settings = IterativeRefinementSettings()
+    hybrid_settings = HybridSettings()
+
+    assert refinement_settings.tol == 1e-10
+    assert refinement_settings.max_steps == 10
+    assert hybrid_settings.tol == 1e-10
+    assert hybrid_settings.iterative == GMRESOptions()
+    assert hybrid_settings.reuse_direct is True
+
+
+def test_hybrid_settings_create_a_hybrid_solver() -> None:
+    """`create_hybrid_from_settings` combines `HybridSettings` with a direct solver."""
+    direct = KLU()
+    settings = HybridSettings(
+        iterative=RichardsonOptions(max_steps=4), reuse_direct=False, tol=1e-6
+    )
+
+    solver = create_hybrid_from_settings(direct, settings)
+
+    assert solver.direct is direct
+    assert solver.iterative == RichardsonOptions(max_steps=4)
+    assert solver.reuse_direct is False
+    assert solver.tol == 1e-6
+
+
+def test_refinement_settings_create_an_iterative_refinement() -> None:
+    """`create_hybrid_from_settings` combines `IterativeRefinementSettings` with a solver.
+
+    The result is equal to the solver that `IterativeRefinement` returns for the same
+    arguments.
+    """
+    direct = KLU()
+    settings = IterativeRefinementSettings(tol=1e-6, max_steps=4)
+
+    solver = create_hybrid_from_settings(direct, settings)
+
+    assert solver == IterativeRefinement(direct, tol=1e-6, max_steps=4)
+    assert solver.iterative == RichardsonOptions(max_steps=4)
+    assert solver.reuse_direct is False

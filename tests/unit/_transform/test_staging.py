@@ -9,6 +9,9 @@ import pytest
 from jax.experimental.sparse import BCOO
 
 import splineax as splx
+from splineax._transform import thread_solver_state
+from splineax._transform._solver_state import NoSolverState
+from splineax._transform._staging import StagingCache
 
 from ...conftest import SparseSolverCase
 from .conftest import (
@@ -49,6 +52,37 @@ class _UnhashableSetting:
 
 
 @pytest.mark.cpu_only
+def test_staging_cache_returns_the_staged_computation_of_a_signature() -> None:
+    """A `StagingCache` stages a call signature once and returns the stored result.
+
+    The staged computation contains the number of output leaves and the structure of the
+    final solver state. A solve creates the state, so the structure has leaves.
+    """
+    tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
+    indices = create_sparse_indices()
+
+    def function(data: jax.Array, b: jax.Array) -> jax.Array:
+        operator = splx.BCOOLinearOperator(
+            BCOO((data, indices), shape=(3, 3)), tags=tag
+        )
+        return lx.linear_solve(operator, b, splx.KLU()).value
+
+    cache = StagingCache(function, splx.KLU)
+    dynamic_call = ((create_sparse_data(), create_first_right_hand_side()), {})
+    static_call = ((None, None), {})
+    first = cache.find_staged_computation(
+        dynamic_call, static_call, NoSolverState(), True
+    )
+    second = cache.find_staged_computation(
+        dynamic_call, static_call, NoSolverState(), True
+    )
+    assert first is second
+    assert len(cache.staged_by_signature) == 1
+    assert first.num_output_leaves == 1
+    assert first.state_treedef.num_leaves > 0
+
+
+@pytest.mark.cpu_only
 def test_caches_the_staged_jaxpr_per_signature() -> None:
     """Calls with one signature stage once, and a new signature stages again."""
     tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
@@ -62,7 +96,7 @@ def test_caches_the_staged_jaxpr_per_signature() -> None:
         )
         return lx.linear_solve(operator, b, splx.KLU()).value
 
-    run = splx.thread_solver_state(fn)
+    run = thread_solver_state(fn)
     run(create_sparse_data(), create_first_right_hand_side())
     run(create_sparse_data(), create_second_right_hand_side())
     after_same = len(traces)
@@ -79,7 +113,7 @@ def test_accepts_static_argument_leaves(sparse_solver: SparseSolverCase) -> None
     """A tag, a solver, a string and a callable are valid arguments under `jit`."""
     tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
     function, _ = _static_argument_fn()
-    run = splx.thread_solver_state(function)
+    run = thread_solver_state(function)
     static_arguments = (
         tag,
         sparse_solver.make_solver(),
@@ -108,7 +142,7 @@ def test_caches_the_staged_jaxpr_per_static_argument(
     """Equal static leaves share a staged jaxpr. A new static value stages again."""
     tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
     function, traces = _static_argument_fn()
-    run = splx.thread_solver_state(function)
+    run = thread_solver_state(function)
     solver = sparse_solver.make_solver()
     run(
         create_sparse_data(),
@@ -158,7 +192,7 @@ def test_caches_an_unhashable_static_leaf_by_identity(
     """A static leaf that is not hashable shares a staged jaxpr only with itself."""
     tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
     function, traces = _static_argument_fn()
-    run = splx.thread_solver_state(function)
+    run = thread_solver_state(function)
     solver = sparse_solver.make_solver()
     setting = _UnhashableSetting()
     run(
@@ -194,7 +228,7 @@ def test_stages_again_when_a_profile_becomes_active(
 ) -> None:
     """A jaxpr that was staged without a profile is not used while a profile records."""
     tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
-    run = splx.thread_solver_state(
+    run = thread_solver_state(
         create_two_solve_function(tag, sparse_solver.make_solver())
     )
     run(

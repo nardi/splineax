@@ -10,6 +10,12 @@ from jax.experimental.sparse import BCOO
 from jaxtyping import Array
 
 import splineax as splx
+from splineax._profiling._record import ProfileRecord
+from splineax._profiling._solve_profile import (
+    SolveProfile,
+    create_solve_profile,
+    profile_solves,
+)
 
 from ..conftest import RIGHT_HAND_SIDE, SQUARE_MATRIX, list_operations
 
@@ -31,14 +37,37 @@ def _make_jitted_solve(indices: Array, shape: tuple[int, ...]) -> Callable[..., 
 
 def _make_solve(
     indices: Array, shape: tuple[int, ...], *, enabled: bool = True
-) -> Callable[..., tuple[int, splx.SolveProfile | None]]:
+) -> Callable[..., tuple[int, SolveProfile | None]]:
     """Return the jitted solve of `_make_jitted_solve`, wrapped in `profile_solves`."""
-    return splx.profile_solves(enabled=enabled)(_make_jitted_solve(indices, shape))
+    return profile_solves(enabled=enabled)(_make_jitted_solve(indices, shape))
+
+
+def test_create_solve_profile_returns_an_empty_profile() -> None:
+    """`create_solve_profile` returns a `SolveProfile` that contains no records.
+
+    The profile collects records only while it is entered as a context manager.
+    """
+    profile = create_solve_profile()
+    assert isinstance(profile, SolveProfile)
+    assert profile.records == []
+
+
+def test_profile_renders_its_sequences() -> None:
+    """A `SolveProfile` renders as a tree of its sequences, and `str` uses the same text.
+
+    A generic `init` starts a new sequence, so the records after it belong to it.
+    """
+    profile = create_solve_profile()
+    profile.append_record(ProfileRecord("init"))
+    profile.append_record(ProfileRecord("analyze", "KLU"))
+    assert len(profile.sequences) == 1
+    assert str(profile) == profile.render(color=False)
+    assert "KLU.analyze" in str(profile)
 
 
 def test_empty_block_records_nothing() -> None:
     """A profile with no solves in it collects no records and renders as empty."""
-    profile = splx.create_solve_profile()
+    profile = create_solve_profile()
     with profile:
         pass
     assert profile.records == []
@@ -50,7 +79,7 @@ def test_empty_block_records_nothing() -> None:
 def test_two_lineages_are_separate_sequences(enable_x64: None) -> None:
     """Two independent `init` ... `release` lineages in one block are two sequences."""
     operator = splx.BCOOLinearOperator(BCOO.fromdense(SQUARE_MATRIX))
-    profile = splx.create_solve_profile()
+    profile = create_solve_profile()
     with profile:
         _, first = splx.linear_solve(operator, RIGHT_HAND_SIDE, splx.KLU())
         first.release()
@@ -67,7 +96,7 @@ def test_profile_solves_returns_result_and_profile(enable_x64: None) -> None:
     solve = _make_solve(sparsity.indices, sparsity.shape)
     result, profile = solve(sparsity.data)
     assert result == SQUARE_MATRIX.shape[0]
-    assert isinstance(profile, splx.SolveProfile)
+    assert isinstance(profile, SolveProfile)
     assert "init" in list_operations(profile)
 
 
@@ -107,10 +136,10 @@ def test_profile_solves_profiles_repeated_calls(enable_x64: None) -> None:
 def test_profile_solves_bare_decorator(enable_x64: None) -> None:
     """The bare `@profile_solves` form profiles like `@profile_solves()`."""
     sparsity = BCOO.fromdense(SQUARE_MATRIX)
-    solve = splx.profile_solves(_make_jitted_solve(sparsity.indices, sparsity.shape))
+    solve = profile_solves(_make_jitted_solve(sparsity.indices, sparsity.shape))
     result, profile = solve(sparsity.data)
     assert result == SQUARE_MATRIX.shape[0]
-    assert isinstance(profile, splx.SolveProfile)
+    assert isinstance(profile, SolveProfile)
     assert "init" in list_operations(profile)
 
 
@@ -126,8 +155,8 @@ def test_profile_solves_first_call_disabled_forfeits_profiling(
     through with profiling enabled if you might ever want to profile it."""
     sparsity = BCOO.fromdense(SQUARE_MATRIX)
     jitted = _make_jitted_solve(sparsity.indices, sparsity.shape)
-    disabled = splx.profile_solves(enabled=False)(jitted)
-    enabled = splx.profile_solves(jitted)
+    disabled = profile_solves(enabled=False)(jitted)
+    enabled = profile_solves(jitted)
 
     # First call for this shape, so no profiling hooks are ever compiled into it.
     disabled(sparsity.data)

@@ -6,6 +6,7 @@ from __future__ import annotations
 import dataclasses
 from typing import Any
 
+import jax.numpy as jnp
 import lineax as lx
 import numpy as np
 from jax.experimental.sparse import BCSR
@@ -19,7 +20,11 @@ from splineax._operators import (
     find_sparsity_pattern_tag,
 )
 from splineax._solvers.direct._symbolic_analysis import (
+    SymbolicAnalysisNotReusable,
     SymbolicAnalysisOnly,
+    SymbolicAnalysisReusable,
+    check_symbolic_analysis_reuse,
+    is_factorized_operator,
     update_state_for_transposed_operator,
 )
 
@@ -87,6 +92,91 @@ def fold_in(
     return update_state_for_transposed_operator(
         solver, state, operator, tag, transpose, {}, "Stub"
     )
+
+
+def test_the_same_tag_allows_a_reuse_of_the_analysis() -> None:
+    """`check_symbolic_analysis_reuse` returns `SymbolicAnalysisReusable` for one tag.
+
+    Two operators with the same sparsity pattern have equal tags, and the result is
+    `SymbolicAnalysisReusable`.
+    """
+    tag = select_content_tag(create_tagged_operator(NONSYMMETRIC_MATRIX))
+    same_tag = select_content_tag(create_tagged_operator(2.0 * NONSYMMETRIC_MATRIX))
+    result = check_symbolic_analysis_reuse(tag, same_tag)
+    assert isinstance(result, SymbolicAnalysisReusable)
+
+
+def test_different_tags_forbid_a_reuse_of_the_analysis() -> None:
+    """`check_symbolic_analysis_reuse` forbids a reuse for tags that differ.
+
+    The result is `SymbolicAnalysisNotReusable`. It has a reason, which a solve profile
+    records.
+    """
+    tag = select_content_tag(create_tagged_operator(NONSYMMETRIC_MATRIX))
+    other_tag = select_content_tag(create_tagged_operator(jnp.eye(4)))
+    result = check_symbolic_analysis_reuse(tag, other_tag)
+    assert isinstance(result, SymbolicAnalysisNotReusable)
+    assert result.reason == "Different sparsity tag"
+
+
+def test_a_missing_tag_forbids_a_reuse_of_the_analysis() -> None:
+    """`check_symbolic_analysis_reuse` forbids a reuse for a missing tag.
+
+    The result is `SymbolicAnalysisNotReusable`. The reason names the side that has no
+    tag, which is the state or the operator.
+    """
+    tag = select_content_tag(create_tagged_operator(NONSYMMETRIC_MATRIX))
+    without_state_tag = check_symbolic_analysis_reuse(None, tag)
+    without_operator_tag = check_symbolic_analysis_reuse(tag, None)
+    assert isinstance(without_state_tag, SymbolicAnalysisNotReusable)
+    assert without_state_tag.reason == "State has no sparsity tag"
+    assert isinstance(without_operator_tag, SymbolicAnalysisNotReusable)
+    assert without_operator_tag.reason == "Operator has no sparsity tag"
+
+
+def test_a_factorization_is_for_the_operator_object_it_has() -> None:
+    """`is_factorized_operator` compares the operator by identity.
+
+    An equal operator that is another object is not the factorized operator.
+    """
+    operator = create_tagged_operator(NONSYMMETRIC_MATRIX)
+    equal_operator = create_tagged_operator(NONSYMMETRIC_MATRIX)
+    factorization = StubFactorization(operator)
+    assert is_factorized_operator(factorization, operator)
+    assert not is_factorized_operator(factorization, equal_operator)
+
+
+def test_a_symbolic_analysis_has_no_factorized_operator() -> None:
+    """`is_factorized_operator` returns `False` for `SymbolicAnalysisOnly`.
+
+    A state from `init_symbolic` has no matrix values, so no operator is factorized.
+    """
+    operator = create_tagged_operator(NONSYMMETRIC_MATRIX)
+    assert not is_factorized_operator(SymbolicAnalysisOnly(), operator)
+
+
+def test_a_symbolic_state_is_updated_with_a_transposed_operator() -> None:
+    """`update_state_for_transposed_operator` updates a state with only an analysis.
+
+    A state with `SymbolicAnalysisOnly` has no factorized operator to share values with,
+    so the solver `update` always runs.
+    """
+    operator = create_tagged_operator(NONSYMMETRIC_MATRIX)
+    transposed_operator = create_tagged_operator(3.0 * NONSYMMETRIC_MATRIX).transpose()
+    state = StubState(
+        SymbolicAnalysisOnly(), False, select_content_tag(operator), (4, 4)
+    )
+    tag = find_sparsity_pattern_tag(transposed_operator)
+    transpose = compare_transposed_patterns(state.sparsity_tag, tag)
+    assert isinstance(transpose, (AlignedTranspose, ReorderedTranspose))
+    solver = StubSolver()
+    updated_state = update_state_for_transposed_operator(
+        solver, state, transposed_operator, tag, transpose, {}, "Stub"
+    )
+    (received,) = solver.updates
+    np.testing.assert_allclose(received.as_matrix(), 3.0 * NONSYMMETRIC_MATRIX)
+    assert updated_state.transposed
+    assert not isinstance(updated_state.factorization, SymbolicAnalysisOnly)
 
 
 def test_the_state_is_updated_with_the_transposed_matrix_and_then_transposed() -> None:

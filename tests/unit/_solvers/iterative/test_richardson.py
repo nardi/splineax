@@ -1,4 +1,4 @@
-"""Tests for Richardson iteration in `splineax._solvers.iterative._richardson`."""
+"""Demonstrations for `splineax._solvers.iterative._richardson`."""
 
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ import splineax as splx
 from splineax import (
     IterativeRefinement,
 )
+from splineax._solvers.iterative._richardson import Richardson
 
 from ...conftest import (
     RIGHT_HAND_SIDE,
@@ -22,6 +23,29 @@ from ...conftest import (
 )
 from ..conftest import create_float64_right_hand_side
 from ..jacobi_solver import create_jacobi_refinement
+
+
+def test_richardson_solves_with_a_preconditioner(enable_x64: None) -> None:
+    """`Richardson` is a lineax solver that takes the preconditioner as an option."""
+    matrix = jnp.asarray(SQUARE_MATRIX, dtype=jnp.float64)
+    operator = lx.MatrixLinearOperator(matrix)
+    approximate_inverse = lx.MatrixLinearOperator(
+        jnp.linalg.inv(matrix * 1.05 + 0.01 * jnp.eye(4))
+    )
+
+    solution = lx.linear_solve(
+        operator,
+        jnp.asarray(create_float64_right_hand_side()),
+        Richardson(rtol=1e-10, max_steps=50),
+        options={"preconditioner": approximate_inverse},
+    )
+
+    assert solution.stats["num_steps"] > 0
+    assert jnp.allclose(
+        solution.value,
+        jnp.linalg.solve(matrix, create_float64_right_hand_side()),
+        atol=1e-8,
+    )
 
 
 def test_iterative_refinement_records_steps(enable_x64: None) -> None:
@@ -98,26 +122,3 @@ def test_refinement_exhausting_steps_still_records(enable_x64: None) -> None:
     steps = select_records(profile, "refine_step", "Richardson")
     assert [record.outputs["step"] for record in steps] == [1, 2, 3]
     assert select_records(profile, "refine_result")[0].outputs["converged"] is False
-
-
-def test_richardson_solves_with_a_preconditioner(enable_x64: None) -> None:
-    """`Richardson` is a lineax solver that takes the preconditioner as an option."""
-    matrix = jnp.asarray(SQUARE_MATRIX, dtype=jnp.float64)
-    operator = lx.MatrixLinearOperator(matrix)
-    approximate_inverse = lx.MatrixLinearOperator(
-        jnp.linalg.inv(matrix * 1.05 + 0.01 * jnp.eye(4))
-    )
-
-    solution = lx.linear_solve(
-        operator,
-        jnp.asarray(create_float64_right_hand_side()),
-        splx.Richardson(rtol=1e-10, max_steps=50),
-        options={"preconditioner": approximate_inverse},
-    )
-
-    assert solution.stats["num_steps"] > 0
-    assert jnp.allclose(
-        solution.value,
-        jnp.linalg.solve(matrix, create_float64_right_hand_side()),
-        atol=1e-8,
-    )

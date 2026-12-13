@@ -1,4 +1,4 @@
-"""Tests for the sparse materialization of tagged lineax operators.
+"""Demonstrations for `splineax._operators._tagged`.
 
 The reference for correctness is the dense Jacobian from `jax.jacfwd`. A
 `lineax.JacobianLinearOperator` of a function and a `lineax.FunctionLinearOperator` of
@@ -11,19 +11,18 @@ import jax.numpy as jnp
 import lineax as lx
 import numpy as np
 import pytest
-from jax.experimental.sparse import BCOO
+from jax.experimental.sparse import BCOO, BCSR
 
-from splineax import (
-    BCOOLinearOperator,
-    JacobianDirection,
-    create_sparsity_coloring_tag,
-    create_sparsity_pattern_tag,
-    materialise_as_bcoo,
-)
+from splineax._operators._bcoo import BCOOLinearOperator
+from splineax._operators._bcsr import BCSRLinearOperator
+from splineax._operators._coloring import JacobianDirection
+from splineax._operators._sparsity_detection import create_sparsity_coloring_tag
 from splineax._operators._sparsity_pattern_tags import (
     ContentSparsityPatternTag,
     select_sparsity_pattern_tag,
 )
+from splineax._operators._sparsity_patterns import create_sparsity_pattern_tag
+from splineax._operators._tagged import materialise_as_bcoo
 
 
 def elementwise_function(point: jax.Array, args: object) -> jax.Array:
@@ -59,6 +58,20 @@ def jvp_operator(function, point: jax.Array, tag: object) -> lx.FunctionLinearOp
     return lx.FunctionLinearOperator(
         jvp_of_function, jax.ShapeDtypeStruct(point.shape, point.dtype), tags=tag
     )
+
+
+def test_sparse_operators_are_returned_or_converted() -> None:
+    """A `BCOOLinearOperator` is returned as it is, and a `BCSRLinearOperator` is not.
+
+    A `BCSRLinearOperator` is converted to a `BCOOLinearOperator` with the same matrix.
+    """
+    dense = dense_jacobian(banded_function, EVALUATION_POINT)
+    bcoo_operator = BCOOLinearOperator(BCOO.fromdense(dense))
+    assert materialise_as_bcoo(bcoo_operator) is bcoo_operator
+    bcsr_operator = BCSRLinearOperator(BCSR.fromdense(dense))
+    converted = materialise_as_bcoo(bcsr_operator)
+    assert isinstance(converted, BCOOLinearOperator)
+    np.testing.assert_allclose(converted.as_matrix(), dense)
 
 
 @pytest.mark.parametrize("function", [elementwise_function, banded_function])
