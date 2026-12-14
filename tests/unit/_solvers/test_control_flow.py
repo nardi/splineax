@@ -5,6 +5,8 @@ from __future__ import annotations
 import jax
 import jax.numpy as jnp
 import lineax as lx
+import pytest
+from jax.experimental.sparse import BCOO
 
 import splineax as splx
 from splineax._solvers._control_flow import (
@@ -67,6 +69,29 @@ def test_conditional_update_keeps_its_branch_under_vmap(
     state.release()
 
     assert "cond" in {eqn.primitive.name for eqn in batched.jaxpr.eqns}
+
+
+def test_conditional_update_rejects_a_new_sparsity_pattern_under_jit(
+    solver: splx.SparseLinearSolver,
+) -> None:
+    """`conditional_update` rejects a new sparsity pattern under `jit`.
+
+    A traced predicate selects between the old state and the updated state, so both
+    states need the same sparsity pattern. The test traces `conditional_update` with an
+    operator that has another pattern. The call raises a `ValueError` that mentions the
+    same sparsity pattern.
+    """
+    first, _ = create_shared_pattern_operators()
+    state = solver.init(first, {})
+    other = splx.BCOOLinearOperator(BCOO.fromdense(3.0 * jnp.eye(4)))
+
+    @jax.jit
+    def solve(refactor: jax.Array) -> object:
+        return conditional_update(solver.update, state, other, {}, refactor)
+
+    with pytest.raises(ValueError, match="same sparsity pattern"):
+        solve(jnp.array(True))
+    state.release()
 
 
 def test_select_pytree_selects_each_array_leaf(enable_x64: None) -> None:

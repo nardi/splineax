@@ -7,7 +7,8 @@ from __future__ import annotations
 
 import contextlib
 import warnings
-from typing import Any
+from types import ModuleType
+from typing import Any, cast
 
 import equinox as eqx
 import jax
@@ -19,10 +20,12 @@ from jax.experimental.sparse import BCOO, BCSR
 from jaxtyping import Array
 
 import splineax as splx
+import splineax._solvers.direct.cudss._solver as _solver_module
 from splineax import (
     BCOOLinearOperator,
     BCSRLinearOperator,
 )
+from splineax._solvers.direct._symbolic_analysis import SymbolicAnalysisOnly
 from splineax._solvers.direct.cudss._options import CuDSSReordering
 from splineax._solvers.direct.cudss._solver import CuDSS
 from splineax._solvers.direct.cudss._state import CuDSSState
@@ -597,6 +600,63 @@ class TestTransposeAndConjugate:
             "conj on a complex state should refactorize"
         )
         assert jnp.allclose(solution, _expected(jnp.asarray(COMPLEX_MATRIX).conj(), b))
+
+    def test_transpose_of_a_symbolic_state_analyzes_without_factorizing(
+        self,
+        fake_cudss: FakeCuDSS,
+    ) -> None:
+        """A transposed symbolic state is analyzed and not factorized.
+
+        `transpose` on a state from `init_symbolic` analyzes the transposed general
+        matrix once. It does not factorize the matrix, because the state has no values.
+        The new state has the `SymbolicAnalysisOnly` factorization.
+        """
+        operator = BCOOLinearOperator(BCOO.fromdense(SQUARE_MATRIX))
+        solver = CuDSS()
+        state = solver.init_symbolic(operator, {})
+        analyze_before = len(fake_cudss.analyze_calls)
+        transposed_state, _ = solver.transpose(state, {})
+        state.release()
+        transposed_state.release()
+        assert isinstance(transposed_state.factorization, SymbolicAnalysisOnly)
+        assert len(fake_cudss.analyze_calls) == analyze_before + 1
+        assert not fake_cudss.factorize_calls
+
+    def test_conjugate_solve_conjugates_the_right_hand_side_and_the_solution(
+        self,
+        fake_cudss: FakeCuDSS,
+    ) -> None:
+        """A conjugate solve conjugates the right-hand side and the solution.
+
+        `_cudss_solve` with `conjugate_solve` set conjugates the right-hand side before
+        the solve and the solution after the solve. The result equals the conjugate of
+        the dense solution for the conjugated right-hand side. This is the transposed
+        solve for a Hermitian matrix.
+        """
+        operator = BCOOLinearOperator(BCOO.fromdense(COMPLEX_MATRIX))
+        state = CuDSS().init(operator, {})
+        vector = jnp.array([1.0 + 1.0j, 2.0 + 0.0j, 3.0 - 1.0j, 2.0j])
+        # `FakeCuDSS` has the functions of the `spineax.cudss` module that the solve
+        # calls.
+        cudss = cast(ModuleType, fake_cudss)
+        solution = _solver_module._cudss_solve(cudss, state.token, vector, None, True)
+        state.release()
+        expected = jnp.conj(jnp.linalg.solve(COMPLEX_MATRIX, jnp.conj(vector)))
+        assert jnp.allclose(solution, expected, atol=1e-5)
+
+
+class TestRankAssumption:
+    """`CuDSS` assumes that an operator has full rank.
+
+    The method `assume_full_rank` reports this assumption.
+    """
+
+    def test_assume_full_rank_is_true(self, fake_cudss: FakeCuDSS) -> None:
+        """`CuDSS` assumes full rank.
+
+        `assume_full_rank` returns `True` for `CuDSS`.
+        """
+        assert CuDSS().assume_full_rank() is True
 
 
 class TestProfileRecords:

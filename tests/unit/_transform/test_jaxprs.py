@@ -126,3 +126,16 @@ def test_separate_constants_moves_the_constants_to_the_first_invars() -> None:
     assert jnp.allclose(values[0], constant)
     result = jax.core.eval_jaxpr(separated.jaxpr, [], values[0], jnp.ones(3))
     assert jnp.allclose(result[0], 1.0 + constant)
+
+
+def test_find_nested_jaxprs_returns_a_raw_jaxpr_in_a_tuple() -> None:
+    """A raw jaxpr in a tuple param is a nested jaxpr.
+
+    The test puts a `Jaxpr` that is not closed into a tuple param of an equation.
+    `find_nested_jaxprs` returns that `Jaxpr` as the only nested jaxpr, without a copy.
+    """
+    inner = make_jaxpr(lambda value: value + 1.0)(1.0).jaxpr
+    equation = make_jaxpr(lambda value: value * 2.0)(1.0).jaxpr.eqns[0]
+    nested = find_nested_jaxprs(equation.replace(params={"branches": (inner,)}))
+    assert len(nested) == 1
+    assert nested[0] is inner

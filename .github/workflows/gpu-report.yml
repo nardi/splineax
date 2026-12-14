@@ -1,0 +1,111 @@
+name: GPU report
+
+# The CPU tests cannot run the lines with the `gpu only` pragma. The Colab notebook
+# `notebooks/colab_gpu_tests.ipynb` runs the tests on a GPU and prints a report, which a
+# maintainer pastes into a comment on the pull request. This workflow sets the commit
+# status `gpu-report` of the head commit from that comment.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+  issue_comment:
+    types: [created, edited]
+
+permissions:
+  contents: read
+  pull-requests: read
+  statuses: write
+
+jobs:
+  gpu-report:
+    # A comment on an issue that is not a pull request has no report.
+    if: github.event_name == 'pull_request' || github.event.issue.pull_request
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the GPU coverage report
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const number =
+              context.eventName === "pull_request"
+                ? context.payload.pull_request.number
+                : context.payload.issue.number;
+            const { data: pull } = await github.rest.pulls.get({
+              owner,
+              repo,
+              pull_number: number,
+            });
+            const head = pull.head.sha;
+
+            // The fingerprint contains the git hashes of the paths that the tests
+            // depend on. A change to other paths, such as the docs, keeps a report valid.
+            const { data: tree } = await github.rest.git.getTree({
+              owner,
+              repo,
+              tree_sha: head,
+            });
+            const hashes = new Map(tree.tree.map((entry) => [entry.path, entry.sha]));
+            const fingerprint = ["src", "tests", "pyproject.toml", "uv.lock"]
+              .map((path) => `${path}:${hashes.get(path)}`)
+              .join(" ");
+
+            // Only a report from a user with write access to the repository counts.
+            const trusted = ["OWNER", "MEMBER", "COLLABORATOR"];
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              owner,
+              repo,
+              issue_number: number,
+              per_page: 100,
+            });
+            const reports = comments.filter(
+              (comment) =>
+                trusted.includes(comment.author_association) &&
+                comment.body.includes("<!-- splineax-gpu-report -->"),
+            );
+            const current = reports
+              .filter(
+                (comment) =>
+                  comment.body.match(/^Fingerprint: (.+)$/m)?.[1].trim() === fingerprint,
+              )
+              .sort((first, second) => first.updated_at.localeCompare(second.updated_at))
+              .at(-1);
+
+            // The "Details" link of the status opens the report, or the instructions
+            // in the README when no report is for the current code.
+            const instructions =
+              `https://github.com/${owner}/${repo}/blob/${head}/README.md#testing-on-a-gpu`;
+            let state = "failure";
+            let description;
+            if (reports.length === 0) {
+              description = "No GPU coverage report found. See Details for the steps.";
+            } else if (current === undefined) {
+              description =
+                "The GPU coverage report is for other code. See Details for the steps.";
+            } else if (/^Status: PASS$/m.test(current.body)) {
+              state = "success";
+              description = "The GPU coverage report passed.";
+            } else {
+              description = "The GPU coverage report failed.";
+            }
+            await github.rest.repos.createCommitStatus({
+              owner,
+              repo,
+              sha: head,
+              state,
+              context: "gpu-report",
+              description,
+              target_url: current?.html_url ?? instructions,
+            });
+
+            // The summary is shown on the page of the workflow run.
+            await core.summary
+              .addHeading("GPU coverage report", 2)
+              .addRaw(`${state}: ${description}`, true)
+              .addRaw(
+                "The CPU tests cannot run the lines with the `gpu only` pragma. Run " +
+                  "`notebooks/colab_gpu_tests.ipynb` on a GPU and paste the report " +
+                  "that it prints into a comment on the pull request.",
+                true,
+              )
+              .addLink("Instructions in the README", instructions)
+              .write();

@@ -9,6 +9,7 @@ import pytest
 import scipy.sparse
 from jax.experimental.sparse import BCOO, BCSR
 
+from splineax._operators import _sparse_formats
 from splineax._operators._bcoo import BCOOLinearOperator
 from splineax._operators._bcsr import BCSRLinearOperator
 from splineax._operators._sparse_formats import (
@@ -151,6 +152,22 @@ class TestSorting:
             indices_sorted=True,
         )
         assert sort_to_bcsr(BCSRLinearOperator(matrix), "Solver") is matrix
+
+    def test_sorted_matrix_emits_no_warning(self) -> None:
+        """A sorted matrix emits no sort warning.
+
+        `warn_if_unsorted` emits no warning for a `BCSR` matrix that has
+        `indices_sorted` set to true.
+        """
+        plain = BCSR.fromdense(SQUARE_MATRIX)
+        matrix = BCSR(
+            (plain.data, plain.indices, plain.indptr),
+            shape=plain.shape,
+            indices_sorted=True,
+        )
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            _sparse_formats.warn_if_unsorted(matrix, "Solver")
 
     def test_unsorted_matrix_is_sorted_with_a_warning(
         self,

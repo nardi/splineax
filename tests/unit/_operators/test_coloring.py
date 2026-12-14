@@ -1,5 +1,6 @@
 """Demonstrations for `splineax._operators._coloring`."""
 
+import dataclasses
 from typing import Literal
 
 import asdex
@@ -161,6 +162,17 @@ def test_symmetric_coloring_has_no_reusable_mode() -> None:
     assert symmetric.symmetric
     assert find_reusable_mode(symmetric) is None
     assert transpose_coloring(symmetric) is None
+
+
+def test_hessian_mode_coloring_has_no_reusable_mode() -> None:
+    """A coloring with a Hessian mode has no reusable mode.
+
+    `find_reusable_mode` returns `None` for a plain coloring with the asdex mode
+    `fwd_over_rev`. Only the modes `fwd` and `rev` can move to new entries.
+    """
+    coloring = create_wide_coloring("fwd")
+    hessian_coloring = dataclasses.replace(coloring, mode="fwd_over_rev")
+    assert find_reusable_mode(hessian_coloring) is None
 
 
 @pytest.mark.parametrize("mode", ["fwd", "rev"])

@@ -135,3 +135,34 @@ def test_keeps_the_records_of_a_solve_that_the_filter_rejects(
     operations = [record.operation for record in profile.records]
     assert operations.count("init") == 1
     assert operations.count("compute") == 1
+
+
+@pytest.mark.cpu_only
+def test_solve_inside_custom_linear_solve_raises() -> None:
+    """A solve inside a custom linear solve raises an error.
+
+    A function calls `jax.lax.custom_linear_solve` with a `KLU` solve inside its solve
+    function. The transform cannot thread the solver state through that primitive.
+    Calling the function from `thread_solver_state` raises a `NotImplementedError` that
+    names `custom_linear_solve`.
+    """
+    indices = BCOO.fromdense(create_matrix()).indices
+    tag = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
+
+    def function(data: jax.Array, right_hand_side: jax.Array) -> jax.Array:
+        def solve_with_splineax(matvec, vector: jax.Array) -> jax.Array:
+            operator = splx.BCOOLinearOperator(
+                BCOO((data, indices), shape=(3, 3)), tags=tag
+            )
+            return lx.linear_solve(operator, vector, splx.KLU()).value
+
+        return jax.lax.custom_linear_solve(
+            lambda vector: create_matrix() @ vector,
+            right_hand_side,
+            solve=solve_with_splineax,
+            transpose_solve=solve_with_splineax,
+        )
+
+    run = thread_solver_state(function)
+    with pytest.raises(NotImplementedError, match="custom_linear_solve"):
+        run(create_sparse_data(), create_first_right_hand_side())

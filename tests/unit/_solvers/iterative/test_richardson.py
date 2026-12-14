@@ -138,3 +138,89 @@ def test_refinement_exhausting_steps_still_records(enable_x64: None) -> None:
     steps = select_records(profile, "refine_step", "Richardson")
     assert [record.outputs["step"] for record in steps] == [1, 2, 3]
     assert select_records(profile, "refine_result")[0].outputs["converged"] is False
+
+
+class TestTransposeAndConjugate:
+    """`Richardson` transposes and conjugates its state.
+
+    The state contains the operator, and the options can contain a preconditioner.
+    """
+
+    def test_richardson_transpose_transposes_the_operator(
+        self, enable_x64: None
+    ) -> None:
+        """A transposed state has the transposed operator.
+
+        `transpose` of a `Richardson` state returns a state with the transposed
+        operator. Without a preconditioner, the returned options are empty.
+        """
+        matrix = jnp.asarray(SQUARE_MATRIX, dtype=jnp.float64)
+        solver = Richardson(rtol=1e-10, max_steps=50)
+        state = solver.init(lx.MatrixLinearOperator(matrix), {})
+        transposed_state, transposed_options = solver.transpose(state, {})
+        assert transposed_options == {}
+        assert jnp.allclose(transposed_state.operator.as_matrix(), matrix.T)
+
+    def test_richardson_transpose_transposes_the_preconditioner(
+        self, enable_x64: None
+    ) -> None:
+        """A transposed state has the transposed preconditioner.
+
+        `transpose` of a `Richardson` state transposes the `preconditioner` option. The
+        returned preconditioner has the transposed matrix of the old preconditioner.
+        """
+        matrix = jnp.asarray(SQUARE_MATRIX, dtype=jnp.float64)
+        preconditioner = jnp.asarray(create_float64_right_hand_side())
+        approximate_inverse = (
+            jnp.eye(4, dtype=jnp.float64) * 2.0
+            + jnp.outer(preconditioner, preconditioner) * 0.1
+        )
+        solver = Richardson(rtol=1e-10, max_steps=50)
+        state = solver.init(lx.MatrixLinearOperator(matrix), {})
+        options = {"preconditioner": lx.MatrixLinearOperator(approximate_inverse)}
+        _, transposed_options = solver.transpose(state, options)
+        assert jnp.allclose(
+            transposed_options["preconditioner"].as_matrix(), approximate_inverse.T
+        )
+
+    def test_richardson_conj_conjugates_the_operator_and_preconditioner(
+        self, enable_x64: None
+    ) -> None:
+        """A conjugated state has the conjugate operator and preconditioner.
+
+        `conj` of a `Richardson` state conjugates the operator and the `preconditioner`
+        option. The returned matrices equal the complex conjugates of the old matrices.
+        """
+        matrix = jnp.asarray(SQUARE_MATRIX, dtype=jnp.float64) * (1.0 + 2.0j)
+        approximate_inverse = jnp.eye(4, dtype=jnp.complex128) * (1.0 - 1.0j)
+        solver = Richardson(rtol=1e-10, max_steps=50)
+        state = solver.init(lx.MatrixLinearOperator(matrix), {})
+        options = {"preconditioner": lx.MatrixLinearOperator(approximate_inverse)}
+        conjugated_state, conjugated_options = solver.conj(state, options)
+        assert jnp.allclose(conjugated_state.operator.as_matrix(), jnp.conj(matrix))
+        assert jnp.allclose(
+            conjugated_options["preconditioner"].as_matrix(),
+            jnp.conj(approximate_inverse),
+        )
+
+    def test_richardson_conj_without_a_preconditioner_returns_no_options(
+        self, enable_x64: None
+    ) -> None:
+        """A conjugated state without a preconditioner has no options.
+
+        `conj` of a `Richardson` state returns a state with the conjugate operator. The
+        returned options are empty if the options have no preconditioner.
+        """
+        matrix = jnp.asarray(SQUARE_MATRIX, dtype=jnp.float64) * (1.0 + 2.0j)
+        solver = Richardson(rtol=1e-10, max_steps=50)
+        state = solver.init(lx.MatrixLinearOperator(matrix), {})
+        conjugated_state, conjugated_options = solver.conj(state, {})
+        assert conjugated_options == {}
+        assert jnp.allclose(conjugated_state.operator.as_matrix(), jnp.conj(matrix))
+
+    def test_richardson_assumes_a_full_rank_operator(self) -> None:
+        """`Richardson` assumes a full-rank operator.
+
+        `assume_full_rank` of `Richardson` returns `True`.
+        """
+        assert Richardson(rtol=1e-10, max_steps=50).assume_full_rank() is True

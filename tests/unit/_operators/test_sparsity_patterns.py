@@ -49,6 +49,7 @@ from ..conftest import (
     create_tagged_operator,
     select_content_tag,
 )
+from .conftest import WIDE_MATRIX
 
 MISSING_DIAGONAL = np.diag([1.0, 0.0, 2.0]) + np.eye(3, k=2) + np.eye(3, k=-2)
 
@@ -321,6 +322,18 @@ class TestTagCreation:
 
         create_traced_tag(BCOO.fromdense(BANDED_MATRIX))
 
+    def test_operator_without_a_tag_gets_an_identity_tag(self) -> None:
+        """An operator without a sparsity tag gets an identity tag.
+
+        `create_sparsity_pattern_tag` returns an `IdentitySparsityPatternTag` for a
+        `lineax.JacobianLinearOperator` without tags. The pattern of the operator is not
+        known.
+        """
+        operator = create_tagged_jacobian_operator(())
+        assert isinstance(
+            create_sparsity_pattern_tag(operator), IdentitySparsityPatternTag
+        )
+
     def test_existing_tag_is_returned_as_it_is(
         self,
     ) -> None:
@@ -472,4 +485,69 @@ class TestTransposedPatterns:
         unrelated_tag = select_content_tag(create_tagged_operator(TRIANGULAR_MATRIX))
         assert isinstance(
             compare_transposed_patterns(state_tag, unrelated_tag), NotTransposed
+        )
+
+    def test_patterns_of_other_shapes_do_not_match(self) -> None:
+        """Patterns of other shapes do not match.
+
+        `compare_transposed_patterns` returns `NotTransposed` for a square state tag and
+        the tag of a wide matrix. The shape of the wide tag is not the transposed shape
+        of the state tag.
+        """
+        state_tag = select_content_tag(create_tagged_operator(NONSYMMETRIC_MATRIX))
+        operator_tag = create_sparsity_pattern_tag(BCOO.fromdense(WIDE_MATRIX))
+        assert isinstance(operator_tag, ContentSparsityPatternTag)
+        assert isinstance(
+            compare_transposed_patterns(state_tag, operator_tag), NotTransposed
+        )
+
+    def test_repeated_entries_do_not_match(self) -> None:
+        """A pattern with a repeated entry does not match.
+
+        `compare_transposed_patterns` returns `NotTransposed` when the operator tag
+        contains the entry `(0, 0)` twice. The entries cannot be matched to the entries
+        of the state tag by position.
+        """
+        state_tag = ContentSparsityPatternTag(np.array([[0, 0], [1, 1]]), (2, 2))
+        operator_tag = ContentSparsityPatternTag(np.array([[0, 0], [0, 0]]), (2, 2))
+        assert isinstance(
+            compare_transposed_patterns(state_tag, operator_tag), NotTransposed
+        )
+
+    def test_other_entries_do_not_match(self) -> None:
+        """A pattern with other entries does not match.
+
+        `compare_transposed_patterns` returns `NotTransposed` for two content tags of
+        the same shape and the same number of entries. The state entry `(1, 1)` has no
+        matching entry in the operator tag.
+        """
+        state_tag = ContentSparsityPatternTag(np.array([[0, 0], [1, 1]]), (2, 2))
+        operator_tag = ContentSparsityPatternTag(np.array([[0, 0], [0, 1]]), (2, 2))
+        assert isinstance(
+            compare_transposed_patterns(state_tag, operator_tag), NotTransposed
+        )
+
+    def test_state_tag_of_another_kind_does_not_match(self) -> None:
+        """A state tag of another kind does not match.
+
+        `compare_transposed_patterns` returns `NotTransposed` when the state tag is a
+        string. Only a content tag and an identity tag can describe the pattern of a
+        state.
+        """
+        operator_tag = select_content_tag(create_tagged_operator(NONSYMMETRIC_MATRIX))
+        assert isinstance(
+            compare_transposed_patterns("not a tag", operator_tag), NotTransposed
+        )
+
+    def test_identity_state_tag_does_not_match_a_content_tag(self) -> None:
+        """An identity state tag does not match a content tag.
+
+        `compare_transposed_patterns` returns `NotTransposed` for an
+        `IdentitySparsityPatternTag` as state tag and a `ContentSparsityPatternTag` as
+        operator tag. The identity tag has no entries to compare.
+        """
+        operator_tag = select_content_tag(create_tagged_operator(NONSYMMETRIC_MATRIX))
+        assert isinstance(
+            compare_transposed_patterns(create_sparsity_pattern_tag(), operator_tag),
+            NotTransposed,
         )

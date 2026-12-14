@@ -40,6 +40,8 @@ from splineax._solvers.direct import KLUState, is_cudss_available, is_pardiso_av
 from splineax._solvers.hybrid import HybridState
 
 from ..conftest import (
+    COMPLEX_MATRIX,
+    COMPLEX_RIGHT_HAND_SIDE,
     INDEFINITE_MATRIX,
     RIGHT_HAND_SIDE,
     SQUARE_MATRIX,
@@ -138,6 +140,42 @@ class TestSolve:
             assert isinstance(Pardiso(), SparseLinearSolver)
         if is_cudss_available():
             assert isinstance(CuDSS(), SparseLinearSolver)
+
+
+class TestConjugate:
+    """`AutoSparseLinearSolver` conjugates a state.
+
+    The conjugated state belongs to the selected solver and solves with the conjugate of
+    the operator.
+    """
+
+    @pytest.mark.cpu_only
+    @pytest.mark.parametrize("iterative", [False, True])
+    def test_auto_conj_solves_with_the_conjugated_operator(
+        self, iterative: bool, enable_x64: None
+    ) -> None:
+        """A conjugated state solves with the conjugate operator.
+
+        `conj` of `AutoSparseLinearSolver` returns a state and options for the operator
+        `conj(A)`. The test runs with `iterative` set to `False` and to `True`. The
+        solution from `compute` matches the dense solution of `conj(A)` with an absolute
+        tolerance of `1e-5`.
+        """
+        complex_matrix = COMPLEX_MATRIX.astype(jnp.complex128)
+        right_hand_side = COMPLEX_RIGHT_HAND_SIDE.astype(jnp.complex128)
+        operator = splx.BCOOLinearOperator(BCOO.fromdense(complex_matrix))
+        solver = AutoSparseLinearSolver(iterative=iterative)
+        state = solver.init(operator, {})
+        conjugated_state, conjugated_options = solver.conj(state, {})
+        solution = solver.compute(
+            conjugated_state, right_hand_side, conjugated_options
+        )[0]
+        conjugated_state.release()
+        state.release()
+        expected = np.linalg.solve(
+            np.conj(np.asarray(complex_matrix)), np.asarray(right_hand_side)
+        )
+        assert jnp.allclose(solution, expected, atol=1e-5)
 
 
 class TestCpuDispatch:

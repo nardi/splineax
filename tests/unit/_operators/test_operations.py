@@ -292,6 +292,17 @@ class TestLineaxFunctions:
         operator = make_operator(SQUARE_MATRIX, tags=lx.symmetric_tag)
         assert lx.is_symmetric(operator) is True
 
+    def test_tridiagonal_tag_drives_is_tridiagonal(
+        self, make_operator: OperatorFactory
+    ) -> None:
+        """A tridiagonal tag makes the operator tridiagonal.
+
+        An operator with `lineax.tridiagonal_tag` makes `lineax.is_tridiagonal` return
+        `True`.
+        """
+        operator = make_operator(SQUARE_MATRIX, tags=lx.tridiagonal_tag)
+        assert lx.is_tridiagonal(operator) is True
+
     def test_diagonal_extraction_matches_dense(
         self, make_operator: OperatorFactory
     ) -> None:

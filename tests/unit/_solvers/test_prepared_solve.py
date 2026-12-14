@@ -4,13 +4,17 @@ from __future__ import annotations
 
 import jax.numpy as jnp
 import lineax as lx
+import pytest
+from jax.experimental.sparse import BCOO
 
 import splineax as splx
+import splineax._solvers._prepared_solve as _prepared_solve_module
 from splineax._solvers._prepared_solve import (
     solve_factorization,
     solve_prepared_tangent,
     update_then_compute,
 )
+from splineax._solvers.direct import KLUState
 
 from ..conftest import RIGHT_HAND_SIDE, SQUARE_MATRIX
 from .conftest import EXPECTED_SOLUTION, create_shared_pattern_operators
@@ -98,3 +102,23 @@ def test_update_and_compute_matches_update_then_solve(
     assert result == lx.RESULTS.successful
     assert jnp.allclose(solution, new_expected, atol=1e-5)
     assert jnp.allclose(again, new_expected, atol=1e-5)
+
+
+@pytest.mark.cpu_only
+def test_profiled_solver_forwards_to_the_wrapped_solver(enable_x64: None) -> None:
+    """A profiled solver forwards its calls to the wrapped solver.
+
+    `_ProfiledSolver` contains a `KLU` solver. Its `init` and `conj` calls return a
+    `KLUState` and its `assume_full_rank` call returns `True`. The options from `conj`
+    are empty.
+    """
+    operator = splx.BCOOLinearOperator(BCOO.fromdense(SQUARE_MATRIX))
+    profiled = _prepared_solve_module._ProfiledSolver(solver=splx.KLU())
+    state = profiled.init(operator, {})
+    assert isinstance(state, KLUState)
+    conjugated_state, conjugated_options = profiled.conj(state, {})
+    assert isinstance(conjugated_state, KLUState)
+    assert conjugated_options == {}
+    assert profiled.assume_full_rank() is True
+    conjugated_state.release()
+    state.release()

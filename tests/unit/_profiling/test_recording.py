@@ -141,6 +141,38 @@ class TestRecordOperation:
             2.0,
         ]
 
+    def test_record_operation_records_a_list_for_several_elements(
+        self,
+    ) -> None:
+        """A runtime value with several elements is recorded as a list.
+
+        `record_operation` converts a value in `dynamic` that has three elements into a
+        Python list of numbers. The record contains the list `[0.0, 1.0, 2.0]`.
+        """
+        profile = splx.create_solve_profile()
+        with profile:
+            result = record_operation(
+                jnp.zeros(()), "probe", dynamic={"values": jnp.arange(3.0)}
+            )
+            jax.block_until_ready(result)
+        assert profile.records[0].outputs["values"] == [0.0, 1.0, 2.0]
+
+    def test_record_operation_without_arrays_records_nothing(
+        self,
+    ) -> None:
+        """A carrier without arrays adds no record.
+
+        `record_operation` returns a carrier that contains no array leaf unchanged. This
+        holds when a profile is active. The profile contains no record, because a record
+        needs an array to depend on.
+        """
+        carrier = {"label": "text"}
+        profile = splx.create_solve_profile()
+        with profile:
+            result = record_operation(carrier, "probe")
+        assert result is carrier
+        assert profile.records == []
+
 
 class TestRecordEvent:
     """`record_event` writes an event to the active profile.

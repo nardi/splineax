@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import cast
+
 import jax
 import jax.numpy as jnp
 import lineax as lx
@@ -9,6 +11,8 @@ import numpy as np
 import pytest
 from jax import make_jaxpr
 from jax.experimental.sparse import BCOO
+from jax.extend.core import Jaxpr, JaxprEqn
+from jaxtyping import PyTree
 
 import splineax as splx
 from splineax._transform._equations import (
@@ -27,8 +31,10 @@ from splineax._transform._equations import (
     reconstruct_solve_arguments,
 )
 from splineax._transform._interpreter import StateThreadingInterpreter
+from splineax._transform._jaxprs import find_nested_jaxprs
 from splineax._transform._solver_state import NoSolverState, ThreadedSolverState
 
+from .._solvers.jacobi_solver import JacobiSolver, JacobiState
 from .conftest import (
     DENSE_MATRIX,
     create_first_right_hand_side,
@@ -234,6 +240,131 @@ class TestEquationInspection:
         substitutions = find_state_substitutions(solve_equation, state)
         assert set(substitutions) <= set(solve_equation.invars)
         assert find_state_substitutions(solve_equation, None) == {}
+
+
+_TAG = splx.create_sparsity_pattern_tag(BCOO.fromdense(create_matrix()))
+"""The sparsity pattern tag of the test matrix."""
+
+_INDICES = create_sparse_indices()
+"""The indices of the sparse test matrix."""
+
+
+def _solve_with_state(
+    data: jax.Array, right_hand_side: jax.Array
+) -> tuple[jax.Array, PyTree]:
+    """Solve with `KLU`, and return the solution value and the solver state."""
+    operator = splx.BCOOLinearOperator(BCOO((data, _INDICES), shape=(3, 3)), tags=_TAG)
+    solution, state = splx.linear_solve(operator, right_hand_side, splx.KLU())
+    return solution.value, state
+
+
+def _find_solve_equation(jaxpr: Jaxpr) -> JaxprEqn | None:
+    """Return the first `linear_solve_p` equation in a jaxpr, including nested ones."""
+    for equation in jaxpr.eqns:
+        solve_equation = find_linear_solve_equation(equation)
+        if solve_equation is not None:
+            return solve_equation
+        for nested in find_nested_jaxprs(equation):
+            found = _find_solve_equation(nested)
+            if found is not None:
+                return found
+    return None
+
+
+def _create_solve_equation_and_state() -> tuple[JaxprEqn, PyTree]:
+    """Return the `linear_solve_p` equation of a `KLU` solve and its concrete state."""
+    jaxpr = jax.make_jaxpr(lambda data, rhs: _solve_with_state(data, rhs)[0])(
+        create_sparse_data(), create_first_right_hand_side()
+    )
+    _, state = _solve_with_state(create_sparse_data(), create_first_right_hand_side())
+    solve_equation = _find_solve_equation(jaxpr.jaxpr)
+    assert solve_equation is not None
+    return solve_equation, state
+
+
+class TestStateSubstitutions:
+    """A new state replaces only the operands that fit.
+
+    `find_state_substitutions` returns an empty map when a leaf of the new state does
+    not fit its operand in the solve equation. It leaves out an operand that the solve
+    reads twice and a leaf that is static in the equation.
+    """
+
+    def test_state_with_a_python_leaf_gives_no_substitutions(
+        self,
+    ) -> None:
+        """A state with a leaf that is no array gives no substitutions.
+
+        The new state has the same structure as the state of a `KLU` solve, but each
+        leaf is the Python float `0.0`. `find_state_substitutions` returns an empty map.
+        """
+        equation, state = _create_solve_equation_and_state()
+        new_state = jax.tree_util.tree_map(lambda leaf: 0.0, state)
+        assert find_state_substitutions(equation, new_state) == {}
+
+    def test_state_leaf_with_another_shape_gives_no_substitutions(
+        self,
+    ) -> None:
+        """A state leaf with another shape gives no substitutions.
+
+        Each leaf of the new state has an extra axis of size 2, so it differs in shape
+        from the operands of a `KLU` solve equation. `find_state_substitutions` returns
+        an empty map.
+        """
+        equation, state = _create_solve_equation_and_state()
+        new_state = jax.tree_util.tree_map(
+            lambda leaf: jnp.zeros(leaf.shape + (2,), leaf.dtype), state
+        )
+        assert find_state_substitutions(equation, new_state) == {}
+
+    def test_operand_read_twice_is_not_substituted(
+        self,
+    ) -> None:
+        """An operand that the solve reads twice is not substituted.
+
+        The test replaces the state operand at position 3 of a `KLU` solve equation with
+        the operator operand at position 1, so the equation reads that operand twice.
+        The map from `find_state_substitutions` has no entry for it.
+        """
+        equation, state = _create_solve_equation_and_state()
+        invars = list(equation.invars)
+        # The state leaf at position 3 reads the same var as the operator operand at 1.
+        invars[3] = equation.invars[1]
+        duplicated = equation.replace(invars=invars)
+        substitutions = find_state_substitutions(duplicated, state)
+        assert equation.invars[1] not in substitutions
+
+    def test_static_state_leaf_is_not_substituted(
+        self,
+    ) -> None:
+        """A static state leaf gets no substitution.
+
+        A `JacobiState` has a Python float as its diagonal, which the solve equation
+        keeps static. For a new state with a Python float diagonal,
+        `find_state_substitutions` maps only the array leaf. The map has one entry, and
+        its value is the new matrix.
+        """
+        operator = lx.MatrixLinearOperator(2.0 * jnp.eye(3))
+        # The field annotation requires an array, so the cast hides the Python float
+        # from the type check.
+        state = JacobiState(
+            cast(jax.Array, 2.0), lx.MatrixLinearOperator(3.0 * jnp.eye(3))
+        )
+        jaxpr = jax.make_jaxpr(
+            lambda vector: (
+                lx.linear_solve(operator, vector, JacobiSolver(), state=state).value
+            )
+        )(jnp.ones(3))
+        equation = _find_solve_equation(jaxpr.jaxpr)
+        assert equation is not None
+        new_matrix = 5.0 * jnp.eye(3)
+        # The new state also has a Python float as its diagonal.
+        new_state = JacobiState(
+            cast(jax.Array, 4.0), lx.MatrixLinearOperator(new_matrix)
+        )
+        substitutions = find_state_substitutions(equation, new_state)
+        assert len(substitutions) == 1
+        assert next(iter(substitutions.values())) is new_matrix
 
 
 class TestRebinding:
