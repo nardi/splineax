@@ -12,6 +12,8 @@ from typing import Self, cast
 
 import jax
 
+__all__ = ["Singleton"]
+
 _instances: dict[type, "Singleton"] = {}
 
 

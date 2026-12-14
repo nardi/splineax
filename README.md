@@ -92,6 +92,13 @@ the main branch (or another if you specify it), installs the locked environment 
 run can be manually started as `uv run --python 3.12 --extra cudss pytest tests`. On a
 GPU, the tests marked `cpu_only` skip, since they solve through `KLU` or `Pardiso`.
 
+## Code conventions
+
+The code follows the [Presentable Modules convention](https://github.com/nardi/presmod).
+Each module lists its public interface in `__all__`, and its test file demonstrates each
+name in that list. Run `uvx presmod check` to check the convention, and `uvx presmod
+show splineax._solvers.direct._klu` to print the poster for a module.
+
 ## Documentation
 
 Build the docs locally with `uv run zensical serve`, or view the [user guide and API

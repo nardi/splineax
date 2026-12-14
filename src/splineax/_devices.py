@@ -13,6 +13,8 @@ import jax
 import jax.numpy as jnp
 from jaxtyping import Array, PyTree
 
+__all__ = ["ensure_device_platform", "is_cuda_backend_available"]
+
 _ArgumentsT = TypeVar("_ArgumentsT", bound=PyTree[Array])
 
 

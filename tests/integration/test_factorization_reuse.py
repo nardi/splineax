@@ -276,7 +276,15 @@ def _assert_full_reuse(reuse: _Reuse, context: str) -> None:
 
 @pytest.mark.cpu_only
 def test_two_matrix_solve_reuses_analysis_eagerly() -> None:
-    """Two matrices with one pattern analyze once and refactorize once."""
+    """Two matrices with one pattern reuse the analysis eagerly.
+
+    Two matrices with one pattern analyze once and refactorize once. The solutions match
+    a dense reference with an absolute tolerance of 1e-10. The profile records one
+    analysis, one factor for the first matrix, one refactor for the second matrix and
+    two triangular solves. The second `update` is recorded as a reuse. Each call
+    finishes before the next, so the refactor cannot overtake the first solve and
+    nothing is rebuilt.
+    """
     fn = _explicit_two_matrix_fn(_tag(), splx.KLU())
     (x1, x2), reuse = _profile_reuse(fn, _values(), _values2(), _b1(), _b2())
     expected = _dense_reference(_values(), _values2())
@@ -296,7 +304,14 @@ def test_two_matrix_solve_reuses_analysis_eagerly() -> None:
 
 @pytest.mark.cpu_only
 def test_two_matrix_solve_reuses_analysis_under_jit() -> None:
-    """The same reuse holds when the whole two-solve function is JIT-compiled."""
+    """The analysis reuse also holds under `jax.jit`.
+
+    The same reuse holds when the whole two-solve function is JIT-compiled. The profile
+    records one analysis, one factor, one refactor, two solves and one reused `update`.
+    The solutions match a dense reference with an absolute tolerance of 1e-10. The
+    entangled `track` orders the solve before the next refactor in one compiled program.
+    The handle never goes stale, so a warm call rebuilds nothing.
+    """
     fn = jax.jit(_explicit_two_matrix_fn(_tag(), splx.KLU()))
     (x1, x2), reuse = _profile_reuse(fn, _values(), _values2(), _b1(), _b2())
     expected = _dense_reference(_values(), _values2())
@@ -354,11 +369,13 @@ def _assert_derivatives_match(got: object, want: object, name: str) -> None:
 @pytest.mark.cpu_only
 @pytest.mark.parametrize("wrt", ["values", "vectors"])
 def test_first_and_second_order_derivatives_are_correct(wrt: str) -> None:
-    """Every derivative of the two-solve function matches the plain lineax function.
+    """Derivatives of the two-solve function are correct.
 
-    Both are jitted. Where the combination is supported, the derivative is also checked
-    against a dense `numpy` reference: forward mode pushes the analytic tangent through
-    both solves, so the first-order Jacobians are exact.
+    Every derivative of the two-solve function matches the derivative of the plain
+    function. Both are jitted. The derivatives are `jax.jacfwd` and `jax.jacrev` and the
+    four second-order compositions of them. The test differentiates with respect to the
+    values and with respect to the vectors. It skips reverse over forward with respect
+    to the values, which is the expected failure in the next test.
     """
     tag = _tag()
     plain = _two_matrix_fn(tag, splx.KLU())
@@ -383,7 +400,13 @@ def test_first_and_second_order_derivatives_are_correct(wrt: str) -> None:
     strict=True,
 )
 def test_second_order_jacrev_of_jacfwd_wrt_values() -> None:
-    """A reverse-over-forward Hessian with respect to the values hits a lineax limit."""
+    """Reverse over forward with respect to the values is a known limit.
+
+    A reverse-over-forward Hessian with respect to the values hits a limit of lineax.
+    `jax.jacrev` over `jax.jacfwd` through a sparse-operator JVP raises a cotangent
+    shape mismatch in the tangent linear operator of lineax. The limit is also present
+    without the stateful threading. The test is a strict expected failure.
+    """
     explicit = _explicit_two_matrix_fn(_tag(), splx.KLU())
     derivatives = _derivative_suite(explicit, "values")
     derivatives["jacrev_jacfwd"](_values(), _values2())
@@ -392,7 +415,17 @@ def test_second_order_jacrev_of_jacfwd_wrt_values() -> None:
 @pytest.mark.cpu_only
 @pytest.mark.parametrize("wrt", ["values", "vectors"])
 def test_derivatives_reuse_the_shared_analysis(wrt: str) -> None:
-    """Each derivative's compiled program performs one analyze, factor, and refactor."""
+    """Derivatives reuse the shared analysis.
+
+    The compiled program of each derivative performs one analyze, one factor and one
+    refactor. A reverse-mode derivative reuses the same factorization for its transposed
+    solve and never analyzes again. After a warm-up call, a derivative rebuilds nothing,
+    except for a forward-mode tangent on the values. There the tangent solve from the
+    custom JVP rule of `linear_solve` uses the handle of the primal solve. Only the
+    primal solution is tracked, so exactly one superseded rebuild occurs. These
+    derivatives are `jax.jacfwd`, forward over forward, reverse over reverse and forward
+    over reverse.
+    """
     explicit = _explicit_two_matrix_fn(_tag(), splx.KLU())
     args = (_values(), _values2()) if wrt == "values" else (_b1(), _b2())
     derivatives = _derivative_suite(explicit, wrt)
@@ -428,10 +461,13 @@ def test_derivatives_reuse_the_shared_analysis(wrt: str) -> None:
 
 @pytest.mark.cpu_only
 def test_transform_reuses_as_much_as_the_explicit_threading() -> None:
-    """The stateful transform matches the hand-threaded function's factorization reuse.
+    """The transform reuses as much as the hand-threaded function.
 
-    Checked on the primal two-solve function, profiled, since the derivative reuse is
-    already covered above and the transform threads the same `update` calls.
+    `thread_solver_state` applied to the plain two-solve function gives the same profile
+    as the hand-threaded function. The transform threads one state through both solves,
+    as the explicit version does by hand. The profiles are equal in every factorization
+    step. In an eager run neither function rebuilds a factorization. The test profiles
+    only the primal function, because the tests above cover the derivative reuse.
     """
     tag = _tag()
     plain = _two_matrix_fn(tag, splx.KLU())
@@ -454,11 +490,13 @@ def test_transform_reuses_as_much_as_the_explicit_threading() -> None:
 
 @pytest.mark.cpu_only
 def test_batched_transform_keeps_the_reuse_branch() -> None:
-    """A batch of second matrices keeps one `cond` per reuse and solves every index.
+    """A batched transform keeps the reuse branch.
 
-    The reuse check reads the status and condition at every index. A predicate left
-    batched would turn the `cond` into a select that factors afresh at every index,
-    which removes the `cond` from the jaxpr.
+    A batch of second matrices keeps one `cond` per reuse and solves every index. The
+    reuse check reads the status and condition at every index. A predicate left batched
+    would turn the `cond` into a select that factors afresh at every index. This removes
+    the `cond` from the jaxpr. The test compares the `cond` count under `jax.vmap` with
+    the count of a single call and checks each solution against a dense reference.
     """
     transformed = splx.thread_solver_state(_two_matrix_fn(_tag(), splx.KLU()))
     values1, values2, b1, b2 = _args()
@@ -485,12 +523,15 @@ def test_batched_transform_keeps_the_reuse_branch() -> None:
 
 @pytest.mark.cpu_only
 def test_transform_before_or_after_the_derivative_agrees() -> None:
-    """Differentiating the transform and transforming the derivative agree, both jitted.
+    """The transform gives the same values before or after a derivative.
 
-    If the transform is applied after the derivative, it threads a state through the
-    solves of the derivative. If the transform is applied before, the derivative
-    differentiates through the threaded solves. Both orders give the same derivative
-    values.
+    If `thread_solver_state` is applied after the derivative, it threads a state through
+    the solves of the derivative. If it is applied before, the derivative differentiates
+    through the threaded solves. Both jitted orders give the same derivative values. The
+    transform-first order has one analyze, one factor and one refactor in its compiled
+    program. After a warm-up call neither order rebuilds a factorization. The
+    transform-after order has at least one analyze, so a change in either order is
+    found.
     """
     tag = _tag()
     plain = _two_matrix_fn(tag, splx.KLU())
@@ -536,7 +577,12 @@ def test_transform_before_or_after_the_derivative_agrees() -> None:
 
 @pytest.mark.cpu_only
 def test_transformed_function_matches_plain_values() -> None:
-    """The transformed function returns the plain function's solutions."""
+    """The transformed function returns the plain solutions.
+
+    The function that `thread_solver_state` returns gives the same two solutions as the
+    plain two-solve function. The test compares both solutions with an absolute
+    tolerance of 1e-10.
+    """
     tag = _tag()
     plain = _two_matrix_fn(tag, splx.KLU())
     transformed = splx.thread_solver_state(plain)

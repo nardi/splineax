@@ -68,3 +68,25 @@ select = ["E4", "E7", "E9", "F", "I"]
 [tool.ruff.lint.per-file-ignores]
 "src/splineax/**/__init__.py" = ["F401"]
 "src/splineax/__init__.py" = ["F401"]
+# These modules only re-export names, partly under `typing.TYPE_CHECKING`.
+"src/splineax/operators.py" = ["F401"]
+"src/splineax/solvers.py" = ["F401"]
+
+[tool.presmod]
+test-root = "tests/unit"
+
+[tool.presmod.lint]
+# Integration tests and test helpers do not belong to one source module.
+exclude = ["tests/integration/**", "tests/fake_cudss.py", "tests/unit/_solvers/jacobi_solver.py"]
+
+[tool.presmod.lint.rules]
+# The rules below are warnings by default. CI fails on each of them.
+PM008 = "error"
+PM009 = "error"
+PM010 = "error"
+PM012 = "error"
+PM013 = "error"
+PM015 = "error"
+PM017 = "error"
+PM018 = "error"
+PM019 = "error"

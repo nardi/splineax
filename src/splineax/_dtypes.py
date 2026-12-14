@@ -8,6 +8,8 @@ both packages import it.
 import jax.numpy as jnp
 import numpy as np
 
+__all__ = ["is_complex_dtype"]
+
 
 def is_complex_dtype(dtype: np.dtype | type[np.generic]) -> bool:
     """Return whether `dtype` is a complex floating point dtype."""
