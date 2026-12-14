@@ -7,7 +7,7 @@ factorization reuse counters. It is in a separate module, because
 """
 
 import dataclasses
-from typing import Generic, Self, TypeVar
+from typing import Generic, Self, TypeVar, assert_never
 
 import equinox as eqx
 import jax.numpy as jnp
@@ -19,6 +19,7 @@ from lineax import (
 from splineax._operators import prepare_solver_state_operator
 from splineax._solvers._diagnostics import SolverDiagnostics
 from splineax._solvers._protocols import SolutionTrackingSolverState
+from splineax._solvers.direct import SymbolicAnalysisOnly
 
 __all__ = ["HybridState", "create_initial_hybrid_state", "DirectStateT"]
 
@@ -30,14 +31,16 @@ class HybridState(eqx.Module, Generic[DirectStateT]):
     """The solver state that `HybridDirectIterative` uses.
 
     It contains the solver state that the direct solver uses, the current operator and
-    the factorization reuse counters. A state from `init_symbolic` has no operator, so a
-    solve needs an `update` with an operator first.
+    the factorization reuse counters. A state from `init_symbolic` has
+    `SymbolicAnalysisOnly` as its operator, so a solve needs an `update` with an
+    operator first.
     """
 
     inner_state: DirectStateT
     """The solver state that the direct solver uses. Its factorization can be stale."""
-    operator: AbstractLinearOperator | None
-    """The current operator, or `None` if the state has no matrix values."""
+    operator: SymbolicAnalysisOnly | AbstractLinearOperator
+    """The current operator, or `SymbolicAnalysisOnly` if the state has no matrix
+    values."""
     stale: Bool[Array, ""]
     """Whether the factorization is for an earlier operator."""
     reuses: Integer[Array, ""]
@@ -83,12 +86,20 @@ class HybridState(eqx.Module, Generic[DirectStateT]):
 
 
 def create_initial_hybrid_state(
-    inner_state: DirectStateT, operator: AbstractLinearOperator | None
+    inner_state: DirectStateT,
+    operator: SymbolicAnalysisOnly | AbstractLinearOperator,
 ) -> HybridState[DirectStateT]:
     """Return a state with `inner_state`, whose factorization is for `operator`."""
+    match operator:
+        case SymbolicAnalysisOnly():
+            state_operator = operator
+        case AbstractLinearOperator():
+            state_operator = prepare_solver_state_operator(operator)
+        case _:
+            assert_never(operator)
     return HybridState(
         inner_state,
-        None if operator is None else prepare_solver_state_operator(operator),
+        state_operator,
         jnp.array(False),
         jnp.array(0, dtype=jnp.int32),
         jnp.array(False),

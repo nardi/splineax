@@ -14,6 +14,7 @@ from splineax._operators import PerformanceWarning as PerformanceWarning
 from splineax._operators import sparse_indices_sorted as sparse_indices_sorted
 
 from ._auto import AutoSparseLinearSolver as AutoSparseLinearSolver
+from ._diagnostics import NotReported as NotReported
 from ._diagnostics import SolverDiagnostics as SolverDiagnostics
 from ._linear_solve import linear_solve as linear_solve
 from ._prepared_solve import solve_factorization as solve_factorization
@@ -21,7 +22,6 @@ from ._prepared_solve import solve_prepared_tangent as solve_prepared_tangent
 from ._protocols import SolutionTrackingSolverState as SolutionTrackingSolverState
 from ._protocols import SparseLinearSolver as SparseLinearSolver
 from ._protocols import StatefulSolver as StatefulSolver
-from ._protocols import TrackableState as TrackableState
 from ._tangents import create_zero_tangent_array as create_zero_tangent_array
 from .direct import KLU as KLU
 from .direct import CuDSS as CuDSS
@@ -31,6 +31,7 @@ from .direct import CuDSSReordering as CuDSSReordering
 from .direct import Pardiso as Pardiso
 from .direct import Spsolve as Spsolve
 from .direct import SpsolveReordering as SpsolveReordering
+from .direct import SymbolicAnalysisOnly as SymbolicAnalysisOnly
 from .hybrid import FactorizationReuseOptions as FactorizationReuseOptions
 from .hybrid import HybridDirectIterative as HybridDirectIterative
 from .hybrid import HybridSettings as HybridSettings
@@ -49,6 +50,7 @@ __all__ = [
     "PerformanceWarning",
     "sparse_indices_sorted",
     "AutoSparseLinearSolver",
+    "NotReported",
     "SolverDiagnostics",
     "linear_solve",
     "solve_factorization",
@@ -56,7 +58,6 @@ __all__ = [
     "SolutionTrackingSolverState",
     "SparseLinearSolver",
     "StatefulSolver",
-    "TrackableState",
     "create_zero_tangent_array",
     "KLU",
     "CuDSS",
@@ -66,6 +67,7 @@ __all__ = [
     "Pardiso",
     "Spsolve",
     "SpsolveReordering",
+    "SymbolicAnalysisOnly",
     "FactorizationReuseOptions",
     "HybridDirectIterative",
     "HybridSettings",

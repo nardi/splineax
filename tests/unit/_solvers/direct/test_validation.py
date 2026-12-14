@@ -64,15 +64,11 @@ def test_a_numeric_factorization_is_returned_as_it_is() -> None:
     assert check_numeric_factorization(factorization, "Stub") is factorization
 
 
-@pytest.mark.parametrize("factorization", [SymbolicAnalysisOnly(), None])
-def test_a_state_without_matrix_values_raises_an_error(
-    factorization: SymbolicAnalysisOnly | None,
-) -> None:
+def test_a_state_without_matrix_values_raises_an_error() -> None:
     """A state without matrix values raises an error.
 
-    `check_numeric_factorization` raises `ValueError` for a state without values. A
-    symbolic-only state and the `None` of a hybrid state have no matrix values, so the
-    message asks for an `update` with an operator.
+    `check_numeric_factorization` raises `ValueError` for a symbolic-only state. The
+    state has no matrix values, so the message asks for an `update` with an operator.
     """
     with pytest.raises(ValueError, match="cannot solve with a symbolic-only state"):
-        check_numeric_factorization(factorization, "Stub")
+        check_numeric_factorization(SymbolicAnalysisOnly(), "Stub")

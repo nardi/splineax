@@ -2,8 +2,8 @@
 
 A direct solver factorizes the matrix and solves with the factors. Each direct solver
 calls a native library through a JAX extension. The steps that more than one direct
-solver uses, such as symbolic analysis reuse, are in separate modules in this package. The package
-re-exports the functions that `hybrid` uses, and the solver states that
+solver uses, such as symbolic analysis reuse, are in separate modules in this package.
+The package re-exports the functions that `hybrid` uses, and the solver states that
 `AutoSparseLinearSolver` uses.
 """
 
@@ -15,6 +15,7 @@ from ._pardiso import is_pardiso_available as is_pardiso_available
 from ._spsolve import Spsolve as Spsolve
 from ._spsolve import SpsolveReordering as SpsolveReordering
 from ._spsolve import SpsolveState as SpsolveState
+from ._symbolic_analysis import SymbolicAnalysisOnly as SymbolicAnalysisOnly
 from ._symbolic_analysis import SymbolicAnalysisReusable as SymbolicAnalysisReusable
 from ._symbolic_analysis import (
     check_symbolic_analysis_reuse as check_symbolic_analysis_reuse,
@@ -36,6 +37,7 @@ __all__ = [
     "Spsolve",
     "SpsolveReordering",
     "SpsolveState",
+    "SymbolicAnalysisOnly",
     "SymbolicAnalysisReusable",
     "check_symbolic_analysis_reuse",
     "check_numeric_factorization",

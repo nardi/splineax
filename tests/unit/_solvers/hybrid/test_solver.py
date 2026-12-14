@@ -492,7 +492,7 @@ class TestTransposeAndConjugate:
         state = solver.init(operator, {})
         conjugated, conjugated_options = solver.conj(state, {})
         assert conjugated_options == {}
-        assert conjugated.operator is not None
+        assert isinstance(conjugated.operator, lx.AbstractLinearOperator)
         assert jnp.allclose(conjugated.operator.as_matrix(), jnp.conj(complex_matrix))
         vector = RIGHT_HAND_SIDE.astype(jnp.complex128)
         solution, result, _ = solver.compute(conjugated, vector, {})
@@ -508,14 +508,29 @@ class TestTransposeAndConjugate:
     ) -> None:
         """A transposed symbolic state has no operator.
 
-        `transpose` of a state from `init_symbolic` keeps the state without an operator.
-        The transposed state has the `transposed` flag set.
+        `transpose` of a state from `init_symbolic` keeps `SymbolicAnalysisOnly` as the
+        operator. The transposed state has the `transposed` flag set.
         """
         solver = HybridDirectIterative(KLU())
         state = solver.init_symbolic(BCOO.fromdense(SQUARE_MATRIX), {})
         transposed, _ = solver.transpose(state, {})
-        assert transposed.operator is None
+        assert isinstance(transposed.operator, splx.SymbolicAnalysisOnly)
         assert bool(transposed.transposed)
+        state.release()
+
+    @pytest.mark.cpu_only
+    def test_conj_of_a_symbolic_state_keeps_the_symbolic_operator(
+        self, enable_x64: None
+    ) -> None:
+        """A conjugated symbolic state has no operator.
+
+        `conj` of a state from `init_symbolic` keeps `SymbolicAnalysisOnly` as the
+        operator, because the state has no matrix values to conjugate.
+        """
+        solver = HybridDirectIterative(KLU())
+        state = solver.init_symbolic(BCOO.fromdense(SQUARE_MATRIX), {})
+        conjugated, _ = solver.conj(state, {})
+        assert isinstance(conjugated.operator, splx.SymbolicAnalysisOnly)
         state.release()
 
 

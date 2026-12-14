@@ -25,7 +25,7 @@ from lineax._solution import RESULTS, Solution
 
 from splineax._solvers._auto import AutoSparseLinearSolver
 from splineax._solvers._prepared_solve import solve_factorization
-from splineax._solvers._protocols import StatefulSolver, TrackableState
+from splineax._solvers._protocols import SolutionTrackingSolverState, StatefulSolver
 from splineax._solvers._tangents import (
     check_zero_tangent,
     create_symbolic_zero_tangents,
@@ -90,7 +90,7 @@ def _stateful_solve_impl(
     solution = Solution(value=value, result=result, state=state, stats=stats)
     # The track orders a later `release` after this solve. A state without `track`, such
     # as the state that a Lineax solver uses, has no memory to release.
-    if isinstance(state, TrackableState):
+    if isinstance(state, SolutionTrackingSolverState):
         state = state.track(solution)
     return solution, state
 
@@ -134,7 +134,7 @@ def _stateful_solve_jvp(
     has_operator_tangent = has_tangent(t_operator)
     if not (has_vector_tangent or has_operator_tangent):
         out_state = prepared
-        if isinstance(out_state, TrackableState):
+        if isinstance(out_state, SolutionTrackingSolverState):
             out_state = out_state.track(solution)
         return (solution, out_state), (
             create_symbolic_zero_tangents(solution),
@@ -165,7 +165,7 @@ def _stateful_solve_jvp(
     # tangent solution has a batch dimension under `jax.jacfwd`, so a track that uses it
     # would add the batch dimension to the returned state.
     out_state = prepared
-    if isinstance(out_state, TrackableState):
+    if isinstance(out_state, SolutionTrackingSolverState):
         out_state = out_state.track(solution)
 
     # Only the solution value has a tangent. The result code, the stats and the solver

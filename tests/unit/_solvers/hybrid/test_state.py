@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import get_origin
 
 import jax.numpy as jnp
+import lineax as lx
 import pytest
 
 import splineax as splx
@@ -24,7 +25,7 @@ def create_state_without_operator(
     inner_state: DirectStateT,
 ) -> HybridState[DirectStateT]:
     """Create a state without matrix values around `inner_state`."""
-    return create_initial_hybrid_state(inner_state, None)
+    return create_initial_hybrid_state(inner_state, splx.SymbolicAnalysisOnly())
 
 
 def test_initial_state_has_a_factorization_for_the_operator() -> None:
@@ -38,7 +39,7 @@ def test_initial_state_has_a_factorization_for_the_operator() -> None:
 
     state = create_initial_hybrid_state(jnp.zeros(1), first)
 
-    assert state.operator is not None
+    assert isinstance(state.operator, lx.AbstractLinearOperator)
     assert state.operator.in_size() == len(SQUARE_MATRIX)
     assert not bool(state.stale)
     assert int(state.reuses) == 0
@@ -49,12 +50,12 @@ def test_initial_state_has_a_factorization_for_the_operator() -> None:
 def test_initial_state_without_an_operator_has_no_matrix_values() -> None:
     """A state without an operator has no matrix values.
 
-    A state from `init_symbolic` has no operator. A solve needs an `update` with an
-    operator first.
+    A state from `init_symbolic` has `SymbolicAnalysisOnly` as its operator. A solve
+    needs an `update` with an operator first.
     """
     state = create_state_without_operator(jnp.zeros(1))
 
-    assert state.operator is None
+    assert isinstance(state.operator, splx.SymbolicAnalysisOnly)
 
 
 @pytest.mark.cpu_only
